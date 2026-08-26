@@ -3931,14 +3931,6 @@ fun BirthdaySection(viewModel: TrackWiseViewModel) {
                         value = if (customBgImage.isNullOrEmpty()) "None" else "Selected Preset",
                         onClick = { showBgImagePopup = true }
                     )
-
-                    // 6. Select Font Style Tile
-                    DialogTile(
-                        icon = Icons.Default.TextFields,
-                        title = "FONT STYLE",
-                        value = customFontStyle,
-                        onClick = { showFontStylePopup = true }
-                    )
                 }
             },
             confirmButton = {
@@ -4107,7 +4099,7 @@ fun BirthdaySection(viewModel: TrackWiseViewModel) {
                                         val formattedDateString = formatBirthdayDate(bday.date, isUrdu)
                                         val subtitleText = buildString {
                                             append(formattedDateString)
-                                            if (age != null) {
+                                            if (age != null && bdayType != "Countdown") {
                                                 if (bdayType == "Death Anniversary") append(" · $age yrs passed")
                                                 else if (bdayType == "Marriage Anniversary") append(" · Year $age")
                                                 else append(" · Age: $age")
@@ -4386,7 +4378,11 @@ fun BirthdaySection(viewModel: TrackWiseViewModel) {
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             val activeFont = parseFontStyle(activeBday.customFontStyle)
-                            val adaptiveTextColor = if (!activeBday.customBgImage.isNullOrEmpty()) textColor else MaterialTheme.colorScheme.onBackground
+                            val adaptiveTextColor = if (!activeBday.customTextColor.isNullOrEmpty()) {
+                                try { Color(android.graphics.Color.parseColor(activeBday.customTextColor)) } catch(e: Exception) { Color.White }
+                            } else {
+                                Color.White
+                            }
 
                             // Occasion Name
                             Text(
@@ -4395,6 +4391,7 @@ fun BirthdaySection(viewModel: TrackWiseViewModel) {
                                 fontWeight = FontWeight.ExtraBold,
                                 fontFamily = activeFont,
                                 color = adaptiveTextColor,
+                                lineHeight = 34.sp,
                                 textAlign = TextAlign.Center
                             )
                             
@@ -4422,13 +4419,35 @@ fun BirthdaySection(viewModel: TrackWiseViewModel) {
                                 textAlign = TextAlign.Center
                             )
 
+                            val monthsLeft = daysLeft / 30
+                            val remDays = daysLeft % 30
+                            val detailedCountdownLabel = if (activeBday.countingMode != "Count Up" && daysLeft > 0) {
+                                if (monthsLeft > 0) {
+                                    "$monthsLeft ${if (monthsLeft == 1) "month" else "months"} and $remDays ${if (remDays == 1) "day" else "days"} left"
+                                } else {
+                                    "$daysLeft ${if (daysLeft == 1) "day" else "days"} left"
+                                }
+                            } else null
+
+                            detailedCountdownLabel?.let {
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = it,
+                                    fontSize = 20.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = activeFont,
+                                    color = if (!activeBday.customBgImage.isNullOrEmpty()) textColor.copy(alpha = 0.9f) else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.8f),
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+
                             Spacer(modifier = Modifier.height(16.dp))
 
                             // Date
                             Text(
                                 text = buildString {
                                     append("Date: $formattedDate")
-                                    if (age != null) {
+                                    if (age != null && bdayType != "Countdown") {
                                         if (bdayType == "Death Anniversary") {
                                             append(" · Years passed: $age")
                                         } else if (bdayType == "Marriage Anniversary") {
@@ -4502,68 +4521,6 @@ fun BirthdaySection(viewModel: TrackWiseViewModel) {
                                     imageVector = Icons.Default.NoteAdd,
                                     contentDescription = "Add Note",
                                     tint = iconColor
-                                )
-                            }
-
-                            // Font Style Selector Button
-                            var showFontDialog by remember { mutableStateOf(false) }
-                            IconButton(
-                                onClick = { showFontDialog = true },
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .background(
-                                        color = buttonBg,
-                                        shape = CircleShape
-                                    )
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.TextFields,
-                                    contentDescription = "Select Font Style",
-                                    tint = iconColor
-                                )
-                            }
-
-                            if (showFontDialog) {
-                                AlertDialog(
-                                    onDismissRequest = { showFontDialog = false },
-                                    title = { Text("Choose Font Style") },
-                                    text = {
-                                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            listOf("Default", "Sans Serif", "Serif", "Monospace", "Cursive").forEach { font ->
-                                                val isSelected = activeBday.customFontStyle == font
-                                                Row(
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .clickable {
-                                                            viewModel.updateBirthday(activeBday.copy(customFontStyle = font))
-                                                            showFontDialog = false
-                                                        }
-                                                        .padding(vertical = 8.dp)
-                                                ) {
-                                                    RadioButton(
-                                                        selected = isSelected,
-                                                        onClick = {
-                                                            viewModel.updateBirthday(activeBday.copy(customFontStyle = font))
-                                                            showFontDialog = false
-                                                        }
-                                                    )
-                                                    Spacer(modifier = Modifier.width(8.dp))
-                                                    Text(
-                                                        text = font,
-                                                        fontFamily = parseFontStyle(font),
-                                                        fontWeight = FontWeight.Bold,
-                                                        fontSize = 16.sp
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    },
-                                    confirmButton = {
-                                        TextButton(onClick = { showFontDialog = false }) {
-                                            Text("Cancel")
-                                        }
-                                    }
                                 )
                             }
 
@@ -4702,38 +4659,6 @@ fun BirthdaySection(viewModel: TrackWiseViewModel) {
                                             viewModel.updateBirthday(updated)
                                         }
                                 )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text("Font Style", fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                        
-                        LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            val fonts = listOf("Default", "Sans Serif", "Serif", "Monospace", "Cursive")
-                            items(fonts) { font ->
-                                val isSelected = activeBday.customFontStyle == font
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(if (isSelected) themeColor.copy(alpha = 0.15f) else Color.Transparent)
-                                        .border(1.dp, if (isSelected) themeColor else MaterialTheme.colorScheme.outline.copy(alpha = 0.3f), RoundedCornerShape(10.dp))
-                                        .clickable {
-                                            val updated = activeBday.copy(customFontStyle = font)
-                                            viewModel.updateBirthday(updated)
-                                        }
-                                        .padding(horizontal = 12.dp, vertical = 6.dp)
-                                ) {
-                                    Text(
-                                        text = font,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        fontFamily = parseFontStyle(font),
-                                        color = if (isSelected) themeColor else MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
                             }
                         }
                     }

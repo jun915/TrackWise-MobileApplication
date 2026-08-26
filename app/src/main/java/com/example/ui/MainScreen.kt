@@ -1,5 +1,8 @@
 package com.example.ui
 
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.Date
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
@@ -266,6 +269,96 @@ fun MainScreen(
     val isWoman = remember(currentUser, userProfile) {
         val g = (userProfile?.gender ?: currentUser?.gender ?: "").lowercase().trim()
         g == "female" || g == "woman" || g == "women" || g == "girl"
+    }
+
+    val pendingCountUpPrompt by viewModel.pendingCountUpPrompt.collectAsState()
+    pendingCountUpPrompt?.let { occasion ->
+        var inputDate by remember(occasion) {
+            val originalDate = occasion.date
+            val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+            val cal = Calendar.getInstance()
+            try {
+                val parsed = sdf.parse(originalDate)
+                if (parsed != null) {
+                    cal.time = parsed
+                    cal.add(Calendar.DAY_OF_YEAR, 1) // 1 day post countdown date
+                }
+            } catch (e: Exception) {}
+            mutableStateOf(sdf.format(cal.time))
+        }
+        var errorText by remember { mutableStateOf("") }
+
+        AlertDialog(
+            onDismissRequest = { viewModel.setPendingCountUpPrompt(null) },
+            title = { Text("Countdown Reached! 🎉") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("The countdown occasion '${occasion.name}' has ended! Would you like to change it to Count Up mode so you can track how much time has passed since?")
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text("Select a starting date for Count Up (must be after ${occasion.date}):", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    
+                    OutlinedTextField(
+                        value = inputDate,
+                        onValueChange = {
+                            inputDate = it
+                            errorText = ""
+                        },
+                        label = { Text("Start Date (YYYY-MM-DD)") },
+                        placeholder = { Text("e.g. 2026-08-27") },
+                        isError = errorText.isNotEmpty(),
+                        modifier = Modifier.fillMaxWidth().testTag("countup_date_input")
+                    )
+                    if (errorText.isNotEmpty()) {
+                        Text(errorText, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val originalDate = occasion.date
+                        if (inputDate.isBlank()) {
+                            errorText = "Please enter a start date."
+                            return@Button
+                        }
+                        val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+                        sdf.isLenient = false
+                        try {
+                            val originalParsed = sdf.parse(originalDate)
+                            val newParsed = sdf.parse(inputDate)
+                            if (originalParsed != null && newParsed != null) {
+                                if (!newParsed.after(originalParsed)) {
+                                    errorText = "Date must be post ${occasion.date}!"
+                                } else {
+                                    val updated = occasion.copy(
+                                        countingMode = "Count Up",
+                                        date = inputDate
+                                    )
+                                    viewModel.updateBirthday(updated)
+                                    viewModel.setPendingCountUpPrompt(null)
+                                }
+                            } else {
+                                errorText = "Invalid date format. Use YYYY-MM-DD."
+                            }
+                        } catch (e: Exception) {
+                            errorText = "Invalid date format. Use YYYY-MM-DD."
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = BrandViolet),
+                    modifier = Modifier.testTag("countup_confirm_button")
+                ) {
+                    Text("Yes, Change to Count Up")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { viewModel.setPendingCountUpPrompt(null) },
+                    modifier = Modifier.testTag("countup_dismiss_button")
+                ) {
+                    Text("No, Keep Countdown")
+                }
+            }
+        )
     }
 
     var isRefreshing by remember { mutableStateOf(false) }

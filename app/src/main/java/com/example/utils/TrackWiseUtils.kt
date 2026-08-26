@@ -285,6 +285,14 @@ object TrackWiseUtils {
     }
 
     fun getDaysUntil(bday: com.example.data.BirthdayEntity): Int {
+        val days = getRawDaysUntil(bday)
+        if (bday.countingMode == "Count Down" && days < 0) {
+            return 0
+        }
+        return days
+    }
+
+    fun getRawDaysUntil(bday: com.example.data.BirthdayEntity): Int {
         val categoryParts = bday.category.split("|")
         val baseCategory = categoryParts.getOrNull(0) ?: ""
         val isUrdu = categoryParts.getOrNull(2) == "Urdu"
@@ -820,6 +828,33 @@ object TrackWiseUtils {
     )
 
     val ALLAH_NAMES get() = ALLAH_NAMES_LIST
+    
+    fun calculateHabitStreak(habit: com.example.data.HabitEntity, days: List<String>, todayStr: String): Int {
+        val sdf = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+        var streak = 0
+        val cal = java.util.Calendar.getInstance()
+        cal.time = try { sdf.parse(todayStr) ?: java.util.Date() } catch (e: Exception) { java.util.Date() }
+        
+        for (i in 0 until 365) {
+            val checkDateStr = sdf.format(cal.time)
+            if (checkDateStr < APP_LAUNCH_DATE) {
+                break
+            }
+            val isScheduled = shouldShowHabitOnDate(habit, checkDateStr)
+            if (isScheduled) {
+                val isCompleted = days.contains(checkDateStr)
+                if (isCompleted) {
+                    streak++
+                } else {
+                    if (checkDateStr != todayStr) {
+                        break
+                    }
+                }
+            }
+            cal.add(java.util.Calendar.DAY_OF_YEAR, -1)
+        }
+        return streak
+    }
 
     fun shouldShowHabitOnDate(habit: com.example.data.HabitEntity, dateStr: String): Boolean {
         val rawSDate = if (!habit.startDate.isNullOrBlank()) habit.startDate else habit.createdAt

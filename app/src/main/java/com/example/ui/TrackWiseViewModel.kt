@@ -1830,6 +1830,14 @@ class TrackWiseViewModel(
     private val _showHabitCreationSheet = MutableStateFlow(false)
     val showHabitCreationSheet: StateFlow<Boolean> = _showHabitCreationSheet.asStateFlow()
 
+    private val _pendingCountUpPrompt = MutableStateFlow<BirthdayEntity?>(null)
+    val pendingCountUpPrompt: StateFlow<BirthdayEntity?> = _pendingCountUpPrompt.asStateFlow()
+    val promptedOccasionsInSession = mutableSetOf<String>()
+
+    fun setPendingCountUpPrompt(bday: BirthdayEntity?) {
+        _pendingCountUpPrompt.value = bday
+    }
+
     private val _showAddFinanceSheet = MutableStateFlow(false)
     val showAddFinanceSheet: StateFlow<Boolean> = _showAddFinanceSheet.asStateFlow()
 
@@ -2179,27 +2187,7 @@ class TrackWiseViewModel(
             }
             
             // Recalculate streak
-            val sortedDays = days.sortedDescending()
-            var currentStreak = 0
-            val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-            
-            // Strictly check daily streaks from today backward
-            if (days.contains(todayStr)) {
-                currentStreak = 1
-                var checkDate = Calendar.getInstance()
-                checkDate.time = sdf.parse(todayStr) ?: Date()
-                
-                while (true) {
-                    checkDate.add(Calendar.DAY_OF_YEAR, -1)
-                    val prevStr = sdf.format(checkDate.time)
-                    if (prevStr < TrackWiseUtils.APP_LAUNCH_DATE) break
-                    if (days.contains(prevStr)) {
-                        currentStreak++
-                    } else {
-                        break
-                    }
-                }
-            }
+            val currentStreak = TrackWiseUtils.calculateHabitStreak(habit, days, todayStr)
             
             val maxStreak = max(habit.maxStreak, currentStreak)
             
@@ -2280,24 +2268,7 @@ class TrackWiseViewModel(
             }
             
             // Recalculate streak
-            var currentStreak = 0
-            val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-            if (days.contains(todayStr)) {
-                currentStreak = 1
-                var checkDate = Calendar.getInstance()
-                checkDate.time = sdf.parse(todayStr) ?: Date()
-                
-                while (true) {
-                    checkDate.add(Calendar.DAY_OF_YEAR, -1)
-                    val prevStr = sdf.format(checkDate.time)
-                    if (prevStr < TrackWiseUtils.APP_LAUNCH_DATE) break
-                    if (days.contains(prevStr)) {
-                        currentStreak++
-                    } else {
-                        break
-                    }
-                }
-            }
+            val currentStreak = TrackWiseUtils.calculateHabitStreak(habit, days, todayStr)
             
             val maxStreak = max(habit.maxStreak, currentStreak)
             val currentBadges = TrackWiseUtils.deserializeIntList(habit.badgesEarnedJson).toMutableList()
@@ -2330,24 +2301,7 @@ class TrackWiseViewModel(
             }
             
             // Recalculate streak
-            var currentStreak = 0
-            val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-            if (days.contains(todayStr)) {
-                currentStreak = 1
-                var checkDate = Calendar.getInstance()
-                checkDate.time = sdf.parse(todayStr) ?: Date()
-                
-                while (true) {
-                    checkDate.add(Calendar.DAY_OF_YEAR, -1)
-                    val prevStr = sdf.format(checkDate.time)
-                    if (prevStr < TrackWiseUtils.APP_LAUNCH_DATE) break
-                    if (days.contains(prevStr)) {
-                        currentStreak++
-                    } else {
-                        break
-                    }
-                }
-            }
+            val currentStreak = TrackWiseUtils.calculateHabitStreak(habit, days, todayStr)
             
             val maxStreak = max(habit.maxStreak, currentStreak)
             val currentBadges = TrackWiseUtils.deserializeIntList(habit.badgesEarnedJson).toMutableList()
@@ -5799,28 +5753,55 @@ class TrackWiseViewModel(
                 }
             }
         }
+
+        // Countdown check on startup/changes
+        viewModelScope.launch {
+            allBirthdays.collect { birthdays ->
+                val user = _sessionUser.value
+                if (user != null && birthdays.isNotEmpty()) {
+                    val todayStr = TrackWiseUtils.getTodayString()
+                    birthdays.forEach { bday ->
+                        if (bday.countingMode == "Count Down") {
+                            // Calculate raw days until (without capping at 0)
+                            val rawDays = TrackWiseUtils.getRawDaysUntil(bday)
+                            if (rawDays <= 0) {
+                                // 1. Trigger mobile notification if not already sent today
+                                val prefs = getApplication<android.app.Application>().getSharedPreferences("trackwise_occasions_notif", android.content.Context.MODE_PRIVATE)
+                                val notifKey = "notified_${bday.id}_$todayStr"
+                                if (!prefs.getBoolean(notifKey, false)) {
+                                    prefs.edit().putBoolean(notifKey, true).apply()
+                                    addNotification(
+                                        title = "Countdown Reached! 🎉",
+                                        message = "Occasion '${bday.name}' has reached its deadline!",
+                                        showSystem = true
+                                    )
+                                }
+
+                                // 2. Trigger count-up dialog prompt for the session if not prompted yet
+                                if (!promptedOccasionsInSession.contains(bday.id)) {
+                                    promptedOccasionsInSession.add(bday.id)
+                                    _pendingCountUpPrompt.value = bday
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     fun verifyAndResetHabitStreaks() {
         val user = _sessionUser.value ?: return
         viewModelScope.launch(Dispatchers.IO) {
             val todayStr = TrackWiseUtils.getTodayString()
-            val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-            val cal = Calendar.getInstance()
-            cal.add(Calendar.DAY_OF_YEAR, -1)
-            val yesterdayStr = sdf.format(cal.time)
-            
             try {
                 val habitsList = repository.getHabitsDirectly(user.id)
                 var changed = false
                 habitsList.forEach { habit ->
                     val completedDates = TrackWiseUtils.deserializeStringList(habit.daysCompletedJson)
-                    // If yesterday is not completed, and today is also not completed, streak is broken -> must be 0
-                    val completedYesterday = completedDates.contains(yesterdayStr)
-                    val completedToday = completedDates.contains(todayStr)
-                    
-                    if (!completedYesterday && !completedToday && habit.streak > 0) {
-                        val updated = habit.copy(streak = 0)
+                    val computedStreak = TrackWiseUtils.calculateHabitStreak(habit, completedDates, todayStr)
+                    if (computedStreak != habit.streak) {
+                        val updated = habit.copy(streak = computedStreak)
                         repository.insertHabit(updated)
                         changed = true
                     }
