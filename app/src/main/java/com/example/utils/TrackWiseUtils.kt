@@ -210,6 +210,200 @@ object TrackWiseUtils {
         }
     }
 
+    fun getDaysUntilUrdu(storedDate: String, ignoreYear: Boolean): Int {
+        val parts = storedDate.split("-")
+        val (hYear, hMonth, hDay) = if (parts.size == 3) {
+            Triple(parts[0].toIntOrNull() ?: 1447, parts[1].toIntOrNull() ?: 1, parts[2].toIntOrNull() ?: 1)
+        } else if (parts.size == 2) {
+            Triple(null, parts[0].toIntOrNull() ?: 1, parts[1].toIntOrNull() ?: 1)
+        } else {
+            return 999
+        }
+
+        val today = Calendar.getInstance()
+        today.set(Calendar.HOUR_OF_DAY, 0)
+        today.set(Calendar.MINUTE, 0)
+        today.set(Calendar.SECOND, 0)
+        today.set(Calendar.MILLISECOND, 0)
+
+        if (hYear != null && !ignoreYear) {
+            // Specific targeted countdown
+            for (offset in -1500..1500) {
+                val checkCal = Calendar.getInstance().apply {
+                    timeInMillis = today.timeInMillis
+                    add(Calendar.DAY_OF_YEAR, offset)
+                }
+                val hInfo = getHijriInfo(
+                    String.format(Locale.US, "%04d-%02d-%02d", 
+                        checkCal.get(Calendar.YEAR), 
+                        checkCal.get(Calendar.MONTH) + 1, 
+                        checkCal.get(Calendar.DAY_OF_MONTH)
+                    )
+                )
+                if (hInfo.year == hYear && hInfo.month == hMonth && hInfo.day == hDay) {
+                    return offset
+                }
+            }
+            return 999
+        } else {
+            // Recurring yearly Urdu / Hijri event (e.g. Eid, 1st Ramadan, or birthday)
+            for (offset in 0..400) {
+                val checkCal = Calendar.getInstance().apply {
+                    timeInMillis = today.timeInMillis
+                    add(Calendar.DAY_OF_YEAR, offset)
+                }
+                val hInfo = getHijriInfo(
+                    String.format(Locale.US, "%04d-%02d-%02d", 
+                        checkCal.get(Calendar.YEAR), 
+                        checkCal.get(Calendar.MONTH) + 1, 
+                        checkCal.get(Calendar.DAY_OF_MONTH)
+                    )
+                )
+                if (hInfo.month == hMonth && hInfo.day == hDay) {
+                    return offset
+                }
+            }
+            return 999
+        }
+    }
+
+    fun formatUrduDateString(storedDate: String, ignoreYear: Boolean): String {
+        val parts = storedDate.split("-")
+        val (hYear, hMonth, hDay) = if (parts.size == 3) {
+            Triple(parts[0].toIntOrNull() ?: 1447, parts[1].toIntOrNull() ?: 1, parts[2].toIntOrNull() ?: 1)
+        } else if (parts.size == 2) {
+            Triple(null, parts[0].toIntOrNull() ?: 1, parts[1].toIntOrNull() ?: 1)
+        } else {
+            return storedDate
+        }
+        val monthNameUr = HIJRI_MONTHS_URDU.getOrElse(hMonth - 1) { "" }
+        return if (ignoreYear || hYear == null) {
+            "${toUrduNumerals(hDay)} $monthNameUr"
+        } else {
+            "${toUrduNumerals(hDay)} $monthNameUr ${toUrduNumerals(hYear)} ہجری"
+        }
+    }
+
+    fun getDaysUntil(bday: com.example.data.BirthdayEntity): Int {
+        val categoryParts = bday.category.split("|")
+        val baseCategory = categoryParts.getOrNull(0) ?: ""
+        val isUrdu = categoryParts.getOrNull(2) == "Urdu"
+        
+        if (bday.countingMode == "Count Up") {
+            val parts = bday.date.split("-")
+            if (isUrdu) {
+                val (hYear, hMonth, hDay) = if (parts.size == 3) {
+                    Triple(parts[0].toIntOrNull() ?: 1447, parts[1].toIntOrNull() ?: 1, parts[2].toIntOrNull() ?: 1)
+                } else if (parts.size == 2) {
+                    Triple(null, parts[0].toIntOrNull() ?: 1, parts[1].toIntOrNull() ?: 1)
+                } else {
+                    return 999
+                }
+                val today = Calendar.getInstance()
+                today.set(Calendar.HOUR_OF_DAY, 0)
+                today.set(Calendar.MINUTE, 0)
+                today.set(Calendar.SECOND, 0)
+                today.set(Calendar.MILLISECOND, 0)
+                
+                for (offset in -1500..0) {
+                    val checkCal = Calendar.getInstance().apply {
+                        timeInMillis = today.timeInMillis
+                        add(Calendar.DAY_OF_YEAR, offset)
+                    }
+                    val hInfo = getHijriInfo(
+                        String.format(Locale.US, "%04d-%02d-%02d", 
+                            checkCal.get(Calendar.YEAR), 
+                            checkCal.get(Calendar.MONTH) + 1, 
+                            checkCal.get(Calendar.DAY_OF_MONTH)
+                        )
+                    )
+                    if ((hYear == null || hInfo.year == hYear) && hInfo.month == hMonth && hInfo.day == hDay) {
+                        return -offset
+                    }
+                }
+                return 999
+            } else {
+                val today = Calendar.getInstance().apply {
+                    set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+                }
+                val parts = bday.date.split("-")
+                if (parts.size == 3) {
+                    val year = parts[0].toIntOrNull() ?: today.get(Calendar.YEAR)
+                    val month = parts[1].toIntOrNull() ?: 1
+                    val day = parts[2].toIntOrNull() ?: 1
+                    val eventDate = Calendar.getInstance().apply {
+                        set(Calendar.YEAR, year)
+                        set(Calendar.MONTH, month - 1)
+                        set(Calendar.DAY_OF_MONTH, day)
+                        set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+                    }
+                    val diffMs = today.timeInMillis - eventDate.timeInMillis
+                    return (diffMs / (1000 * 60 * 60 * 24)).toInt()
+                }
+                return 999
+            }
+        }
+
+        val isSingleTarget = baseCategory.contains("Countdown", ignoreCase = true) || baseCategory.contains("Holiday", ignoreCase = true)
+        val ignoreYear = bday.date.split("-").size == 2
+
+        return if (isUrdu) {
+            getDaysUntilUrdu(bday.date, ignoreYear || !isSingleTarget)
+        } else {
+            val parts = bday.date.split("-")
+            val (year, month, day) = if (parts.size == 3) {
+                Triple(parts[0].toIntOrNull() ?: 2026, parts[1].toIntOrNull() ?: 1, parts[2].toIntOrNull() ?: 1)
+            } else if (parts.size == 2) {
+                Triple(null, parts[0].toIntOrNull() ?: 1, parts[1].toIntOrNull() ?: 1)
+            } else {
+                return 999
+            }
+
+            val today = Calendar.getInstance().apply {
+                set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+            }
+
+            if (isSingleTarget && year != null) {
+                val eventDate = Calendar.getInstance().apply {
+                    set(Calendar.YEAR, year)
+                    set(Calendar.MONTH, month - 1)
+                    set(Calendar.DAY_OF_MONTH, day)
+                    set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+                }
+                if (eventDate.timeInMillis == today.timeInMillis) {
+                    0
+                } else if (eventDate.after(today)) {
+                    val diffMs = eventDate.timeInMillis - today.timeInMillis
+                    Math.round(diffMs.toDouble() / (1000 * 60 * 60 * 24)).toInt()
+                } else {
+                    -Math.round((today.timeInMillis - eventDate.timeInMillis).toDouble() / (1000 * 60 * 60 * 24)).toInt()
+                }
+            } else {
+                val bdayThisYear = Calendar.getInstance().apply {
+                    set(Calendar.YEAR, today.get(Calendar.YEAR))
+                    set(Calendar.MONTH, month - 1)
+                    set(Calendar.DAY_OF_MONTH, day)
+                    set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+                }
+                if (bdayThisYear.timeInMillis == today.timeInMillis) {
+                    0
+                } else if (bdayThisYear.after(today)) {
+                    val diffMs = bdayThisYear.timeInMillis - today.timeInMillis
+                    Math.round(diffMs.toDouble() / (1000 * 60 * 60 * 24)).toInt()
+                } else {
+                    val bdayNextYear = Calendar.getInstance().apply {
+                        set(Calendar.YEAR, today.get(Calendar.YEAR) + 1)
+                        set(Calendar.MONTH, month - 1)
+                        set(Calendar.DAY_OF_MONTH, day)
+                        set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+                    }
+                    val diffMs = bdayNextYear.timeInMillis - today.timeInMillis
+                    Math.round(diffMs.toDouble() / (1000 * 60 * 60 * 24)).toInt()
+                }
+            }
+        }
+    }
+
     fun isBeforeLaunch(dateStr: String): Boolean {
         return dateStr < APP_LAUNCH_DATE
     }

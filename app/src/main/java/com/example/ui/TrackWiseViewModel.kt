@@ -852,6 +852,24 @@ class TrackWiseViewModel(
         googleDriveBackupHelper.startAuthFlow()
     }
 
+    fun getGoogleDriveAuthUrl(): String {
+        return googleDriveBackupHelper.generateAuthUrl()
+    }
+
+    fun handleGoogleDriveAuthCode(code: String, onComplete: (Boolean) -> Unit = {}) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _googleDriveSyncing.value = true
+            val success = googleDriveBackupHelper.exchangeCodeForTokens(code)
+            viewModelScope.launch(Dispatchers.Main) {
+                _googleDriveConnected.value = googleDriveBackupHelper.isConnected()
+                _googleDriveConnectedEmail.value = googleDriveBackupHelper.getConnectedAccountEmail()
+                _googleDriveLastBackupStatus.value = googleDriveBackupHelper.getLastBackupStatus() ?: if (success) "Connected successfully!" else "Failed to exchange token."
+                _googleDriveSyncing.value = false
+                onComplete(success)
+            }
+        }
+    }
+
     fun disconnectGoogleDrive() {
         googleDriveBackupHelper.disconnect()
         _googleDriveConnected.value = false
@@ -1370,10 +1388,8 @@ class TrackWiseViewModel(
                 val earlyBonus = (daysDiff * 5).coerceAtMost(30)
                 base + 10 + earlyBonus
             } else {
-                // Completed late. Scale reward down depending on how late they were
-                val penaltyFactor = 1f / (1f + (-daysDiff) * 0.15f)
-                val scaledPoints = (base * 0.5f) + (base * 0.5f * penaltyFactor)
-                scaledPoints.toInt()
+                // Completed late. Give very less XP
+                2
             }
         }
         // Left uncompleted tasks: 2 XP per active task for planning/committing
@@ -1404,12 +1420,18 @@ class TrackWiseViewModel(
                 0
             }
         }
+        // Completed past habits (completed late via Missed folder) get very less XP (1 XP each)
+        val completedPastHabitsXP = habits.sumOf { habit ->
+            val days = TrackWiseUtils.deserializeStringList(habit.daysCompletedJson)
+            val pastCompletions = days.count { it != todayStr }
+            pastCompletions * 1
+        }
         // Left uncompleted habits: 1 XP per uncompleted habit for encouragement
         val uncompletedHabitsCount = habits.count { habit ->
             val days = TrackWiseUtils.deserializeStringList(habit.daysCompletedJson)
             !days.contains(todayStr)
         }
-        val habitPoints = completedHabitsXP + (uncompletedHabitsCount * 1)
+        val habitPoints = completedHabitsXP + completedPastHabitsXP + (uncompletedHabitsCount * 1)
 
         // 3. Dynamic Wishlist Points: 100 points + soon purchase proportional rewards
         val completedWishXP = wishlist.filter { it.purchased }.sumOf { item ->
@@ -1428,9 +1450,8 @@ class TrackWiseViewModel(
                     val soonBonus = (daysDiff * 3).coerceAtMost(40)
                     base + 20 + soonBonus
                 } else {
-                    // Purchased late relative to reminder. Scale the remaining 50 XP
-                    val penaltyFactor = 1f / (1f + (-daysDiff) * 0.1f)
-                    (50 + (50 * penaltyFactor)).toInt()
+                    // Purchased late relative to reminder. Give very less XP
+                    5
                 }
             } else {
                 base
@@ -1490,17 +1511,20 @@ class TrackWiseViewModel(
             val symptomsXP = if (todaySymptoms.isNotEmpty()) (todaySymptoms.size * 4) else 1
             
             // Tablet reminders: 4 XP completed per tablet taken. Left uncompleted: 1 XP baseline per scheduled tablet not taken
-            var completedTablets = 0
+            var completedTabletsToday = 0
+            var completedTabletsPast = 0
             var uncompletedTablets = 0
             tablets.forEach { tablet ->
                 val dates = TrackWiseUtils.deserializeStringList(tablet.completedDatesJson)
                 if (dates.contains(todayStr)) {
-                    completedTablets++
+                    completedTabletsToday++
                 } else {
                     uncompletedTablets++
                 }
+                val pastCount = dates.count { it != todayStr }
+                completedTabletsPast += pastCount
             }
-            val tabletXP = (completedTablets * 4) + (uncompletedTablets * 1)
+            val tabletXP = (completedTabletsToday * 4) + (completedTabletsPast * 1) + (uncompletedTablets * 1)
             
             // Period: 5 XP completed (if cycle start date is today). Left uncompleted: 1 XP baseline
             val isPeriodToday = period.any { it.startDate == todayStr }
@@ -2210,6 +2234,26 @@ class TrackWiseViewModel(
                     _undoActionState.value = null
                 }
             }
+            triggerFakeSync()
+        }
+    }
+
+    fun toggleHabitForPastDate(habit: HabitEntity, dateStr: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val days = TrackWiseUtils.deserializeStringList(habit.daysCompletedJson).toMutableList()
+            if (days.contains(dateStr)) {
+                days.remove(dateStr)
+            } else {
+                days.add(dateStr)
+                playTaskCompletionSound()
+            }
+            // streak in habit will be lost if that habit is missed for the day.
+            // when I mark that habit as done in this folder dont continue/restore streek.
+            val updated = habit.copy(
+                daysCompletedJson = TrackWiseUtils.serializeStringList(days),
+                streak = 0
+            )
+            repository.insertHabit(updated)
             triggerFakeSync()
         }
     }
@@ -5745,6 +5789,48 @@ class TrackWiseViewModel(
                 .collect {
                     updateAppWidget()
                 }
+        }
+
+        // Periodically/On start check and reset habit streaks if missed yesterday
+        viewModelScope.launch(Dispatchers.IO) {
+            sessionUser.collect { user ->
+                if (user != null) {
+                    verifyAndResetHabitStreaks()
+                }
+            }
+        }
+    }
+
+    fun verifyAndResetHabitStreaks() {
+        val user = _sessionUser.value ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            val todayStr = TrackWiseUtils.getTodayString()
+            val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+            val cal = Calendar.getInstance()
+            cal.add(Calendar.DAY_OF_YEAR, -1)
+            val yesterdayStr = sdf.format(cal.time)
+            
+            try {
+                val habitsList = repository.getHabitsDirectly(user.id)
+                var changed = false
+                habitsList.forEach { habit ->
+                    val completedDates = TrackWiseUtils.deserializeStringList(habit.daysCompletedJson)
+                    // If yesterday is not completed, and today is also not completed, streak is broken -> must be 0
+                    val completedYesterday = completedDates.contains(yesterdayStr)
+                    val completedToday = completedDates.contains(todayStr)
+                    
+                    if (!completedYesterday && !completedToday && habit.streak > 0) {
+                        val updated = habit.copy(streak = 0)
+                        repository.insertHabit(updated)
+                        changed = true
+                    }
+                }
+                if (changed) {
+                    triggerFakeSync()
+                }
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
         }
     }
 }

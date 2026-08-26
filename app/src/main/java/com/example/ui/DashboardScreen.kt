@@ -109,22 +109,17 @@ fun DashboardScreen(
         )
     }
 
-    val priorityAndOverdueItems = remember(allTasks, todayStr) {
+    val overviewRunwayItems = remember(allTasks, todayStr) {
         allTasks.filter {
             !it.notes.contains("[ARCHIVED]") &&
-            !it.completed &&
-            (it.deadline < todayStr || it.priority == "high")
+            !it.completed
         }
         .sortedWith(compareBy<TaskEntity> { !it.notes.contains("[PINNED]") }
             .thenBy { TrackWiseUtils.getPinTimestamp(it.notes) }
             .thenBy { it.deadline }
-            .thenByDescending { it.priority == "high" }
             .thenBy { it.title }
         )
-    }
-
-    val combinedPriorityAndTodayItems = remember(todayFocusItems, priorityAndOverdueItems) {
-        (todayFocusItems + priorityAndOverdueItems).distinctBy { it.id }
+        .take(4)
     }
 
     val name = currentUser?.fullName?.split(" ")?.firstOrNull() ?: "there"
@@ -556,7 +551,7 @@ fun DashboardScreen(
         item {
             StaggeredItem(index = 12) {
                 PriorityItemsWidget(
-                    tasks = combinedPriorityAndTodayItems,
+                    tasks = overviewRunwayItems,
                     onToggleTask = { viewModel.toggleTaskCompletion(it) },
                     onDeleteTask = { viewModel.deleteTask(it.id) },
                     onArchiveTask = { viewModel.updateTask(it.copy(notes = it.notes + "[ARCHIVED]")) },
@@ -1453,14 +1448,14 @@ fun PriorityItemsWidget(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        Icons.Default.PriorityHigh,
+                        Icons.Default.CalendarToday,
                         contentDescription = null,
                         tint = BrandRose,
                         modifier = Modifier.size(16.dp)
                     )
                 }
                 Text(
-                    text = "PRIORITY & OVERDUE RUNWAY",
+                    text = "OVERVIEW RUNWAY",
                     fontSize = 12.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = BrandRose,
@@ -2854,75 +2849,7 @@ private fun daysUntilBirthday(storedDate: String): Int {
 }
 
 private fun calculateDashboardOccasionDays(bday: com.example.data.BirthdayEntity): Int {
-    val dateStr = bday.date
-    val parts = dateStr.split("-")
-    if (parts.size == 3) {
-        val year = parts[0].toIntOrNull() ?: 2000
-        val month = parts[1].toIntOrNull() ?: 1
-        val day = parts[2].toIntOrNull() ?: 1
-
-        val today = Calendar.getInstance().apply {
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }
-        val eventDate = Calendar.getInstance().apply {
-            set(Calendar.YEAR, year)
-            set(Calendar.MONTH, month - 1)
-            set(Calendar.DAY_OF_MONTH, day)
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }
-
-        if (bday.countingMode == "Count Up") {
-            return 999
-        }
-
-        // Single-target countdown or holiday event
-        if (bday.category.contains("Countdown", ignoreCase = true) || bday.category.contains("Holiday", ignoreCase = true)) {
-            if (eventDate.timeInMillis == today.timeInMillis) {
-                return 0
-            } else if (eventDate.after(today)) {
-                val diffMs = eventDate.timeInMillis - today.timeInMillis
-                return Math.round(diffMs.toDouble() / (1000 * 60 * 60 * 24)).toInt()
-            } else {
-                return 999 // Past target
-            }
-        }
-
-        // Recurring events like Birthdays and Anniversaries
-        val bdayThisYear = Calendar.getInstance().apply {
-            set(Calendar.YEAR, today.get(Calendar.YEAR))
-            set(Calendar.MONTH, month - 1)
-            set(Calendar.DAY_OF_MONTH, day)
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }
-        if (bdayThisYear.timeInMillis == today.timeInMillis) {
-            return 0
-        } else if (bdayThisYear.after(today)) {
-            val diffMs = bdayThisYear.timeInMillis - today.timeInMillis
-            return Math.round(diffMs.toDouble() / (1000 * 60 * 60 * 24)).toInt()
-        } else {
-            val bdayNextYear = Calendar.getInstance().apply {
-                set(Calendar.YEAR, today.get(Calendar.YEAR) + 1)
-                set(Calendar.MONTH, month - 1)
-                set(Calendar.DAY_OF_MONTH, day)
-                set(Calendar.HOUR_OF_DAY, 0)
-                set(Calendar.MINUTE, 0)
-                set(Calendar.SECOND, 0)
-                set(Calendar.MILLISECOND, 0)
-            }
-            val diffMs = bdayNextYear.timeInMillis - today.timeInMillis
-            return Math.round(diffMs.toDouble() / (1000 * 60 * 60 * 24)).toInt()
-        }
-    }
-    return daysUntilBirthday(bday.date)
+    return com.example.utils.TrackWiseUtils.getDaysUntil(bday)
 }
 
 @Composable

@@ -174,6 +174,8 @@ class TrackWiseRepository(private val dao: TrackWiseDao) {
     // --- Tasks ---
     fun getTasksFlow(userId: String): Flow<List<TaskEntity>> = dao.getTasksForUserFlow(userId)
 
+    suspend fun getTasksDirectly(userId: String): List<TaskEntity> = dao.getTasksForUser(userId)
+
     suspend fun insertTask(task: TaskEntity) {
         dao.insertTask(task)
     }
@@ -184,6 +186,8 @@ class TrackWiseRepository(private val dao: TrackWiseDao) {
 
     // --- Habits ---
     fun getHabitsFlow(userId: String): Flow<List<HabitEntity>> = dao.getHabitsForUserFlow(userId)
+
+    suspend fun getHabitsDirectly(userId: String): List<HabitEntity> = dao.getHabitsForUser(userId)
 
     fun getAllHabitsFlow(): Flow<List<HabitEntity>> = dao.getAllHabitsFlow()
 

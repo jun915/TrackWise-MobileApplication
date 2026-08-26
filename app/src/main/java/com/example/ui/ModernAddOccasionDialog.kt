@@ -117,6 +117,28 @@ fun ModernAddOccasionDialog(
     }
     var hasSelectedDate by remember { mutableStateOf(editingBirthday?.date != null) }
 
+    var isUrduDate by remember {
+        mutableStateOf(editingBirthday?.category?.split("|")?.getOrNull(2) == "Urdu")
+    }
+
+    LaunchedEffect(isUrduDate) {
+        if (isUrduDate) {
+            if (yearVal < 1400 || yearVal > 1460) {
+                yearVal = 1447 // approximate current Hijri year
+            }
+            if (dayVal > 30) {
+                dayVal = 30
+            }
+        } else {
+            if (yearVal < 1950 || yearVal > 2035) {
+                yearVal = Calendar.getInstance().get(Calendar.YEAR)
+            }
+            if (dayVal > 31) {
+                dayVal = 31
+            }
+        }
+    }
+
     // Reminders state
     var selectedReminders by remember {
         mutableStateOf(
@@ -183,20 +205,25 @@ fun ModernAddOccasionDialog(
     var showSmartListInfoDialog by remember { mutableStateOf(false) }
     var nameError by remember { mutableStateOf(false) }
 
-    val formattedDateString = remember(yearVal, monthVal, dayVal, ignoreYear, hasSelectedDate) {
+    val formattedDateString = remember(yearVal, monthVal, dayVal, ignoreYear, hasSelectedDate, isUrduDate) {
         if (!hasSelectedDate) "None"
         else {
-            val mStr = String.format(Locale.getDefault(), "%02d", monthVal + 1)
-            val dStr = String.format(Locale.getDefault(), "%02d", dayVal)
-            val cal = Calendar.getInstance().apply { set(if (ignoreYear) 2024 else yearVal, monthVal, dayVal) }
-            val monthName = SimpleDateFormat("MMM", Locale.getDefault()).format(cal.time)
-            if (ignoreYear) "$monthName $dStr" else "$monthName $dStr, $yearVal"
+            val mStr = String.format(Locale.US, "%02d", monthVal + 1)
+            val dStr = String.format(Locale.US, "%02d", dayVal)
+            val dateStr = if (ignoreYear) "$mStr-$dStr" else "$yearVal-$mStr-$dStr"
+            if (isUrduDate) {
+                com.example.utils.TrackWiseUtils.formatUrduDateString(dateStr, ignoreYear)
+            } else {
+                val cal = Calendar.getInstance().apply { set(if (ignoreYear) 2024 else yearVal, monthVal, dayVal) }
+                val monthName = SimpleDateFormat("MMM", Locale.getDefault()).format(cal.time)
+                if (ignoreYear) "$monthName $dStr" else "$monthName $dStr, $yearVal"
+            }
         }
     }
 
     val dateFormattedForDb = remember(yearVal, monthVal, dayVal, ignoreYear) {
-        val mStr = String.format(Locale.getDefault(), "%02d", monthVal + 1)
-        val dStr = String.format(Locale.getDefault(), "%02d", dayVal)
+        val mStr = String.format(Locale.US, "%02d", monthVal + 1)
+        val dStr = String.format(Locale.US, "%02d", dayVal)
         if (ignoreYear) "$mStr-$dStr" else "$yearVal-$mStr-$dStr"
     }
 
@@ -559,7 +586,7 @@ fun ModernAddOccasionDialog(
                                     name = nameText.trim(),
                                     date = dateFormattedForDb,
                                     giftIdea = giftNotesText.ifBlank { null },
-                                    category = "$selectedType|$selectedRelation",
+                                    category = if (isUrduDate) "$selectedType|$selectedRelation|Urdu" else "$selectedType|$selectedRelation",
                                     remindMe = !selectedReminders.contains("None") && selectedReminders.isNotEmpty(),
                                     reminderDate = null,
                                     reminderTime = "09:00",
@@ -585,13 +612,16 @@ fun ModernAddOccasionDialog(
 
     // 1. DATE PICKER DIALOG (Screenshots 2 & 3)
     if (showDatePickerDialog) {
-        Dialog(onDismissRequest = { showDatePickerDialog = false }) {
+        Dialog(
+            onDismissRequest = { showDatePickerDialog = false },
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+        ) {
             Surface(
                 shape = RoundedCornerShape(24.dp),
                 color = cardBg,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
+                    .fillMaxWidth(0.95f)
+                    .padding(horizontal = 4.dp)
             ) {
                 Column(
                     modifier = Modifier.padding(24.dp),
@@ -613,34 +643,53 @@ fun ModernAddOccasionDialog(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         // Month Wheel
-                        val months = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+                        val months = if (isUrduDate) {
+                            listOf("Muharram", "Safar", "Rabi' al-Awwal", "Rabi' al-Thani", "Jumada al-Awwal", "Jumada al-Thani", "Rajab", "Sha'ban", "Ramadan", "Shawwal", "Dhu al-Qadah", "Dhu al-Hijjah")
+                        } else {
+                            listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+                        }
                         WheelPickerColumn(
                             items = months,
-                            selectedIndex = monthVal,
+                            selectedIndex = monthVal.coerceIn(0, months.size - 1),
                             onSelectedIndexChanged = { monthVal = it },
                             modifier = Modifier.weight(1f)
                         )
 
                         // Day Wheel
-                        val days = (1..31).map { it.toString() }
+                        val days = if (isUrduDate) {
+                            (1..30).map { it.toString() }
+                        } else {
+                            (1..31).map { it.toString() }
+                        }
                         WheelPickerColumn(
                             items = days,
-                            selectedIndex = (dayVal - 1).coerceIn(0, 30),
+                            selectedIndex = (dayVal - 1).coerceIn(0, days.size - 1),
                             onSelectedIndexChanged = { dayVal = it + 1 },
                             modifier = Modifier.weight(1f)
                         )
 
                         // Year Wheel (Hidden if ignoreYear is True)
                         if (!ignoreYear) {
-                            val currentYr = calendar.get(Calendar.YEAR)
-                            val years = (1950..2035).map { it.toString() }
-                            val initialYearIdx = (yearVal - 1950).coerceIn(0, years.size - 1)
-                            WheelPickerColumn(
-                                items = years,
-                                selectedIndex = initialYearIdx,
-                                onSelectedIndexChanged = { yearVal = 1950 + it },
-                                modifier = Modifier.weight(1f)
-                            )
+                            if (isUrduDate) {
+                                val years = (1400..1460).map { it.toString() }
+                                val initialYearIdx = (yearVal - 1400).coerceIn(0, years.size - 1)
+                                WheelPickerColumn(
+                                    items = years,
+                                    selectedIndex = initialYearIdx,
+                                    onSelectedIndexChanged = { yearVal = 1400 + it },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            } else {
+                                val currentYr = calendar.get(Calendar.YEAR)
+                                val years = (1950..2035).map { it.toString() }
+                                val initialYearIdx = (yearVal - 1950).coerceIn(0, years.size - 1)
+                                WheelPickerColumn(
+                                    items = years,
+                                    selectedIndex = initialYearIdx,
+                                    onSelectedIndexChanged = { yearVal = 1950 + it },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
                         }
                     }
 
@@ -661,6 +710,30 @@ fun ModernAddOccasionDialog(
                         Switch(
                             checked = ignoreYear,
                             onCheckedChange = { ignoreYear = it },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.White,
+                                checkedTrackColor = PinkAccent
+                            )
+                        )
+                    }
+
+                    // Urdu Date Row
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "Urdu Date (Islamic Hijri)",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = textColor
+                        )
+                        Switch(
+                            checked = isUrduDate,
+                            onCheckedChange = { isUrduDate = it },
                             colors = SwitchDefaults.colors(
                                 checkedThumbColor = Color.White,
                                 checkedTrackColor = PinkAccent

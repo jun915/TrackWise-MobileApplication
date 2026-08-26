@@ -104,11 +104,7 @@ fun getAllSystemAchievements(
         AchievementItemSpec("Waterfall", "Log 40 total glasses of water.", totalWaterGlasses, 40, Icons.Default.Info, BrandViolet, "EPIC"),
         AchievementItemSpec("Aquarius", "Achieve prime hydration with 100 total logged glasses.", totalWaterGlasses, 100, Icons.Default.Info, BrandRose, "LEGENDARY"),
 
-        // --- 4. Utilities & Alarms ---
-        AchievementItemSpec("Early Bird Alarm", "Enable at least one active alarm.", if (hasActiveAlarm) 1 else 0, 1, Icons.Default.AccessTime, BrandAmber, "COMMON"),
-        AchievementItemSpec("Snooze Defier", "Set up 3 custom timers/alarms.", alarmsCount, 3, Icons.Default.AccessTime, BrandViolet, "RARE"),
-
-        // --- 5. Break Bad Habits ---
+        // --- 4. Break Bad Habits ---
         AchievementItemSpec("Honest Tracker", "Keep at least 2 custom bad habits under surveillance.", badHabits.size, 2, Icons.Default.Verified, BrandGreen, "COMMON"),
         AchievementItemSpec("Self-Awareness Mirror", "Log your first slip-up honestly.", totalBadHabitLogs, 1, Icons.Default.LockOpen, BrandCyan, "RARE"),
         AchievementItemSpec("Truth Seeker", "Log a slip-up for 'Lying' honestly to break the cycle.", badHabits.filter { it.name.lowercase(Locale.ROOT).contains("lie") || it.name.lowercase(Locale.ROOT).contains("lying") }.sumOf { it.logs.size }, 1, Icons.Default.History, BrandAmber, "EPIC"),
@@ -144,8 +140,31 @@ fun getAllSystemAchievements(
         AchievementItemSpec("Wishlist Collector", "Purchase 10 items from your wishlist.", purchasedWishlistCount, 10, Icons.Default.ShoppingBag, BrandPink, "LEGENDARY"),
         AchievementItemSpec("Dream Realizer", "Purchase a high-priority wishlist item worth over ₹10,000.", highValWishlistPurchased, 1, Icons.Default.CardGiftcard, BrandOrange, "EPIC"),
         AchievementItemSpec("Social Network Mogul", "Connect with 10 friends in your circle.", socialCircleSize, 10, Icons.Default.Group, BrandAmber, "LEGENDARY"),
-        AchievementItemSpec("Master Sentinel Alarmist", "Configure 5 active alarms.", alarmsCount, 5, Icons.Default.Alarm, BrandViolet, "EPIC"),
         AchievementItemSpec("Seerah Master Scholar", "Read and bookmark 10 Seerah historical events.", bookmarkedSeerahCount, 10, Icons.Default.MenuBook, BrandCyan, "LEGENDARY"),
-        AchievementItemSpec("Health Guardian Titan", "Log 30 weight monitoring entries.", weightEntriesCount, 30, Icons.Default.Favorite, BrandRose, "EPIC")
+        AchievementItemSpec("Health Guardian Titan", "Log 30 weight monitoring entries.", weightEntriesCount, 30, Icons.Default.Favorite, BrandRose, "EPIC"),
+
+        // ==========================================
+        // --- 20 MORE HARDEST ACHIEVEMENTS (NEW) ---
+        // ==========================================
+        AchievementItemSpec("Grandmaster Planner", "Draft 100 total tasks to build your ultimate runway.", allTasks.size, 100, Icons.Default.Edit, BrandViolet, "MYTHIC"),
+        AchievementItemSpec("No Stone Unturned", "Complete 150 tasks of any priority with persistent execution.", completedTasksCount, 150, Icons.Default.CheckCircle, BrandGreen, "MYTHIC"),
+        AchievementItemSpec("Absolute Overlord", "Log 300 total planned or executed tasks in your catalog.", allTasks.size, 300, Icons.Default.WorkspacePremium, BrandRose, "MYTHIC"),
+        AchievementItemSpec("Wealth Tycoon", "Accumulate ₹5,00,000 in total recorded income.", totalIncomeAmount.toInt(), 500000, Icons.Default.AttachMoney, BrandGreen, "MYTHIC"),
+        AchievementItemSpec("Savings Emperor", "Save ₹2,50,000 in dedicated savings logs.", totalSavingsAmount.toInt(), 250000, Icons.Default.AccountBalance, BrandAmber, "MYTHIC"),
+        AchievementItemSpec("Millionaire Mindset", "Reach a total Net Worth of ₹5,00,000.", netWorth.toInt().coerceAtLeast(0), 500000, Icons.Default.AccountBalanceWallet, BrandPink, "MYTHIC"),
+        AchievementItemSpec("Expense Watchdog", "Log 150 individual expense transactions to achieve perfect budget control.", totalExpenseCount, 150, Icons.Default.ReceiptLong, BrandViolet, "EPIC"),
+        AchievementItemSpec("The Hydration Deity", "Log 1,500 total glasses of water to conquer pure wellness.", totalWaterGlasses, 1500, Icons.Default.InvertColors, BrandCyan, "MYTHIC"),
+        AchievementItemSpec("Aqueous Champion", "Maintain perfect hydration by logging 2,000 total glasses of water.", totalWaterGlasses, 2000, Icons.Default.Opacity, BrandIndigo, "MYTHIC"),
+        AchievementItemSpec("Habit Master Craftsman", "Create and manage 15 active habits.", allHabits.size, 15, Icons.Default.Build, BrandCyan, "LEGENDARY"),
+        AchievementItemSpec("The Immortal Soul", "Achieve an unbreakable 150-day streak on any habit.", maxHabitStreak, 150, Icons.Default.Whatshot, BrandRose, "MYTHIC"),
+        AchievementItemSpec("Habit Legend", "Achieve an unbroken 200-day habit streak.", maxHabitStreak, 200, Icons.Default.EmojiEvents, BrandAmber, "MYTHIC"),
+        AchievementItemSpec("Unshakable Will", "Log 50 honest self-awareness check-ins to conquer bad habits.", totalBadHabitLogs, 50, Icons.Default.RemoveCircle, BrandRose, "MYTHIC"),
+        AchievementItemSpec("Absolute Sobriety", "Maintain 100 clean slip-free days on a bad habit.", streakHistory.size, 100, Icons.Default.Shield, BrandGreen, "MYTHIC"),
+        AchievementItemSpec("Wishlist Completionist", "Purchase 20 items from your wishlist.", purchasedWishlistCount, 20, Icons.Default.ShoppingBag, BrandPink, "LEGENDARY"),
+        AchievementItemSpec("Ultimate Dream Realizer", "Purchase 5 high-priority wishlist items worth over ₹10,000.", highValWishlistPurchased, 5, Icons.Default.CardGiftcard, BrandOrange, "MYTHIC"),
+        AchievementItemSpec("Scholar of Seerah", "Read and bookmark 20 Seerah historical events to deepen your knowledge.", bookmarkedSeerahCount, 20, Icons.Default.MenuBook, BrandCyan, "LEGENDARY"),
+        AchievementItemSpec("Health Sentinel", "Log 100 weight monitoring entries to track your biological transformation.", weightEntriesCount, 100, Icons.Default.Favorite, BrandRose, "MYTHIC"),
+        AchievementItemSpec("Keeper of Hearts", "Track and manage 15 active occasions or countdowns.", allBirthdays.size, 15, Icons.Default.Favorite, BrandPink, "EPIC"),
+        AchievementItemSpec("Social Calendar Emperor", "Track 30 distinct birthdays, anniversaries, or Urdu countdowns.", allBirthdays.size, 30, Icons.Default.DateRange, BrandAmber, "MYTHIC")
     )
 }

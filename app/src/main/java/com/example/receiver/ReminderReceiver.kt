@@ -429,23 +429,41 @@ class ReminderReceiver : BroadcastReceiver() {
         val birthdays = dao.getBirthdaysForUserFlow(userId).first()
         birthdays.forEach { bday ->
             if (bday.remindMe) {
-                val rDate = bday.reminderDate?.take(10) ?: bday.date.take(10)
-                val rTime24 = parseTo24HourTime(bday.reminderTime)
-                if (rDate == todayStr && rTime24 != null && rTime24 <= currentTimeStr) {
-                    val key = "bday-${bday.id}-$rDate-$rTime24"
-                    if (!notifiedPrefs.getBoolean(key, false)) {
-                        notifiedPrefs.edit().putBoolean(key, true).apply()
-                        showNotification(
-                            context,
-                            notificationManager,
-                            "Occasion Reminder: ${bday.name}",
-                            "Category: ${bday.category} • Date: ${bday.date}${if (!bday.giftIdea.isNullOrBlank()) " • Gift Idea: " + bday.giftIdea else ""}",
-                            "workspace",
-                            3, // Occasions tab
-                            key.hashCode(),
-                            smallIcon,
-                            channelId
-                        )
+                val daysUntil = TrackWiseUtils.getDaysUntil(bday)
+                val options = bday.reminderOptions?.split(",")?.map { it.trim() }?.filter { it.isNotBlank() } ?: emptyList()
+                val activeOptions = if (options.isEmpty() || options.contains("None")) {
+                    emptyList()
+                } else {
+                    options
+                }
+
+                activeOptions.forEach { option ->
+                    val shouldTrigger = when (option) {
+                        "On the day (09:00)" -> daysUntil == 0
+                        "1 day early (09:00)" -> daysUntil == 1
+                        "2 days early (09:00)" -> daysUntil == 2
+                        "3 days early (09:00)" -> daysUntil == 3
+                        "1 week early (09:00)" -> daysUntil == 7
+                        else -> false
+                    }
+                    if (shouldTrigger && currentTimeStr >= "09:00") {
+                        val optionKey = option.replace(" ", "_").lowercase()
+                        val key = "bday-${bday.id}-$todayStr-$optionKey"
+                        if (!notifiedPrefs.getBoolean(key, false)) {
+                            notifiedPrefs.edit().putBoolean(key, true).apply()
+                            showNotification(
+                                context,
+                                notificationManager,
+                                "Occasion Reminder: ${bday.name}",
+                                "Category: ${bday.category.split("|").getOrNull(0) ?: "Occasion"} • $option • Date: ${bday.date}${if (!bday.giftIdea.isNullOrBlank()) " • Gift Idea: " + bday.giftIdea else ""}",
+                                "workspace",
+                                3, // Occasions tab
+                                key.hashCode(),
+                                smallIcon,
+                                channelId,
+                                isOccasion = true
+                            )
+                        }
                     }
                 }
             }
@@ -501,7 +519,8 @@ class ReminderReceiver : BroadcastReceiver() {
         channelId: String,
         taskId: String? = null,
         tabletId: String? = null,
-        habitId: String? = null
+        habitId: String? = null,
+        isOccasion: Boolean = false
     ) {
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -577,17 +596,19 @@ class ReminderReceiver : BroadcastReceiver() {
             .setContentTitle(title)
             .setContentText(message)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setAutoCancel(false)
-            .setOngoing(true)
+            .setAutoCancel(!isOccasion)
+            .setOngoing(!isOccasion)
             .addExtras(notifExtras)
             .setVibrate(longArrayOf(0, 100, 50, 100))
             .setContentIntent(pendingIntent)
 
-        if (taskId != null || tabletId != null || habitId != null) {
-            builder.addAction(0, "Complete", completePendingIntent)
-        }
-        if (habitId == null) {
-            builder.addAction(0, "Snooze (5 min)", snoozePendingIntent)
+        if (!isOccasion) {
+            if (taskId != null || tabletId != null || habitId != null) {
+                builder.addAction(0, "Complete", completePendingIntent)
+            }
+            if (habitId == null) {
+                builder.addAction(0, "Snooze (5 min)", snoozePendingIntent)
+            }
         }
         builder.addAction(0, "Dismiss", dismissPendingIntent)
 

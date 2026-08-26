@@ -41,7 +41,7 @@ class GoogleDriveBackupHelper(private val context: Context) {
 
     companion object {
         const val CLIENT_ID = "378736944526-0tdao5v0tipaebjr33jvvhuiec20kmic.apps.googleusercontent.com"
-        const val REDIRECT_URI = "com.aistudio.trackwise.pksqmx:/oauth2redirect"
+        const val REDIRECT_URI = "https://gen-lang-client-0979476178.firebaseapp.com/__/auth/handler"
         const val AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
         const val TOKEN_URL = "https://oauth2.googleapis.com/token"
         const val DRIVE_FOLDER_NAME = "TrackWise Backups"
@@ -60,28 +60,32 @@ class GoogleDriveBackupHelper(private val context: Context) {
         prefs.edit().clear().apply()
     }
 
+    fun generateAuthUrl(): String {
+        val verifier = PKCE.generateVerifier()
+        val challenge = PKCE.generateChallenge(verifier)
+        
+        prefs.edit()
+            .putString("pkce_verifier", verifier)
+            .apply()
+
+        return Uri.parse(AUTH_URL)
+            .buildUpon()
+            .appendQueryParameter("client_id", CLIENT_ID)
+            .appendQueryParameter("redirect_uri", REDIRECT_URI)
+            .appendQueryParameter("response_type", "code")
+            .appendQueryParameter("scope", "https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/userinfo.email")
+            .appendQueryParameter("code_challenge", challenge)
+            .appendQueryParameter("code_challenge_method", "S256")
+            .appendQueryParameter("access_type", "offline")
+            .appendQueryParameter("prompt", "consent")
+            .build()
+            .toString()
+    }
+
     fun startAuthFlow() {
         try {
-            val verifier = PKCE.generateVerifier()
-            val challenge = PKCE.generateChallenge(verifier)
-            
-            prefs.edit()
-                .putString("pkce_verifier", verifier)
-                .apply()
-
-            val authUri = Uri.parse(AUTH_URL)
-                .buildUpon()
-                .appendQueryParameter("client_id", CLIENT_ID)
-                .appendQueryParameter("redirect_uri", REDIRECT_URI)
-                .appendQueryParameter("response_type", "code")
-                .appendQueryParameter("scope", "https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive https://www.googleapis.com/auth/userinfo.email")
-                .appendQueryParameter("code_challenge", challenge)
-                .appendQueryParameter("code_challenge_method", "S256")
-                .appendQueryParameter("access_type", "offline")
-                .appendQueryParameter("prompt", "consent")
-                .build()
-
-            val intent = Intent(Intent.ACTION_VIEW, authUri).apply {
+            val urlString = generateAuthUrl()
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(urlString)).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(intent)
@@ -90,11 +94,11 @@ class GoogleDriveBackupHelper(private val context: Context) {
         }
     }
 
-    suspend fun handleRedirectUri(uri: Uri): Boolean = suspendCancellableCoroutine { continuation ->
-        val code = uri.getQueryParameter("code")
+    suspend fun exchangeCodeForTokens(code: String): Boolean = suspendCancellableCoroutine { continuation ->
         val verifier = prefs.getString("pkce_verifier", null)
 
-        if (code == null || verifier == null) {
+        if (verifier == null) {
+            Log.e(TAG, "Missing PKCE verifier")
             continuation.resume(false)
             return@suspendCancellableCoroutine
         }
@@ -152,6 +156,11 @@ class GoogleDriveBackupHelper(private val context: Context) {
                 }
             }
         })
+    }
+
+    suspend fun handleRedirectUri(uri: Uri): Boolean {
+        val code = uri.getQueryParameter("code") ?: return false
+        return exchangeCodeForTokens(code)
     }
 
     private fun fetchUserEmailAndComplete(accessToken: String, callback: (String?) -> Unit) {

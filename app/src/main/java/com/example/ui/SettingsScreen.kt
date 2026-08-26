@@ -1171,6 +1171,8 @@ fun BackupAndSyncSection(
 
     val themeColor = MaterialTheme.colorScheme.primary
     var showLogExplorer by remember { mutableStateOf(false) }
+    var showGoogleDriveAuthDialog by remember { mutableStateOf(false) }
+    var googleDriveAuthUrl by remember { mutableStateOf("") }
 
     LaunchedEffect(Unit) {
         viewModel.initGoogleDriveStatus()
@@ -1180,6 +1182,17 @@ fun BackupAndSyncSection(
         AllLogsExplorerDialog(
             viewModel = viewModel,
             onDismiss = { showLogExplorer = false }
+        )
+    }
+
+    if (showGoogleDriveAuthDialog && googleDriveAuthUrl.isNotEmpty()) {
+        GoogleDriveAuthDialog(
+            authUrl = googleDriveAuthUrl,
+            onCodeReceived = { code ->
+                showGoogleDriveAuthDialog = false
+                viewModel.handleGoogleDriveAuthCode(code)
+            },
+            onDismiss = { showGoogleDriveAuthDialog = false }
         )
     }
 
@@ -1477,7 +1490,10 @@ fun BackupAndSyncSection(
                     }
                 } else {
                     Button(
-                        onClick = { viewModel.startGoogleDriveAuth() },
+                        onClick = {
+                            googleDriveAuthUrl = viewModel.getGoogleDriveAuthUrl()
+                            showGoogleDriveAuthDialog = true
+                        },
                         colors = ButtonDefaults.buttonColors(containerColor = themeColor),
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.fillMaxWidth(),
@@ -1486,6 +1502,133 @@ fun BackupAndSyncSection(
                         Icon(androidx.compose.material.icons.Icons.Default.Cloud, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Connect Google Drive", fontSize = 12.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun GoogleDriveAuthDialog(
+    authUrl: String,
+    onCodeReceived: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(16.dp),
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surface
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Cloud,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = "Connect Google Drive",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 16.sp
+                        )
+                    }
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Default.Close, contentDescription = "Close")
+                    }
+                }
+                HorizontalDivider()
+
+                var isLoading by remember { mutableStateOf(true) }
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                ) {
+                    androidx.compose.ui.viewinterop.AndroidView(
+                        factory = { ctx ->
+                            android.webkit.WebView(ctx).apply {
+                                settings.apply {
+                                    javaScriptEnabled = true
+                                    domStorageEnabled = true
+                                    userAgentString = "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36"
+                                }
+                                webViewClient = object : android.webkit.WebViewClient() {
+                                    private fun checkRedirect(url: String?): Boolean {
+                                        if (url == null) return false
+                                        if (url.contains("code=")) {
+                                            val uri = android.net.Uri.parse(url)
+                                            val code = uri.getQueryParameter("code")
+                                            if (code != null) {
+                                                onCodeReceived(code)
+                                                return true
+                                            }
+                                        }
+                                        return false
+                                    }
+
+                                    override fun shouldOverrideUrlLoading(
+                                        view: android.webkit.WebView?,
+                                        request: android.webkit.WebResourceRequest?
+                                    ): Boolean {
+                                        val url = request?.url?.toString()
+                                        return checkRedirect(url)
+                                    }
+
+                                    override fun onPageStarted(
+                                        view: android.webkit.WebView?,
+                                        url: String?,
+                                        favicon: android.graphics.Bitmap?
+                                    ) {
+                                        super.onPageStarted(view, url, favicon)
+                                        if (checkRedirect(url)) {
+                                            view?.stopLoading()
+                                        } else {
+                                            isLoading = true
+                                        }
+                                    }
+
+                                    override fun onPageFinished(
+                                        view: android.webkit.WebView?,
+                                        url: String?
+                                    ) {
+                                        super.onPageFinished(view, url)
+                                        isLoading = false
+                                    }
+                                }
+                                loadUrl(authUrl)
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
+
+                    if (isLoading) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.7f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(36.dp))
+                        }
                     }
                 }
             }

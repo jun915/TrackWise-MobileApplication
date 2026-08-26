@@ -89,7 +89,9 @@ val ALL_NAV_TABS = listOf(
     NavTabItemSpec("grocery", "Grocery List", Icons.Default.ShoppingCart, BrandGreen, "workspace", 5),
     NavTabItemSpec("health", "Health", Icons.Default.Favorite, BrandRose, "health", -1),
     NavTabItemSpec("calendar", "Calendar", Icons.Default.DateRange, BrandViolet, "calendar", -1),
-    NavTabItemSpec("social", "Social", Icons.Default.People, BrandViolet, "social", -1)
+    NavTabItemSpec("social", "Social", Icons.Default.People, BrandViolet, "social", -1),
+    NavTabItemSpec("stock_market", "Stock Market", Icons.Default.TrendingUp, BrandGreen, "stock_market", -1),
+    NavTabItemSpec("missed_items", "Missed Items", Icons.Default.FolderOpen, BrandViolet, "missed_items", -1)
 )
 
 @Composable
@@ -629,6 +631,7 @@ fun MainScreen(
                         "habit_breaker" -> HabitBreakerScreen(viewModel = viewModel, onBack = { navigateBack() })
                         "notes" -> NotesScreen(viewModel = viewModel, onBack = { navigateBack() })
                         "stock_market" -> StockMarketScreen(viewModel = viewModel, onBack = { navigateBack() })
+                        "missed_items" -> MissedItemsScreen(viewModel = viewModel, onBack = { navigateBack() })
                     }
                 }
 
@@ -3106,48 +3109,6 @@ fun LeftDrawerPane(
                     .fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                // --- Notebooks & Notes Navigation Link ---
-                item {
-                    Card(
-                        colors = CardDefaults.cardColors(
-                            containerColor = if (activeTab == "notes") BrandOrange.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant
-                        ),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                onNavigate("notes")
-                                onClose()
-                            }
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(Icons.Default.Book, contentDescription = null, tint = BrandOrange)
-                                Text(
-                                    text = "NOTEBOOKS & NOTES",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = if (activeTab == "notes") BrandOrange else MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                            Icon(
-                                imageVector = Icons.Default.ChevronRight,
-                                contentDescription = null,
-                                tint = if (activeTab == "notes") BrandOrange else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
-                            )
-                        }
-                    }
-                }
-
                 // --- Friends & Achievements Navigation Link (Moved to top) ---
                 item {
                     Card(
@@ -3185,52 +3146,6 @@ fun LeftDrawerPane(
                                 imageVector = Icons.Default.ChevronRight,
                                 contentDescription = null,
                                 tint = if (activeTab == "social") BrandViolet else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
-                            )
-                        }
-                    }
-                }
-
-                // --- Stock Market Navigation Link ---
-                item {
-                    Card(
-                        colors = CardDefaults.cardColors(
-                            containerColor = if (activeTab == "stock_market") BrandGreen.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant
-                        ),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                onNavigate("stock_market")
-                                onClose()
-                            }
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = androidx.compose.material.icons.Icons.Default.TrendingUp,
-                                    contentDescription = null,
-                                    tint = BrandGreen
-                                )
-                                Text(
-                                    text = "STOCK MARKET",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = if (activeTab == "stock_market") BrandGreen else MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                            Icon(
-                                imageVector = androidx.compose.material.icons.Icons.Default.ChevronRight,
-                                contentDescription = null,
-                                tint = if (activeTab == "stock_market") BrandGreen else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
                             )
                         }
                     }
@@ -3357,6 +3272,48 @@ fun LeftDrawerPane(
                                 imageVector = Icons.Default.ChevronRight,
                                 contentDescription = null,
                                 tint = if (activeTab == "folders") BrandViolet else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+                            )
+                        }
+                    }
+                }
+
+                // --- Missed & Undone Items Folder Link ---
+                item {
+                    Card(
+                        colors = CardDefaults.cardColors(
+                            containerColor = if (activeTab == "missed_items") BrandViolet.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                onNavigate("missed_items")
+                                onClose()
+                            }
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Default.FolderOpen, contentDescription = null, tint = BrandViolet)
+                                Text(
+                                    text = "MISSED & UNDONE ITEMS",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = if (activeTab == "missed_items") BrandViolet else MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.Default.ChevronRight,
+                                contentDescription = null,
+                                tint = if (activeTab == "missed_items") BrandViolet else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
                             )
                         }
                     }

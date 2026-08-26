@@ -2953,10 +2953,17 @@ private fun daysUntilBirthday(storedDate: String): Int {
     }
 }
 
-private fun calculateAge(birthDateStr: String): Int? {
+private fun calculateAge(birthDateStr: String, isUrdu: Boolean = false): Int? {
     val parts = birthDateStr.split("-")
     if (parts.size != 3) return null
     val birthYear = parts[0].toIntOrNull() ?: return null
+    if (isUrdu) {
+        val currentHijri = com.example.utils.TrackWiseUtils.getHijriInfo(
+            java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+        )
+        val age = currentHijri.year - birthYear
+        return if (age >= 0) age else 0
+    }
     val birthMonth = parts[1].toIntOrNull() ?: return null
     val birthDay = parts[2].toIntOrNull() ?: return null
 
@@ -2972,7 +2979,10 @@ private fun calculateAge(birthDateStr: String): Int? {
     return if (age >= 0) age else 0
 }
 
-private fun formatBirthdayDate(storedDate: String): String {
+private fun formatBirthdayDate(storedDate: String, isUrdu: Boolean = false): String {
+    if (isUrdu) {
+        return com.example.utils.TrackWiseUtils.formatUrduDateString(storedDate, storedDate.split("-").size == 2)
+    }
     val parts = storedDate.split("-")
     if (parts.size == 3) {
         val year = parts[0]
@@ -3046,51 +3056,7 @@ private fun parseFontStyle(fontName: String?): androidx.compose.ui.text.font.Fon
 }
 
 private fun calculateOccasionDays(bday: com.example.data.BirthdayEntity): Int {
-    val dateStr = bday.date
-    val parts = dateStr.split("-")
-    if (parts.size == 3) {
-        val year = parts[0].toIntOrNull() ?: 2000
-        val month = parts[1].toIntOrNull() ?: 1
-        val day = parts[2].toIntOrNull() ?: 1
-
-        val today = Calendar.getInstance().apply {
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }
-        val eventDate = Calendar.getInstance().apply {
-            set(Calendar.YEAR, year)
-            set(Calendar.MONTH, month - 1)
-            set(Calendar.DAY_OF_MONTH, day)
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }
-
-        if (bday.countingMode == "Count Up") {
-            if (eventDate.before(today) || eventDate.timeInMillis == today.timeInMillis) {
-                val diffMs = today.timeInMillis - eventDate.timeInMillis
-                return Math.round(diffMs.toDouble() / (1000 * 60 * 60 * 24)).toInt()
-            }
-            return 0
-        } else {
-            // Count Down mode (or default)
-            if (eventDate.after(today)) {
-                val diffMs = eventDate.timeInMillis - today.timeInMillis
-                return Math.round(diffMs.toDouble() / (1000 * 60 * 60 * 24)).toInt()
-            } else if (eventDate.timeInMillis == today.timeInMillis) {
-                return 0
-            } else {
-                // If eventDate year was in the past (e.g. 1995 or 2020 birth/event year),
-                // calculate days until the next annual occurrence!
-                return daysUntilBirthday(bday.date)
-            }
-        }
-    }
-    // Default to the yearly occurrence countdown logic
-    return daysUntilBirthday(bday.date)
+    return com.example.utils.TrackWiseUtils.getDaysUntil(bday)
 }
 
 @Composable
@@ -4070,74 +4036,91 @@ fun BirthdaySection(viewModel: TrackWiseViewModel) {
 
                 sortedBirthdays.forEachIndexed { index, bday ->
                     StaggeredItem(index = index) {
-                        val bdayType = bday.category.split("|")[0]
-                    val daysLeft = calculateOccasionDays(bday)
-                    val age = calculateAge(bday.date)
-                    val catColor = when (bdayType) {
-                        "Marriage Anniversary" -> MaterialTheme.colorScheme.tertiary
-                        "Death Anniversary" -> MaterialTheme.colorScheme.primary
-                        "Countdown" -> MaterialTheme.colorScheme.secondary
-                        "Holiday" -> BrandAmber
-                        else -> MaterialTheme.colorScheme.secondary
-                    }
-                    val occasionIcon = when (bdayType) {
-                        "Marriage Anniversary" -> Icons.Default.Favorite
-                        "Death Anniversary" -> Icons.Default.LocalFlorist
-                        "Countdown" -> Icons.Default.HourglassEmpty
-                        "Holiday" -> Icons.Default.Star
-                        else -> Icons.Default.Cake
-                    }
+                        val catParts = bday.category.split("|")
+                        val bdayType = catParts.getOrNull(0) ?: ""
+                        val isUrdu = catParts.getOrNull(2) == "Urdu"
+                        val daysLeft = calculateOccasionDays(bday)
+                        val age = calculateAge(bday.date, isUrdu)
+                        val catColor = when (bdayType) {
+                            "Marriage Anniversary" -> MaterialTheme.colorScheme.tertiary
+                            "Death Anniversary" -> MaterialTheme.colorScheme.primary
+                            "Countdown" -> MaterialTheme.colorScheme.secondary
+                            "Holiday" -> BrandAmber
+                            else -> MaterialTheme.colorScheme.secondary
+                        }
+                        val occasionIcon = when (bdayType) {
+                            "Marriage Anniversary" -> Icons.Default.Favorite
+                            "Death Anniversary" -> Icons.Default.LocalFlorist
+                            "Countdown" -> Icons.Default.HourglassEmpty
+                            "Holiday" -> Icons.Default.Star
+                            else -> Icons.Default.Cake
+                        }
 
-                    Box(modifier = Modifier.fillMaxWidth()) {
-                        Card(
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .border(
-                                    width = if (daysLeft == 0) 2.dp else if (bday.isPinned) 1.5.dp else 1.dp,
-                                    color = if (daysLeft == 0) BrandAmber else if (bday.isPinned) BrandAmber.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.15f),
-                                    shape = RoundedCornerShape(16.dp)
-                                )
-                                .combinedClickable(
-                                    onClick = { detailedBirthday = bday },
-                                    onLongClick = { showLongPressMenuForBday = bday }
-                                )
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(16.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .border(
+                                        width = if (daysLeft == 0) 2.dp else if (bday.isPinned) 1.5.dp else 1.dp,
+                                        color = if (daysLeft == 0) BrandAmber else if (bday.isPinned) BrandAmber.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.15f),
+                                        shape = RoundedCornerShape(16.dp)
+                                    )
+                                    .combinedClickable(
+                                        onClick = { detailedBirthday = bday },
+                                        onLongClick = { showLongPressMenuForBday = bday }
+                                    )
                             ) {
-                                Icon(occasionIcon, contentDescription = null, tint = catColor, modifier = Modifier.size(24.dp))
-                                
-                                Spacer(modifier = Modifier.width(12.dp))
-
-                                Column(
-                                    modifier = Modifier.weight(1f)
+                                Row(
+                                    modifier = Modifier.padding(16.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.fillMaxWidth()
+                                    Icon(occasionIcon, contentDescription = null, tint = catColor, modifier = Modifier.size(24.dp))
+                                    
+                                    Spacer(modifier = Modifier.width(12.dp))
+
+                                    Column(
+                                        modifier = Modifier.weight(1f)
                                     ) {
-                                        if (bday.isPinned) {
-                                            Icon(
-                                                imageVector = Icons.Default.PushPin,
-                                                contentDescription = "Pinned",
-                                                tint = BrandAmber,
-                                                modifier = Modifier.size(14.dp)
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            if (bday.isPinned) {
+                                                Icon(
+                                                    imageVector = Icons.Default.PushPin,
+                                                    contentDescription = "Pinned",
+                                                    tint = BrandAmber,
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                            }
+                                            Text(
+                                                text = bday.name,
+                                                fontSize = 18.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onBackground,
+                                                modifier = Modifier.weight(1f)
                                             )
-                                            Spacer(modifier = Modifier.width(6.dp))
+                                        }
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                        val formattedDateString = formatBirthdayDate(bday.date, isUrdu)
+                                        val subtitleText = buildString {
+                                            append(formattedDateString)
+                                            if (age != null) {
+                                                if (bdayType == "Death Anniversary") append(" · $age yrs passed")
+                                                else if (bdayType == "Marriage Anniversary") append(" · Year $age")
+                                                else append(" · Age: $age")
+                                            }
                                         }
                                         Text(
-                                            text = bday.name,
-                                            fontSize = 18.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onBackground,
-                                            modifier = Modifier.weight(1f)
+                                            text = subtitleText,
+                                            fontSize = 12.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                                         )
                                     }
-                                }
 
-                                Spacer(modifier = Modifier.width(8.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
 
                                 val displayDaysText = when {
                                     daysLeft == 0 -> {
@@ -4248,10 +4231,12 @@ fun BirthdaySection(viewModel: TrackWiseViewModel) {
     if (detailedBirthday != null) {
         val bday = detailedBirthday!!
         val activeBday = birthdays.find { it.id == bday.id } ?: bday
-        val bdayType = activeBday.category.split("|")[0]
+        val catParts = activeBday.category.split("|")
+        val bdayType = catParts.getOrNull(0) ?: ""
+        val isUrdu = catParts.getOrNull(2) == "Urdu"
         val daysLeft = calculateOccasionDays(activeBday)
-        val formattedDate = formatBirthdayDate(activeBday.date)
-        val age = calculateAge(activeBday.date)
+        val formattedDate = formatBirthdayDate(activeBday.date, isUrdu)
+        val age = calculateAge(activeBday.date, isUrdu)
 
         // States for Editing Note / Appearance
         var showNoteDialog by remember { mutableStateOf(false) }

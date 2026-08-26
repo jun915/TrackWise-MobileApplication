@@ -385,6 +385,35 @@ fun HelpScreen(
                 ■ Instant Restore & Sync:
                 Import past backups or sync across devices seamlessly without data loss or corruption.
             """.trimIndent()
+        ),
+        ChapterSpec(
+            title = "17. Missed & Undone Catch-Up Engine",
+            subtitle = "Past 10 days chronological archive, strict streak resets, and reduced late XP penalties",
+            icon = Icons.Default.FolderOpen,
+            color = BrandViolet,
+            content = """
+                TrackWise provides an elegant Catch-Up environment to keep you accountable without disrupting your current momentum.
+                
+                ■ Accessing Missed Items:
+                Tapping 'MISSED & UNDONE ITEMS' in the Left Drawer navigation panel opens a central catch-up station. Here, you will find items from the past 10 days (excluding today) grouped into four intuitive tabs:
+                - Habits 🔄: Active habits you forgot to complete.
+                - Tasks 📋: Critical assignments with missed past deadlines.
+                - Wishlist 🌟: Forgotten gift/shopping reminders.
+                - Tablets 💊: Missed health supplement dosages.
+                
+                ■ Strict Streak Mechanics & Penalty:
+                If a habit is not completed on its scheduled day, the streak calculation detects the gap at midnight and resets your consecutive clean streak to 0. 
+                Completing a missed habit from the 'Missed Items' folder after the day has passed will record the completion historically, but it will NOT restore or continue your active streak—this maintains strict honesty and real-time discipline.
+                
+                ■ Late-Completion XP Decay:
+                Completing items retroactively rewards significantly less experience (XP) compared to completing them on schedule:
+                - Past Habit Completion: 1 XP
+                - Missed Task Completion: 2 XP
+                - Missed Wishlist Purchase: 5 XP
+                - Missed Tablet Dosage: 1 XP
+                
+                This penalty encourages real-time logging while still allowing you to keep a 100% complete historical ledger.
+            """.trimIndent()
         )
     )
 
