@@ -51,7 +51,6 @@ fun MissedItemsScreen(
         for (i in 1..10) {
             cal.add(Calendar.DAY_OF_YEAR, -1)
             list.add(sdf.format(cal.time))
-            cal.time = Date() // reset
         }
         list
     }

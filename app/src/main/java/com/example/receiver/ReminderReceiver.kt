@@ -319,19 +319,45 @@ class ReminderReceiver : BroadcastReceiver() {
         val todayStr = TrackWiseUtils.getTodayString().take(10)
         val currentTimeStr = SimpleDateFormat("HH:mm", Locale.US).format(Date())
 
-        // Setup channel
-        val channelId = "trackwise_notifications"
+        // Setup channel with chosen sound
+        val soundName = sharedPrefs.getString("alarm_sound", "iPhone") ?: "iPhone"
+        val rawId = when(soundName) {
+            "iPhone" -> com.example.R.raw.i_phone
+            "Messages" -> com.example.R.raw.messages
+            "Notification" -> com.example.R.raw.notification
+            "Soft Notification" -> com.example.R.raw.soft_notification
+            "Cute Sound" -> com.example.R.raw.cute_sound
+            else -> 0
+        }
+
+        val channelId = if (rawId != 0 && soundName != "None") {
+            "trackwise_notifications_${soundName.lowercase().replace(" ", "_").replace("(", "").replace(")", "").replace("/", "_")}"
+        } else {
+            "trackwise_notifications_none"
+        }
+
         val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             if (notificationManager.getNotificationChannel(channelId) == null) {
                 val channel = NotificationChannel(
                     channelId,
-                    "TrackWise Notifications",
+                    "TrackWise Notifications - $soundName",
                     NotificationManager.IMPORTANCE_HIGH
                 ).apply {
                     description = "System notifications for TrackWise app events"
                     enableVibration(true)
                     vibrationPattern = longArrayOf(0, 100, 50, 100)
+                    
+                    if (rawId != 0 && soundName != "None") {
+                        val soundUri = android.net.Uri.parse("android.resource://${context.packageName}/$rawId")
+                        val audioAttributes = android.media.AudioAttributes.Builder()
+                            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION)
+                            .build()
+                        setSound(soundUri, audioAttributes)
+                    } else {
+                        setSound(null, null)
+                    }
                 }
                 notificationManager.createNotificationChannel(channel)
             }
@@ -505,6 +531,46 @@ class ReminderReceiver : BroadcastReceiver() {
                 }
             }
         }
+
+        // 6. Notes Check
+        try {
+            val notesList = dao.getAllNotesForUserFlow(userId).first()
+            notesList.forEach { note ->
+                val rDate = note.reminderDate?.take(10)
+                val rTimeRaw = note.reminderTime?.trim() ?: ""
+                val rTime = if (rTimeRaw.contains("AM") || rTimeRaw.contains("PM") || rTimeRaw.contains("am") || rTimeRaw.contains("pm")) {
+                    try {
+                        val inputFormat = SimpleDateFormat("hh:mm a", Locale.US)
+                        val outputFormat = SimpleDateFormat("HH:mm", Locale.US)
+                        val parsed = inputFormat.parse(rTimeRaw)
+                        if (parsed != null) outputFormat.format(parsed) else rTimeRaw
+                    } catch (e: Exception) {
+                        rTimeRaw
+                    }
+                } else {
+                    rTimeRaw
+                }
+                if (!rDate.isNullOrBlank() && rDate == todayStr && rTime <= currentTimeStr) {
+                    val key = "note-${note.id}-$rDate-$rTime"
+                    if (!notifiedPrefs.getBoolean(key, false)) {
+                        notifiedPrefs.edit().putBoolean(key, true).apply()
+                        showNotification(
+                            context,
+                            notificationManager,
+                            "Note Reminder: ${note.title}",
+                            if (note.content.isNotBlank()) note.content.take(100) else "You have a note reminder set for today.",
+                            "notes",
+                            0, // Default notes view
+                            key.hashCode(),
+                            smallIcon,
+                            channelId
+                        )
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
     }
 
     private fun showNotification(
@@ -601,6 +667,21 @@ class ReminderReceiver : BroadcastReceiver() {
             .addExtras(notifExtras)
             .setVibrate(longArrayOf(0, 100, 50, 100))
             .setContentIntent(pendingIntent)
+
+        val sharedPrefs = context.getSharedPreferences("trackwise_session", Context.MODE_PRIVATE)
+        val soundName = sharedPrefs.getString("alarm_sound", "iPhone") ?: "iPhone"
+        val rawId = when(soundName) {
+            "iPhone" -> com.example.R.raw.i_phone
+            "Messages" -> com.example.R.raw.messages
+            "Notification" -> com.example.R.raw.notification
+            "Soft Notification" -> com.example.R.raw.soft_notification
+            "Cute Sound" -> com.example.R.raw.cute_sound
+            else -> 0
+        }
+        if (rawId != 0 && soundName != "None") {
+            val soundUri = android.net.Uri.parse("android.resource://${context.packageName}/$rawId")
+            builder.setSound(soundUri)
+        }
 
         if (!isOccasion) {
             if (taskId != null || tabletId != null || habitId != null) {

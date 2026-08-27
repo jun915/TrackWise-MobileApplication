@@ -28,8 +28,6 @@ object FinanceCategoryDefaults {
         FinanceCategoryItem("exp_9", "Transportation", "expense", "transportation", 0xFFF59E0B),
         FinanceCategoryItem("exp_10", "Clothing", "expense", "clothing", 0xFF8B5CF6),
         FinanceCategoryItem("exp_11", "Car", "expense", "car", 0xFF3B82F6),
-        FinanceCategoryItem("exp_12", "Alcohol", "expense", "alcohol", 0xFFEC4899),
-        FinanceCategoryItem("exp_13", "Cigarettes", "expense", "cigarettes", 0xFF6B7280),
         FinanceCategoryItem("exp_14", "Electronics", "expense", "electronics", 0xFF06B6D4),
         FinanceCategoryItem("exp_15", "Travel", "expense", "travel", 0xFFF59E0B),
         FinanceCategoryItem("exp_16", "Health", "expense", "health", 0xFFEF4444),

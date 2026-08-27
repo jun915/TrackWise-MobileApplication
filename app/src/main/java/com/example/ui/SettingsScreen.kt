@@ -854,70 +854,117 @@ fun AppearanceSection(viewModel: TrackWiseViewModel) {
 @Composable
 fun SoundsSection(viewModel: TrackWiseViewModel) {
     val taskSound by viewModel.taskSound.collectAsState()
+    val alarmSound by viewModel.alarmSound.collectAsState()
     val vibrationEnabled by viewModel.vibrationEnabled.collectAsState()
     val vibrateOnTaskCompletion by viewModel.vibrateOnTaskCompletion.collectAsState()
     val vibrateOnSwipe by viewModel.vibrateOnSwipe.collectAsState()
     val vibrateOnNotification by viewModel.vibrateOnNotification.collectAsState()
 
     var taskSoundExpanded by remember { mutableStateOf(false) }
+    var alarmSoundExpanded by remember { mutableStateOf(false) }
     val themeColor = MaterialTheme.colorScheme.primary
+
+    val soundChoices = listOf(
+        "iPhone",
+        "Messages",
+        "Notification",
+        "Soft Notification",
+        "Cute Sound",
+        "None"
+    )
 
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         // --- 1. Sound Trigger Settings ---
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(
-                text = "TASK & HABIT COMPLETION SOUND",
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                color = themeColor
-            )
-            Box {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { taskSoundExpanded = true }
-                ) {
-                    Row(
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            // Task Sound Choice
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "TASK & HABIT COMPLETION SOUND",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = themeColor
+                )
+                Box {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                            .clickable { taskSoundExpanded = true }
                     ) {
-                        Text(text = "🎵 $taskSound", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        Icon(Icons.Default.ArrowDropDown, contentDescription = "Expand Task Sound")
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(text = "🎵 $taskSound", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Icon(Icons.Default.ArrowDropDown, contentDescription = "Expand Task Sound")
+                        }
+                    }
+                    DropdownMenu(
+                        expanded = taskSoundExpanded,
+                        onDismissRequest = { taskSoundExpanded = false },
+                        modifier = Modifier.background(MaterialTheme.colorScheme.surface)
+                    ) {
+                        soundChoices.forEach { snd ->
+                            DropdownMenuItem(
+                                text = { Text(snd, fontSize = 13.sp) },
+                                onClick = {
+                                    viewModel.setTaskSound(snd)
+                                    taskSoundExpanded = false
+                                }
+                            )
+                        }
                     }
                 }
-                DropdownMenu(
-                    expanded = taskSoundExpanded,
-                    onDismissRequest = { taskSoundExpanded = false },
-                    modifier = Modifier.background(MaterialTheme.colorScheme.surface)
-                ) {
-                    listOf(
-                        "Chime Gentle",
-                        "Victory Bell",
-                        "Success Pop",
-                        "Digital Sparkle",
-                        "Marimba Ring",
-                        "Zen Bowl",
-                        "Level Up",
-                        "Crystal Harp",
-                        "Subtle Click",
-                        "Acoustic Fanfare",
-                        "None"
-                    ).forEach { snd ->
-                        DropdownMenuItem(
-                            text = { Text(snd, fontSize = 13.sp) },
-                            onClick = {
-                                viewModel.setTaskSound(snd)
-                                taskSoundExpanded = false
-                            }
-                        )
+            }
+
+            // Notification/Alarm Sound Choice
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "NOTIFICATION & ALARM RINGTONE",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = themeColor
+                )
+                Box {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { alarmSoundExpanded = true }
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(text = "🔔 $alarmSound", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Icon(Icons.Default.ArrowDropDown, contentDescription = "Expand Notification Sound")
+                        }
+                    }
+                    DropdownMenu(
+                        expanded = alarmSoundExpanded,
+                        onDismissRequest = { alarmSoundExpanded = false },
+                        modifier = Modifier.background(MaterialTheme.colorScheme.surface)
+                    ) {
+                        soundChoices.forEach { snd ->
+                            DropdownMenuItem(
+                                text = { Text(snd, fontSize = 13.sp) },
+                                onClick = {
+                                    viewModel.setAlarmSound(snd)
+                                    alarmSoundExpanded = false
+                                }
+                            )
+                        }
                     }
                 }
             }

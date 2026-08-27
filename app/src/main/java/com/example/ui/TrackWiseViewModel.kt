@@ -310,10 +310,10 @@ class TrackWiseViewModel(
     private val _themeMode = MutableStateFlow("light") // "light", "dark", or "system"
     val themeMode: StateFlow<String> = _themeMode.asStateFlow()
 
-    private val _taskSound = MutableStateFlow("Chime Gentle")
+    private val _taskSound = MutableStateFlow("Notification")
     val taskSound: StateFlow<String> = _taskSound.asStateFlow()
 
-    private val _alarmSound = MutableStateFlow("Reflection")
+    private val _alarmSound = MutableStateFlow("iPhone")
     val alarmSound: StateFlow<String> = _alarmSound.asStateFlow()
 
     private val _vibrationEnabled = MutableStateFlow(true)
@@ -890,9 +890,72 @@ class TrackWiseViewModel(
         }
     }
 
+    private val BACKUP_NOTIF_ID = 45982
+
+    fun showBackupOngoingNotification() {
+        try {
+            val context = getApplication<Application>().applicationContext
+            val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+            
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                val channelId = "trackwise_notifications"
+                val channelName = "TrackWise Notifications"
+                val importance = android.app.NotificationManager.IMPORTANCE_HIGH
+                val channel = android.app.NotificationChannel(channelId, channelName, importance).apply {
+                    description = "System notifications for TrackWise app events"
+                }
+                notificationManager.createNotificationChannel(channel)
+            }
+            
+            val iconId = context.resources.getIdentifier("ic_launcher", "mipmap", context.packageName)
+            val smallIcon = if (iconId != 0) iconId else android.R.drawable.ic_dialog_info
+
+            val builder = androidx.core.app.NotificationCompat.Builder(context, "trackwise_notifications")
+                .setSmallIcon(smallIcon)
+                .setContentTitle("Backing up...")
+                .setContentText("Saving your TrackWise data securely...")
+                .setPriority(androidx.core.app.NotificationCompat.PRIORITY_HIGH)
+                .setOngoing(true)
+                .setProgress(0, 0, true)
+                .setAutoCancel(false)
+
+            notificationManager.notify(BACKUP_NOTIF_ID, builder.build())
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    fun dismissBackupOngoingAndShowCompleted(message: String) {
+        try {
+            val context = getApplication<Application>().applicationContext
+            val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+            
+            // Dismiss ongoing notification
+            notificationManager.cancel(BACKUP_NOTIF_ID)
+
+            // Show completed notification
+            val iconId = context.resources.getIdentifier("ic_launcher", "mipmap", context.packageName)
+            val smallIcon = if (iconId != 0) iconId else android.R.drawable.ic_dialog_info
+
+            val builder = androidx.core.app.NotificationCompat.Builder(context, "trackwise_notifications")
+                .setSmallIcon(smallIcon)
+                .setContentTitle("Backup Completed")
+                .setContentText(message)
+                .setPriority(androidx.core.app.NotificationCompat.PRIORITY_HIGH)
+                .setAutoCancel(true)
+
+            notificationManager.notify(BACKUP_NOTIF_ID + 1, builder.build())
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
     fun performGoogleDriveBackupManual() {
         viewModelScope.launch(Dispatchers.IO) {
             _googleDriveSyncing.value = true
+            viewModelScope.launch(Dispatchers.Main) {
+                showBackupOngoingNotification()
+            }
             val user = _sessionUser.value
             if (user != null) {
                 val jsonStr = generateBackupJsonString(user)
@@ -900,11 +963,13 @@ class TrackWiseViewModel(
                 viewModelScope.launch(Dispatchers.Main) {
                     _googleDriveLastBackupStatus.value = message
                     _googleDriveSyncing.value = false
+                    dismissBackupOngoingAndShowCompleted(message)
                 }
             } else {
                 viewModelScope.launch(Dispatchers.Main) {
                     _googleDriveLastBackupStatus.value = "Failed: No user logged in."
                     _googleDriveSyncing.value = false
+                    dismissBackupOngoingAndShowCompleted("Backup failed: No user logged in.")
                 }
             }
         }
@@ -3390,153 +3455,67 @@ class TrackWiseViewModel(
         if (enabled) triggerNotificationVibration()
     }
 
-    fun playTaskCompletionSound() {
-        triggerTaskCompletionVibration()
-        val sound = _taskSound.value
-        if (sound == "None") return
+    private var currentMediaPlayer: android.media.MediaPlayer? = null
+    private var alarmMediaPlayer: android.media.MediaPlayer? = null
+
+    private fun getSoundResourceId(sound: String): Int? {
+        return when (sound) {
+            "iPhone" -> com.example.R.raw.i_phone
+            "Messages" -> com.example.R.raw.messages
+            "Notification" -> com.example.R.raw.notification
+            "Soft Notification" -> com.example.R.raw.soft_notification
+            "Cute Sound" -> com.example.R.raw.cute_sound
+            else -> null
+        }
+    }
+
+    fun playRawSound(resourceId: Int) {
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                val tg = ToneGenerator(AudioManager.STREAM_MUSIC, 100)
-                when (sound) {
-                    "Chime Gentle", "Chime" -> {
-                        tg.startTone(ToneGenerator.TONE_PROP_BEEP, 100)
-                        delay(120)
-                        tg.startTone(ToneGenerator.TONE_PROP_BEEP, 180)
-                    }
-                    "Victory Bell" -> {
-                        tg.startTone(ToneGenerator.TONE_DTMF_1, 90)
-                        delay(90)
-                        tg.startTone(ToneGenerator.TONE_DTMF_5, 90)
-                        delay(90)
-                        tg.startTone(ToneGenerator.TONE_DTMF_9, 220)
-                    }
-                    "Success Pop" -> {
-                        tg.startTone(ToneGenerator.TONE_CDMA_PIP, 50)
-                        delay(60)
-                        tg.startTone(ToneGenerator.TONE_DTMF_8, 120)
-                    }
-                    "Digital Sparkle" -> {
-                        val sparkle = listOf(ToneGenerator.TONE_DTMF_2, ToneGenerator.TONE_DTMF_4, ToneGenerator.TONE_DTMF_6, ToneGenerator.TONE_DTMF_8)
-                        sparkle.forEach { note ->
-                            tg.startTone(note, 60)
-                            delay(70)
+                currentMediaPlayer?.stop()
+                currentMediaPlayer?.release()
+            } catch (e: Exception) {}
+            try {
+                val context = getApplication<Application>()
+                currentMediaPlayer = android.media.MediaPlayer.create(context, resourceId).apply {
+                    start()
+                    setOnCompletionListener { mp ->
+                        mp.release()
+                        if (currentMediaPlayer == mp) {
+                            currentMediaPlayer = null
                         }
-                    }
-                    "Marimba Ring" -> {
-                        val marimba = listOf(ToneGenerator.TONE_CDMA_KEYPAD_VOLUME_KEY_LITE, ToneGenerator.TONE_CDMA_PIP, ToneGenerator.TONE_DTMF_5)
-                        marimba.forEach { note ->
-                            tg.startTone(note, 80)
-                            delay(90)
-                        }
-                    }
-                    "Zen Bowl" -> {
-                        tg.startTone(ToneGenerator.TONE_SUP_RINGTONE, 300)
-                    }
-                    "Level Up" -> {
-                        val levelNotes = listOf(ToneGenerator.TONE_DTMF_1, ToneGenerator.TONE_DTMF_3, ToneGenerator.TONE_DTMF_5, ToneGenerator.TONE_DTMF_8, ToneGenerator.TONE_DTMF_0)
-                        levelNotes.forEach { note ->
-                            tg.startTone(note, 60)
-                            delay(70)
-                        }
-                    }
-                    "Crystal Harp" -> {
-                        val harp = listOf(ToneGenerator.TONE_DTMF_A, ToneGenerator.TONE_DTMF_B, ToneGenerator.TONE_DTMF_C, ToneGenerator.TONE_DTMF_D)
-                        harp.forEach { note ->
-                            tg.startTone(note, 80)
-                            delay(100)
-                        }
-                    }
-                    "Subtle Click" -> {
-                        tg.startTone(ToneGenerator.TONE_PROP_BEEP2, 40)
-                    }
-                    "Acoustic Fanfare" -> {
-                        tg.startTone(ToneGenerator.TONE_DTMF_3, 100)
-                        delay(90)
-                        tg.startTone(ToneGenerator.TONE_DTMF_6, 100)
-                        delay(90)
-                        tg.startTone(ToneGenerator.TONE_DTMF_9, 240)
-                    }
-                    else -> {
-                        tg.startTone(ToneGenerator.TONE_PROP_BEEP, 120)
                     }
                 }
-                delay(500)
-                tg.release()
             } catch (e: Exception) {
                 e.printStackTrace()
             }
         }
     }
 
+    fun playTaskCompletionSound() {
+        triggerTaskCompletionVibration()
+        val sound = _taskSound.value
+        if (sound == "None") return
+        val resId = getSoundResourceId(sound)
+        if (resId != null) {
+            playRawSound(resId)
+        }
+    }
+
     fun playAlarmSound() {
         val sound = _alarmSound.value
         isAlarmPlaying = true
+        val resId = getSoundResourceId(sound) ?: com.example.R.raw.i_phone
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                while (isAlarmPlaying) {
-                    val tg = ToneGenerator(AudioManager.STREAM_MUSIC, 100)
-                    when (sound) {
-                        "Reflection" -> {
-                            // Beautiful cascading high-pitch meditative notes
-                            val reflectionNotes = listOf(
-                                ToneGenerator.TONE_DTMF_1, ToneGenerator.TONE_DTMF_4, ToneGenerator.TONE_DTMF_7,
-                                ToneGenerator.TONE_DTMF_5, ToneGenerator.TONE_DTMF_8, ToneGenerator.TONE_DTMF_3
-                            )
-                            for (note in reflectionNotes) {
-                                if (!isAlarmPlaying) break
-                                tg.startTone(note, 120)
-                                delay(160)
-                            }
-                            delay(1000)
-                        }
-                        "Marimba" -> {
-                            // Bright woodblock marimba rhythmic melody
-                            val marimbaNotes = listOf(
-                                ToneGenerator.TONE_CDMA_PIP, ToneGenerator.TONE_CDMA_PIP,
-                                ToneGenerator.TONE_DTMF_5, ToneGenerator.TONE_CDMA_PIP,
-                                ToneGenerator.TONE_DTMF_7, ToneGenerator.TONE_CDMA_PIP
-                            )
-                            for (note in marimbaNotes) {
-                                if (!isAlarmPlaying) break
-                                tg.startTone(note, 80)
-                                delay(120)
-                            }
-                            delay(600)
-                        }
-                        "Over the Horizon" -> {
-                            // Samsung-like classic melodic sequence
-                            val horizonNotes = listOf(
-                                ToneGenerator.TONE_DTMF_3, ToneGenerator.TONE_DTMF_4, 
-                                ToneGenerator.TONE_DTMF_6, ToneGenerator.TONE_DTMF_8,
-                                ToneGenerator.TONE_DTMF_9
-                            )
-                            for (note in horizonNotes) {
-                                if (!isAlarmPlaying) break
-                                tg.startTone(note, 180)
-                                delay(220)
-                            }
-                            delay(1000)
-                        }
-                        "The Big Adventure" -> {
-                            // Royal Westminster and chime hybrid dynamic pattern
-                            val adventureNotes = listOf(
-                                ToneGenerator.TONE_DTMF_1, ToneGenerator.TONE_DTMF_3, ToneGenerator.TONE_DTMF_5,
-                                ToneGenerator.TONE_DTMF_2, ToneGenerator.TONE_DTMF_4, ToneGenerator.TONE_DTMF_6,
-                                ToneGenerator.TONE_DTMF_5, ToneGenerator.TONE_DTMF_8
-                            )
-                            for (note in adventureNotes) {
-                                if (!isAlarmPlaying) break
-                                tg.startTone(note, 150)
-                                delay(200)
-                            }
-                            delay(800)
-                        }
-                        else -> {
-                            tg.startTone(ToneGenerator.TONE_PROP_BEEP2, 250)
-                            delay(1000)
-                        }
-                    }
-                    tg.release()
+                alarmMediaPlayer?.stop()
+                alarmMediaPlayer?.release()
+            } catch (e: Exception) {}
+            try {
+                val context = getApplication<Application>()
+                alarmMediaPlayer = android.media.MediaPlayer.create(context, resId).apply {
+                    isLooping = true
+                    start()
                 }
             } catch (e: Exception) {
                 e.printStackTrace()
@@ -3546,6 +3525,11 @@ class TrackWiseViewModel(
 
     fun stopAlarmSound() {
         isAlarmPlaying = false
+        try {
+            alarmMediaPlayer?.stop()
+            alarmMediaPlayer?.release()
+            alarmMediaPlayer = null
+        } catch (e: Exception) {}
     }
 
     fun setTaskSound(sound: String) {
@@ -3559,37 +3543,9 @@ class TrackWiseViewModel(
         _alarmSound.value = sound
         val prefs = getApplication<Application>().getSharedPreferences("trackwise_session", android.content.Context.MODE_PRIVATE)
         prefs.edit().putString("alarm_sound", sound).apply()
-        // Play quick alarm preview
-        viewModelScope.launch(Dispatchers.IO) {
-            try {
-                val tg = ToneGenerator(AudioManager.STREAM_MUSIC, 85)
-                when (sound) {
-                    "Reflection" -> {
-                        tg.startTone(ToneGenerator.TONE_DTMF_1, 100)
-                        delay(120)
-                        tg.startTone(ToneGenerator.TONE_DTMF_4, 100)
-                    }
-                    "Marimba" -> {
-                        tg.startTone(ToneGenerator.TONE_CDMA_PIP, 80)
-                        delay(100)
-                        tg.startTone(ToneGenerator.TONE_DTMF_5, 80)
-                    }
-                    "Over the Horizon" -> {
-                        tg.startTone(ToneGenerator.TONE_DTMF_3, 120)
-                        delay(140)
-                        tg.startTone(ToneGenerator.TONE_DTMF_6, 120)
-                    }
-                    "The Big Adventure" -> {
-                        tg.startTone(ToneGenerator.TONE_DTMF_1, 100)
-                        delay(120)
-                        tg.startTone(ToneGenerator.TONE_DTMF_5, 100)
-                    }
-                }
-                delay(200)
-                tg.release()
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
+        val resId = getSoundResourceId(sound)
+        if (resId != null) {
+            playRawSound(resId)
         }
     }
 
@@ -4779,7 +4735,15 @@ class TrackWiseViewModel(
         if (elapsedMs >= thresholdMs) {
             viewModelScope.launch(Dispatchers.IO) {
                 try {
-                    val user = _sessionUser.value ?: return@launch
+                    viewModelScope.launch(Dispatchers.Main) {
+                        showBackupOngoingNotification()
+                    }
+                    val user = _sessionUser.value ?: run {
+                        viewModelScope.launch(Dispatchers.Main) {
+                            dismissBackupOngoingAndShowCompleted("Backup failed: No active user session.")
+                        }
+                        return@launch
+                    }
                     val jsonStr = generateBackupJsonString(user)
 
                     // Write to cache file
@@ -4793,9 +4757,11 @@ class TrackWiseViewModel(
                         pubFile.writeText(jsonStr)
                     }
 
+                    var driveMsg = "Successfully completed local storage backup!"
                     // Auto-Backup to Google Drive if connected
                     if (googleDriveBackupHelper.isConnected()) {
-                        val (driveSuccess, driveMsg) = googleDriveBackupHelper.performGoogleDriveBackup(jsonStr)
+                        val (driveSuccess, dMsg) = googleDriveBackupHelper.performGoogleDriveBackup(jsonStr)
+                        driveMsg = dMsg
                         viewModelScope.launch(Dispatchers.Main) {
                             _googleDriveLastBackupStatus.value = driveMsg
                         }
@@ -4804,9 +4770,15 @@ class TrackWiseViewModel(
                     prefs.edit().putLong("last_auto_backup_time", now).apply()
                     _lastAutoBackupTime.value = now
                     
+                    viewModelScope.launch(Dispatchers.Main) {
+                        dismissBackupOngoingAndShowCompleted(driveMsg)
+                    }
                     addNotification("Auto Backup Created", "Successfully completed automated data export to local storage.")
                 } catch (e: Exception) {
                     e.printStackTrace()
+                    viewModelScope.launch(Dispatchers.Main) {
+                        dismissBackupOngoingAndShowCompleted("Backup failed: ${e.message}")
+                    }
                 }
             }
         }
@@ -5567,8 +5539,8 @@ class TrackWiseViewModel(
             _deletedTags.value = deletedTagsStr.split(",")
         }
         loadBadHabits()
-        _taskSound.value = prefs.getString("task_sound", "Chime Gentle") ?: "Chime Gentle"
-        _alarmSound.value = prefs.getString("alarm_sound", "Reflection") ?: "Reflection"
+        _taskSound.value = prefs.getString("task_sound", "Notification") ?: "Notification"
+        _alarmSound.value = prefs.getString("alarm_sound", "iPhone") ?: "iPhone"
         _vibrationEnabled.value = prefs.getBoolean("vibration_enabled", true)
         _vibrateOnTaskCompletion.value = prefs.getBoolean("vibrate_on_task_completion", true)
         _vibrateOnSwipe.value = prefs.getBoolean("vibrate_on_swipe", true)

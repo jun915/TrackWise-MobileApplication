@@ -51,6 +51,7 @@ import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -942,12 +943,12 @@ fun NoteEditorScreen(
     onDelete: () -> Unit,
     onBack: () -> Unit
 ) {
-    var title by remember { mutableStateOf(note.title) }
-    var contentValue by remember { mutableStateOf(TextFieldValue(note.content)) }
-    var selectedColorHex by remember { mutableStateOf(note.cardColor) }
-    var isPinned by remember { mutableStateOf(note.isPinned) }
-    var reminderDate by remember { mutableStateOf(note.reminderDate) }
-    var reminderTime by remember { mutableStateOf(note.reminderTime) }
+    var title by remember(note.id) { mutableStateOf(note.title) }
+    var contentValue by remember(note.id) { mutableStateOf(TextFieldValue(note.content)) }
+    var selectedColorHex by remember(note.id) { mutableStateOf(note.cardColor) }
+    var isPinned by remember(note.id) { mutableStateOf(note.isPinned) }
+    var reminderDate by remember(note.id) { mutableStateOf(note.reminderDate) }
+    var reminderTime by remember(note.id) { mutableStateOf(note.reminderTime) }
 
     fun buildCurrentNote(): NoteEntity {
         val now = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date())
@@ -968,6 +969,7 @@ fun NoteEditorScreen(
     }
 
     var showReminderPicker by remember { mutableStateOf(false) }
+    var showTableSizeDialog by remember { mutableStateOf(false) }
     var showColorPicker by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
     var showDeleteConfirmation by remember { mutableStateOf(false) }
@@ -1284,15 +1286,15 @@ fun NoteEditorScreen(
                             Icon(Icons.Default.FormatListNumbered, contentDescription = "Numbered List")
                         }
                         // 7. Left align
-                        IconButton(onClick = { insertTextAtSelection("<div align=\"left\">\n", "\n</div>") }) {
+                        IconButton(onClick = { insertTextAtSelection("<div align=\"left\">", "</div>") }) {
                             Icon(Icons.AutoMirrored.Default.FormatAlignLeft, contentDescription = "Left Align")
                         }
                         // 8. Center align
-                        IconButton(onClick = { insertTextAtSelection("<div align=\"center\">\n", "\n</div>") }) {
+                        IconButton(onClick = { insertTextAtSelection("<div align=\"center\">", "</div>") }) {
                             Icon(Icons.Default.FormatAlignCenter, contentDescription = "Center Align")
                         }
                         // 9. Right align
-                        IconButton(onClick = { insertTextAtSelection("<div align=\"right\">\n", "\n</div>") }) {
+                        IconButton(onClick = { insertTextAtSelection("<div align=\"right\">", "</div>") }) {
                             Icon(Icons.AutoMirrored.Default.FormatAlignRight, contentDescription = "Right Align")
                         }
                         // 10. Check boxes
@@ -1301,7 +1303,7 @@ fun NoteEditorScreen(
                         }
                         // 11. Table cells
                         IconButton(onClick = {
-                            insertTextAtSelection("\n| Col 1 | Col 2 |\n|---|---|\n| Item 1 | Item 2 |\n")
+                            showTableSizeDialog = true
                         }) {
                             Icon(Icons.Default.GridOn, contentDescription = "Insert Table")
                         }
@@ -1416,8 +1418,8 @@ fun NoteEditorScreen(
     // Reminder Picker Dialog
     if (showReminderPicker) {
         val context = LocalContext.current
-        var selectedDate by remember { mutableStateOf(reminderDate ?: SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())) }
-        var selectedTime by remember { mutableStateOf(reminderTime ?: "09:00 AM") }
+        var selectedDate by remember(reminderDate) { mutableStateOf(reminderDate ?: SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())) }
+        var selectedTime by remember(reminderTime) { mutableStateOf(reminderTime ?: "09:00 AM") }
 
         fun openDatePicker() {
             val cal = Calendar.getInstance()
@@ -1543,150 +1545,389 @@ fun NoteEditorScreen(
             }
         )
     }
+
+    if (showTableSizeDialog) {
+        var rowsInput by remember { mutableStateOf("3") }
+        var colsInput by remember { mutableStateOf("3") }
+
+        AlertDialog(
+            onDismissRequest = { showTableSizeDialog = false },
+            title = { Text("Create Table 📊", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Enter the dimensions for your Excel-style table:", fontSize = 14.sp)
+                    
+                    OutlinedTextField(
+                        value = rowsInput,
+                        onValueChange = { rowsInput = it.filter { char -> char.isDigit() } },
+                        label = { Text("Number of Rows") },
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                            keyboardType = androidx.compose.ui.text.input.KeyboardType.Number
+                        ),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    
+                    OutlinedTextField(
+                        value = colsInput,
+                        onValueChange = { colsInput = it.filter { char -> char.isDigit() } },
+                        label = { Text("Number of Columns") },
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                            keyboardType = androidx.compose.ui.text.input.KeyboardType.Number
+                        ),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val rows = rowsInput.toIntOrNull()?.coerceIn(1, 50) ?: 3
+                        val cols = colsInput.toIntOrNull()?.coerceIn(1, 26) ?: 3
+                        
+                        val sb = StringBuilder()
+                        sb.append("\n<table border=\"1\" style=\"border-collapse: collapse; width: 100%;\">\n")
+                        sb.append("  <thead>\n")
+                        sb.append("    <tr style=\"background-color: #f2f2f2;\">\n")
+                        for (c in 1..cols) {
+                            sb.append("      <th style=\"padding: 8px; text-align: left;\">Header $c</th>\n")
+                        }
+                        sb.append("    </tr>\n")
+                        sb.append("  </thead>\n")
+                        sb.append("  <tbody>\n")
+                        
+                        val dataRows = maxOf(1, rows - 1)
+                        var dataCounter = 1
+                        for (r in 1..dataRows) {
+                            sb.append("    <tr>\n")
+                            for (c in 1..cols) {
+                                sb.append("      <td style=\"padding: 8px;\">Data $dataCounter</td>\n")
+                                dataCounter++
+                            }
+                            sb.append("    </tr>\n")
+                        }
+                        sb.append("  </tbody>\n")
+                        sb.append("</table>\n")
+                        
+                        insertTextAtSelection(sb.toString())
+                        showTableSizeDialog = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = BrandViolet)
+                ) {
+                    Text("Create Table")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showTableSizeDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+}
+
+data class HtmlCellInfo(
+    val text: String,
+    val originalStartIdx: Int, // start index of the text in the HTML string
+    val originalEndIdx: Int    // end index of the text in the HTML string
+)
+
+fun parseAndFormatHtmlTable(html: String): Pair<String, List<Int>> {
+    val rows = mutableListOf<List<HtmlCellInfo>>()
+    var lastIdx = 0
+    while (true) {
+        val trStart = html.indexOf("<tr", lastIdx)
+        if (trStart == -1) break
+        val trEnd = html.indexOf("</tr>", trStart)
+        if (trEnd == -1) break
+        
+        val trContent = html.substring(trStart, trEnd)
+        val cells = mutableListOf<HtmlCellInfo>()
+        var cellIdx = 0
+        while (true) {
+            val thStart = trContent.indexOf("<th", cellIdx)
+            val tdStart = trContent.indexOf("<td", cellIdx)
+            
+            val start = when {
+                thStart != -1 && tdStart != -1 -> minOf(thStart, tdStart)
+                thStart != -1 -> thStart
+                tdStart != -1 -> tdStart
+                else -> -1
+            }
+            if (start == -1) break
+            
+            val isHeader = start == thStart
+            val tagEnd = trContent.indexOf(">", start)
+            if (tagEnd == -1) break
+            
+            val closeTag = if (isHeader) "</th>" else "</td>"
+            val end = trContent.indexOf(closeTag, tagEnd)
+            if (end == -1) break
+            
+            val cellText = trContent.substring(tagEnd + 1, end).trim()
+            
+            // Absolute start and end indices of the cellText in the full `html` string
+            val absStart = trStart + tagEnd + 1
+            val absEnd = trStart + end
+            
+            cells.add(HtmlCellInfo(cellText, absStart, absEnd))
+            cellIdx = end + closeTag.length
+        }
+        if (cells.isNotEmpty()) {
+            rows.add(cells)
+        }
+        lastIdx = trEnd + 5
+    }
+    
+    if (rows.isEmpty()) {
+        return Pair("", emptyList())
+    }
+    
+    val numCols = rows.maxOf { it.size }
+    val colWidths = IntArray(numCols) { 0 }
+    for (row in rows) {
+        for (colIdx in 0 until numCols) {
+            val cellText = row.getOrNull(colIdx)?.text ?: ""
+            if (cellText.length > colWidths[colIdx]) {
+                colWidths[colIdx] = cellText.length
+            }
+        }
+    }
+    // Set a nice minimum padding for columns
+    for (i in colWidths.indices) {
+        colWidths[i] = maxOf(colWidths[i] + 2, 10)
+    }
+    
+    val sb = StringBuilder()
+    val mapping = ArrayList<Int>()
+    
+    // Helper to append a string and map each of its characters to a specific original index
+    fun appendMapped(str: String, origIdx: Int) {
+        str.forEach { char ->
+            sb.append(char)
+            mapping.add(origIdx)
+        }
+    }
+    
+    // Top border: ┌──────────┬──────────┐
+    appendMapped("┌", 0)
+    for (colIdx in 0 until numCols) {
+        appendMapped("─".repeat(colWidths[colIdx]), 0)
+        if (colIdx < numCols - 1) appendMapped("┬", 0)
+    }
+    appendMapped("┐\n", 0)
+    
+    // Rows
+    rows.forEachIndexed { rowIdx, row ->
+        // Content: │ Header 1 │ Header 2 │
+        appendMapped("│", row.firstOrNull()?.originalStartIdx ?: 0)
+        for (colIdx in 0 until numCols) {
+            val cellInfo = row.getOrNull(colIdx)
+            val cellText = cellInfo?.text ?: ""
+            val cellStart = cellInfo?.originalStartIdx ?: 0
+            val cellEnd = cellInfo?.originalEndIdx ?: 0
+            
+            val totalPad = colWidths[colIdx] - cellText.length
+            val leftPad = totalPad / 2
+            val rightPad = totalPad - leftPad
+            
+            // Left padding
+            appendMapped(" ".repeat(leftPad), cellStart)
+            
+            // Cell text characters mapped 1-to-1 to their actual original indices in cellText!
+            cellText.forEachIndexed { charIdx, char ->
+                sb.append(char)
+                mapping.add(cellStart + charIdx)
+            }
+            
+            // Right padding
+            appendMapped(" ".repeat(rightPad), cellEnd)
+            
+            appendMapped("│", cellEnd)
+        }
+        val endLineOrigIdx = row.lastOrNull()?.originalEndIdx ?: 0
+        appendMapped("\n", endLineOrigIdx)
+        
+        // Separator
+        if (rowIdx < rows.size - 1) {
+            val sepOrigIdx = row.lastOrNull()?.originalEndIdx ?: 0
+            appendMapped("├", sepOrigIdx)
+            for (colIdx in 0 until numCols) {
+                appendMapped("─".repeat(colWidths[colIdx]), sepOrigIdx)
+                if (colIdx < numCols - 1) appendMapped("┼", sepOrigIdx)
+            }
+            appendMapped("┤\n", sepOrigIdx)
+        }
+    }
+    
+    // Bottom border: └──────────┴──────────┘
+    val lastRowOrigIdx = rows.lastOrNull()?.lastOrNull()?.originalEndIdx ?: 0
+    appendMapped("└", lastRowOrigIdx)
+    for (colIdx in 0 until numCols) {
+        appendMapped("─".repeat(colWidths[colIdx]), lastRowOrigIdx)
+        if (colIdx < numCols - 1) appendMapped("┴", lastRowOrigIdx)
+    }
+    appendMapped("┘", html.length - 1)
+    
+    return Pair(sb.toString(), mapping)
+}
+
+fun transformContentGlobally(original: String): Pair<AnnotatedString, List<Int>> {
+    val builder = AnnotatedString.Builder()
+    val mapping = ArrayList<Int>()
+    
+    var i = 0
+    val len = original.length
+    
+    var activeAlignment: TextAlign? = null
+    
+    var lineStartTransformed = 0
+    val currentAlignmentHolder = arrayOf<TextAlign?>(null)
+    
+    fun commitLine() {
+        val lineEndTransformed = builder.length
+        val alignment = currentAlignmentHolder[0]
+        if (alignment != null && lineEndTransformed > lineStartTransformed) {
+            builder.addStyle(ParagraphStyle(textAlign = alignment), lineStartTransformed, lineEndTransformed)
+        }
+        lineStartTransformed = lineEndTransformed
+    }
+    
+    while (i < len) {
+        // 1. Check for HTML Table Block!
+        if (original.startsWith("<table", i)) {
+            val tableEnd = original.indexOf("</table>", i)
+            if (tableEnd != -1) {
+                val tableHtml = original.substring(i, tableEnd + 8) // inclusive of </table>
+                val (visualTable, tableMapping) = parseAndFormatHtmlTable(tableHtml)
+                
+                // Commit any ongoing line alignment style before inserting the table
+                commitLine()
+                
+                val tableStartTransformed = builder.length
+                
+                // Append the visual table and map its characters
+                visualTable.forEachIndexed { charIdx, char ->
+                    val origOffset = i + tableMapping[charIdx]
+                    builder.append(char)
+                    mapping.add(origOffset)
+                }
+                
+                val tableEndTransformed = builder.length
+                // Tables are rendered with monospace font family and left alignment
+                builder.addStyle(SpanStyle(fontFamily = FontFamily.Monospace, fontSize = 14.sp), tableStartTransformed, tableEndTransformed)
+                builder.addStyle(ParagraphStyle(textAlign = TextAlign.Left), tableStartTransformed, tableEndTransformed)
+                
+                i = tableEnd + 8
+                lineStartTransformed = tableEndTransformed
+                continue
+            }
+        }
+        
+        // 2. Check for Alignment Tags!
+        if (original.startsWith("<div align=\"center\">", i)) {
+            activeAlignment = TextAlign.Center
+            currentAlignmentHolder[0] = TextAlign.Center
+            i += 20
+            continue
+        }
+        if (original.startsWith("<div align=\"right\">", i)) {
+            activeAlignment = TextAlign.Right
+            currentAlignmentHolder[0] = TextAlign.Right
+            i += 19
+            continue
+        }
+        if (original.startsWith("<div align=\"left\">", i)) {
+            activeAlignment = TextAlign.Left
+            currentAlignmentHolder[0] = TextAlign.Left
+            i += 18
+            continue
+        }
+        if (original.startsWith("</div>", i)) {
+            activeAlignment = null
+            i += 6
+            continue
+        }
+        
+        // 3. Check for Checkboxes
+        if (original.startsWith("[ ]", i)) {
+            builder.append("☐")
+            mapping.add(i)
+            i += 3
+            continue
+        }
+        if (original.startsWith("[x]", i)) {
+            builder.append("☑")
+            mapping.add(i)
+            i += 3
+            continue
+        }
+        
+        // 4. Check for Markdown Inline Formats: **, ~~, *, <u>, </u>
+        if (original.startsWith("**", i)) { i += 2; continue }
+        if (original.startsWith("~~", i)) { i += 2; continue }
+        if (original.startsWith("*", i)) { i += 1; continue }
+        if (original.startsWith("<u>", i)) { i += 3; continue }
+        if (original.startsWith("</u>", i)) { i += 4; continue }
+        
+        // Append normal character
+        val char = original[i]
+        val startStyle = builder.length
+        builder.append(char)
+        mapping.add(i)
+        val endStyle = builder.length
+        
+        // Compute active styles for this char
+        var activeBold = false
+        var activeItalic = false
+        var activeUnderline = false
+        var activeStrike = false
+        
+        var k = 0
+        while (k < i) {
+            if (original.startsWith("<table", k)) {
+                val tableEnd = original.indexOf("</table>", k)
+                if (tableEnd != -1 && tableEnd + 8 <= i) {
+                    k = tableEnd + 8
+                    continue
+                }
+            }
+            if (original.startsWith("<div align=\"center\">", k)) { k += 20; continue }
+            if (original.startsWith("<div align=\"right\">", k)) { k += 19; continue }
+            if (original.startsWith("<div align=\"left\">", k)) { k += 18; continue }
+            if (original.startsWith("</div>", k)) { k += 6; continue }
+            
+            if (original.startsWith("**", k)) { activeBold = !activeBold; k += 2 }
+            else if (original.startsWith("~~", k)) { activeStrike = !activeStrike; k += 2 }
+            else if (original.startsWith("*", k)) { activeItalic = !activeItalic; k += 1 }
+            else if (original.startsWith("<u>", k)) { activeUnderline = true; k += 3 }
+            else if (original.startsWith("</u>", k)) { activeUnderline = false; k += 4 }
+            else k++
+        }
+        
+        if (activeBold) builder.addStyle(SpanStyle(fontWeight = FontWeight.Bold), startStyle, endStyle)
+        if (activeItalic) builder.addStyle(SpanStyle(fontStyle = FontStyle.Italic), startStyle, endStyle)
+        if (activeUnderline) builder.addStyle(SpanStyle(textDecoration = TextDecoration.Underline), startStyle, endStyle)
+        if (activeStrike) builder.addStyle(SpanStyle(textDecoration = TextDecoration.LineThrough), startStyle, endStyle)
+        
+        if (char == '\n') {
+            commitLine()
+            currentAlignmentHolder[0] = activeAlignment
+        }
+        
+        i++
+    }
+    
+    commitLine()
+    
+    return Pair(builder.toAnnotatedString(), mapping)
 }
 
 class MarkdownVisualTransformation : VisualTransformation {
     override fun filter(text: AnnotatedString): TransformedText {
         val original = text.text
-        val builder = AnnotatedString.Builder()
-        val mapping = ArrayList<Int>()
-        
-        val lines = original.split("\n")
-        var currentOriginalOffset = 0
-        var activeAlignment: TextAlign? = null
-        
-        lines.forEachIndexed { lineIdx, line ->
-            val lineStartTransformed = builder.length
-            
-            var alignment: TextAlign? = activeAlignment
-            var cleanLine = line
-            
-            if (line.contains("<div align=\"center\">")) {
-                activeAlignment = TextAlign.Center
-                alignment = TextAlign.Center
-                cleanLine = cleanLine.replace("<div align=\"center\">", "")
-            } else if (line.contains("<div align=\"right\">")) {
-                activeAlignment = TextAlign.Right
-                alignment = TextAlign.Right
-                cleanLine = cleanLine.replace("<div align=\"right\">", "")
-            } else if (line.contains("<div align=\"left\">")) {
-                activeAlignment = TextAlign.Left
-                alignment = TextAlign.Left
-                cleanLine = cleanLine.replace("<div align=\"left\">", "")
-            }
-            
-            if (cleanLine.contains("</div>")) {
-                cleanLine = cleanLine.replace("</div>", "")
-                activeAlignment = null
-            }
-            
-            val isTableLine = cleanLine.trim().startsWith("|") && cleanLine.trim().endsWith("|")
-            val tableFormattedLine = if (isTableLine) {
-                val isDivider = cleanLine.all { it == '|' || it == '-' || it == ':' || it == ' ' }
-                if (isDivider) {
-                    cleanLine.replace('|', '┼').replace('-', '─')
-                } else {
-                    cleanLine.replace('|', '│')
-                }
-            } else {
-                cleanLine
-            }
-            
-            var processedLine = ""
-            val inlineOriginalIndices = ArrayList<Int>()
-            
-            var i = 0
-            val lineLen = tableFormattedLine.length
-            
-            while (i < lineLen) {
-                if (tableFormattedLine.startsWith("**", i)) {
-                    i += 2
-                    continue
-                }
-                if (tableFormattedLine.startsWith("~~", i)) {
-                    i += 2
-                    continue
-                }
-                if (tableFormattedLine.startsWith("*", i)) {
-                    i += 1
-                    continue
-                }
-                if (tableFormattedLine.startsWith("<u>", i)) {
-                    i += 3
-                    continue
-                }
-                if (tableFormattedLine.startsWith("</u>", i)) {
-                    i += 4
-                    continue
-                }
-                if (tableFormattedLine.startsWith("[ ]", i)) {
-                    processedLine += "☐"
-                    inlineOriginalIndices.add(i)
-                    i += 3
-                    continue
-                }
-                if (tableFormattedLine.startsWith("[x]", i)) {
-                    processedLine += "☑"
-                    inlineOriginalIndices.add(i)
-                    i += 3
-                    continue
-                }
-                
-                processedLine += tableFormattedLine[i]
-                inlineOriginalIndices.add(i)
-                i++
-            }
-            
-            val linePrefixInOriginal = line.length - cleanLine.length
-            
-            processedLine.forEachIndexed { charIdx, char ->
-                val origInCleanLine = inlineOriginalIndices[charIdx]
-                val origInOriginalLine = linePrefixInOriginal + origInCleanLine
-                val globalOrigOffset = currentOriginalOffset + origInOriginalLine
-                
-                mapping.add(globalOrigOffset)
-                
-                val startStyle = builder.length
-                builder.append(char)
-                val endStyle = builder.length
-                
-                var activeBold = false
-                var activeItalic = false
-                var activeUnderline = false
-                var activeStrike = false
-                var k = 0
-                while (k < origInCleanLine) {
-                    if (cleanLine.startsWith("**", k)) { activeBold = !activeBold; k += 2 }
-                    else if (cleanLine.startsWith("~~", k)) { activeStrike = !activeStrike; k += 2 }
-                    else if (cleanLine.startsWith("*", k)) { activeItalic = !activeItalic; k += 1 }
-                    else if (cleanLine.startsWith("<u>", k)) { activeUnderline = true; k += 3 }
-                    else if (cleanLine.startsWith("</u>", k)) { activeUnderline = false; k += 4 }
-                    else k++
-                }
-                
-                if (activeBold || isTableLine) builder.addStyle(SpanStyle(fontWeight = FontWeight.Bold), startStyle, endStyle)
-                if (activeItalic) builder.addStyle(SpanStyle(fontStyle = FontStyle.Italic), startStyle, endStyle)
-                if (activeUnderline) builder.addStyle(SpanStyle(textDecoration = TextDecoration.Underline), startStyle, endStyle)
-                if (activeStrike) builder.addStyle(SpanStyle(textDecoration = TextDecoration.LineThrough), startStyle, endStyle)
-            }
-            
-            val lineEndTransformed = builder.length
-            
-            if (alignment != null) {
-                builder.addStyle(ParagraphStyle(textAlign = alignment), lineStartTransformed, lineEndTransformed)
-            }
-            
-            if (lineIdx < lines.size - 1) {
-                mapping.add(currentOriginalOffset + line.length)
-                builder.append("\n")
-            }
-            
-            currentOriginalOffset += line.length + 1
-        }
-        
-        mapping.add(original.length)
-        
-        val transformedAnnotatedString = builder.toAnnotatedString()
+        val (transformedAnnotatedString, mapping) = transformContentGlobally(original)
         
         val offsetMapping = object : OffsetMapping {
             override fun originalToTransformed(offset: Int): Int {
@@ -1702,7 +1943,10 @@ class MarkdownVisualTransformation : VisualTransformation {
 
             override fun transformedToOriginal(offset: Int): Int {
                 if (offset <= 0) return 0
-                if (offset >= mapping.size) return original.length
+                if (mapping.isEmpty()) return 0
+                if (offset >= mapping.size) {
+                    return (mapping.last() + 1).coerceAtMost(original.length)
+                }
                 return mapping[offset].coerceIn(0, original.length)
             }
         }
@@ -1712,108 +1956,5 @@ class MarkdownVisualTransformation : VisualTransformation {
 }
 
 fun parseMarkdownToAnnotatedString(original: String): AnnotatedString {
-    val builder = AnnotatedString.Builder()
-    val lines = original.split("\n")
-    var activeAlignment: TextAlign? = null
-    
-    lines.forEachIndexed { lineIdx, line ->
-        val lineStartTransformed = builder.length
-        var alignment: TextAlign? = activeAlignment
-        var cleanLine = line
-        
-        if (line.contains("<div align=\"center\">")) {
-            activeAlignment = TextAlign.Center
-            alignment = TextAlign.Center
-            cleanLine = cleanLine.replace("<div align=\"center\">", "")
-        } else if (line.contains("<div align=\"right\">")) {
-            activeAlignment = TextAlign.Right
-            alignment = TextAlign.Right
-            cleanLine = cleanLine.replace("<div align=\"right\">", "")
-        } else if (line.contains("<div align=\"left\">")) {
-            activeAlignment = TextAlign.Left
-            alignment = TextAlign.Left
-            cleanLine = cleanLine.replace("<div align=\"left\">", "")
-        }
-        
-        if (cleanLine.contains("</div>")) {
-            cleanLine = cleanLine.replace("</div>", "")
-            activeAlignment = null
-        }
-        
-        val isTableLine = cleanLine.trim().startsWith("|") && cleanLine.trim().endsWith("|")
-        val tableFormattedLine = if (isTableLine) {
-            val isDivider = cleanLine.all { it == '|' || it == '-' || it == ':' || it == ' ' }
-            if (isDivider) {
-                cleanLine.replace('|', '┼').replace('-', '─')
-            } else {
-                cleanLine.replace('|', '│')
-            }
-        } else {
-            cleanLine
-        }
-        
-        var processedLine = ""
-        val inlineOriginalIndices = ArrayList<Int>()
-        var i = 0
-        val lineLen = tableFormattedLine.length
-        
-        while (i < lineLen) {
-            if (tableFormattedLine.startsWith("**", i)) { i += 2; continue }
-            if (tableFormattedLine.startsWith("~~", i)) { i += 2; continue }
-            if (tableFormattedLine.startsWith("*", i)) { i += 1; continue }
-            if (tableFormattedLine.startsWith("<u>", i)) { i += 3; continue }
-            if (tableFormattedLine.startsWith("</u>", i)) { i += 4; continue }
-            if (tableFormattedLine.startsWith("[ ]", i)) {
-                processedLine += "☐"
-                inlineOriginalIndices.add(i)
-                i += 3
-                continue
-            }
-            if (tableFormattedLine.startsWith("[x]", i)) {
-                processedLine += "☑"
-                inlineOriginalIndices.add(i)
-                i += 3
-                continue
-            }
-            processedLine += tableFormattedLine[i]
-            inlineOriginalIndices.add(i)
-            i++
-        }
-        
-        processedLine.forEachIndexed { charIdx, char ->
-            val origInCleanLine = inlineOriginalIndices[charIdx]
-            val startStyle = builder.length
-            builder.append(char)
-            val endStyle = builder.length
-            
-            var activeBold = false
-            var activeItalic = false
-            var activeUnderline = false
-            var activeStrike = false
-            var k = 0
-            while (k < origInCleanLine) {
-                if (cleanLine.startsWith("**", k)) { activeBold = !activeBold; k += 2 }
-                else if (cleanLine.startsWith("~~", k)) { activeStrike = !activeStrike; k += 2 }
-                else if (cleanLine.startsWith("*", k)) { activeItalic = !activeItalic; k += 1 }
-                else if (cleanLine.startsWith("<u>", k)) { activeUnderline = true; k += 3 }
-                else if (cleanLine.startsWith("</u>", k)) { activeUnderline = false; k += 4 }
-                else k++
-            }
-            
-            if (activeBold || isTableLine) builder.addStyle(SpanStyle(fontWeight = FontWeight.Bold), startStyle, endStyle)
-            if (activeItalic) builder.addStyle(SpanStyle(fontStyle = FontStyle.Italic), startStyle, endStyle)
-            if (activeUnderline) builder.addStyle(SpanStyle(textDecoration = TextDecoration.Underline), startStyle, endStyle)
-            if (activeStrike) builder.addStyle(SpanStyle(textDecoration = TextDecoration.LineThrough), startStyle, endStyle)
-        }
-        
-        val lineEndTransformed = builder.length
-        if (alignment != null) {
-            builder.addStyle(ParagraphStyle(textAlign = alignment), lineStartTransformed, lineEndTransformed)
-        }
-        
-        if (lineIdx < lines.size - 1) {
-            builder.append("\n")
-        }
-    }
-    return builder.toAnnotatedString()
+    return transformContentGlobally(original).first
 }

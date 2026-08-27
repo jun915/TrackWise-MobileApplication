@@ -44,7 +44,7 @@ class GoogleDriveBackupHelper(private val context: Context) {
         const val REDIRECT_URI = "https://gen-lang-client-0979476178.firebaseapp.com/__/auth/handler"
         const val AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
         const val TOKEN_URL = "https://oauth2.googleapis.com/token"
-        const val DRIVE_FOLDER_NAME = "TrackWise Backups"
+        const val DRIVE_FOLDER_NAME = "TrackWise"
         const val TAG = "GDriveBackupHelper"
     }
 
