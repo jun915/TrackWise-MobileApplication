@@ -90,7 +90,7 @@ val MIGRATION_20_21 = object : Migration(20, 21) {
         NoteEntity::class,
         StockTradeEntity::class
     ],
-    version = 21,
+    version = 22,
     exportSchema = false
 )
 abstract class TrackWiseDatabase : RoomDatabase() {

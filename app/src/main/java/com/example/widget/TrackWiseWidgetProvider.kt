@@ -210,16 +210,19 @@ class TrackWiseWidgetProvider : AppWidgetProvider() {
                 val birthdays = dao.getBirthdaysForUser(userId).ifEmpty { dao.getAllBirthdays() }
                 val upcomingOccasions = birthdays.map { bday ->
                     val daysLeft = calculateOccasionDays(bday)
+                    val isCountUp = bday.countingMode == "Count Up"
                     val prefix = when {
                         bday.category.contains("Birthday", ignoreCase = true) -> "🎂"
                         bday.category.contains("Anniversary", ignoreCase = true) -> "💍"
                         bday.category.contains("Holiday", ignoreCase = true) -> "🎆"
                         else -> "🎯"
                     }
-                    val badgeStr = when (daysLeft) {
-                        0 -> "TODAY! 🎉"
-                        1 -> "Tomorrow ⏰"
-                        in 2..4 -> "In $daysLeft days ⏳"
+                    val badgeStr = when {
+                        daysLeft == 0 -> "TODAY! 🎉"
+                        isCountUp && daysLeft == 1 -> "Yesterday (1 day ago) ⏳"
+                        isCountUp -> "$daysLeft days ago ⏳"
+                        daysLeft == 1 -> "Tomorrow ⏰"
+                        daysLeft in 2..4 -> "In $daysLeft days ⏳"
                         else -> "In $daysLeft days 📅"
                     }
                     Triple(bday, daysLeft, "$prefix ${bday.name} • $badgeStr")
@@ -290,35 +293,55 @@ class TrackWiseWidgetProvider : AppWidgetProvider() {
                     views.setViewVisibility(R.id.txt_habit_2, View.GONE)
                 }
 
-                // --- 5. Max 2 Tasks for Today / Current Hour ---
-                val allTasks = dao.getTasksForUser(userId).filter { TrackWiseUtils.shouldShowTaskOnDate(it, todayStr) }
-                val currentHourTasks = allTasks.filter { task ->
-                    val t24 = ReminderReceiver.parseTo24HourTime(task.reminderTime ?: task.dueTime)
-                    t24 != null && t24.take(2) == currentHourStr
-                }.ifEmpty { 
-                    allTasks.filter { !it.completed }.sortedBy { ReminderReceiver.parseTo24HourTime(it.reminderTime ?: it.dueTime) ?: "23:59" } 
-                }.take(2)
+                // --- 5. Max 2 Tasks with Due Date This Month with Days Left ---
+                val allUserTasks = dao.getTasksForUser(userId)
+                val monthTasks = allUserTasks.filter { task ->
+                    task.deadline.isNotBlank() && task.deadline.startsWith(currentMonthStr)
+                }.sortedWith(
+                    compareBy<com.example.data.TaskEntity> { it.completed }
+                        .thenBy { it.deadline }
+                        .thenBy { ReminderReceiver.parseTo24HourTime(it.reminderTime ?: it.dueTime) ?: "23:59" }
+                )
 
-                views.setTextViewText(R.id.txt_tasks_header, "📝 Tasks (${currentHourTasks.size} pending)")
+                val displayTasks = monthTasks.take(2)
+                val pendingMonthCount = monthTasks.count { !it.completed }
+
+                views.setTextViewText(R.id.txt_tasks_header, "📝 Tasks Due This Month ($pendingMonthCount pending)")
                 views.setTextColor(R.id.txt_tasks_header, textPrimaryColor)
 
-                if (currentHourTasks.isNotEmpty()) {
-                    val task1 = currentHourTasks[0]
-                    val timeDisp1 = if (!task1.reminderTime.isNullOrBlank()) " @ ${task1.reminderTime}" else if (!task1.dueTime.isNullOrBlank()) " @ ${task1.dueTime}" else ""
-                    views.setTextViewText(R.id.txt_task_1, "• ${task1.title}$timeDisp1 (${if (task1.completed) "Done" else "Pending"})")
+                if (displayTasks.isNotEmpty()) {
+                    val task1 = displayTasks[0]
+                    val daysLeft1 = TrackWiseUtils.getDaysBetweenDates(todayStr, task1.deadline)
+                    val daysLeftStr1 = when {
+                        task1.completed -> "Done ✅"
+                        daysLeft1 == 0 -> "Due today ⏰"
+                        daysLeft1 == 1 -> "1 day left ⏳"
+                        daysLeft1 > 1 -> "$daysLeft1 days left ⏳"
+                        else -> "${-daysLeft1}d overdue ⚠️"
+                    }
+                    val timeDisp1 = if (!task1.dueTime.isNullOrBlank()) " @ ${task1.dueTime}" else if (!task1.reminderTime.isNullOrBlank()) " @ ${task1.reminderTime}" else ""
+                    views.setTextViewText(R.id.txt_task_1, "• ${task1.title}$timeDisp1 • $daysLeftStr1")
                     views.setTextColor(R.id.txt_task_1, textSecondaryColor)
 
-                    if (currentHourTasks.size >= 2) {
-                        val task2 = currentHourTasks[1]
-                        val timeDisp2 = if (!task2.reminderTime.isNullOrBlank()) " @ ${task2.reminderTime}" else if (!task2.dueTime.isNullOrBlank()) " @ ${task2.dueTime}" else ""
+                    if (displayTasks.size >= 2) {
+                        val task2 = displayTasks[1]
+                        val daysLeft2 = TrackWiseUtils.getDaysBetweenDates(todayStr, task2.deadline)
+                        val daysLeftStr2 = when {
+                            task2.completed -> "Done ✅"
+                            daysLeft2 == 0 -> "Due today ⏰"
+                            daysLeft2 == 1 -> "1 day left ⏳"
+                            daysLeft2 > 1 -> "$daysLeft2 days left ⏳"
+                            else -> "${-daysLeft2}d overdue ⚠️"
+                        }
+                        val timeDisp2 = if (!task2.dueTime.isNullOrBlank()) " @ ${task2.dueTime}" else if (!task2.reminderTime.isNullOrBlank()) " @ ${task2.reminderTime}" else ""
                         views.setViewVisibility(R.id.txt_task_2, View.VISIBLE)
-                        views.setTextViewText(R.id.txt_task_2, "• ${task2.title}$timeDisp2 (${if (task2.completed) "Done" else "Pending"})")
+                        views.setTextViewText(R.id.txt_task_2, "• ${task2.title}$timeDisp2 • $daysLeftStr2")
                         views.setTextColor(R.id.txt_task_2, textSecondaryColor)
                     } else {
                         views.setViewVisibility(R.id.txt_task_2, View.GONE)
                     }
                 } else {
-                    views.setTextViewText(R.id.txt_task_1, "• No task reminders this hour")
+                    views.setTextViewText(R.id.txt_task_1, "• No tasks due this month")
                     views.setTextColor(R.id.txt_task_1, textSecondaryColor)
                     views.setViewVisibility(R.id.txt_task_2, View.GONE)
                 }

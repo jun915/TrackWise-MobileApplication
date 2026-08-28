@@ -1862,7 +1862,13 @@ fun HabitCard(
         var editTimeBoundDuration by remember { mutableStateOf(habit.timeBoundDuration ?: "") }
         var editRemindMe by remember { mutableStateOf(habit.remindMe) }
         var editReminderDate by remember { mutableStateOf(habit.reminderDate ?: TrackWiseUtils.getTodayString()) }
-        var editReminderTime by remember { mutableStateOf(habit.reminderTime ?: "08:00") }
+        var editReminderTimes by remember(habit) {
+            mutableStateOf(
+                if (habit.remindMe && !habit.reminderTime.isNullOrBlank()) {
+                    habit.reminderTime!!.split(", ").filter { it.isNotBlank() }.toMutableList()
+                } else mutableListOf<String>()
+            )
+        }
         var editDueTime by remember { mutableStateOf(habit.dueTime ?: "") }
         var editBackgroundImage by remember { mutableStateOf(habit.backgroundImage) }
 
@@ -2086,19 +2092,59 @@ fun HabitCard(
                     }
 
                     if (editRemindMe) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            DatePickerField(
-                                dateStr = editReminderDate,
-                                label = "Reminder Date",
-                                onDateSelected = { editReminderDate = it },
-                                modifier = Modifier.weight(1f),
-                                tintColor = BrandOrange
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                DatePickerField(
+                                    dateStr = editReminderDate,
+                                    label = "Reminder Date",
+                                    onDateSelected = { editReminderDate = it },
+                                    modifier = Modifier.weight(1f),
+                                    tintColor = BrandOrange
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                "Reminder Times",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f)
                             )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState())
+                                    .padding(vertical = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                editReminderTimes.forEach { time ->
+                                    AssistChip(
+                                        onClick = {},
+                                        label = { Text(time, fontSize = 11.sp, maxLines = 1) },
+                                        trailingIcon = {
+                                            IconButton(
+                                                onClick = {
+                                                    editReminderTimes = editReminderTimes.toMutableList().apply { remove(time) }
+                                                },
+                                                modifier = Modifier.size(16.dp)
+                                            ) {
+                                                Icon(Icons.Default.Close, contentDescription = "Remove", modifier = Modifier.size(12.dp))
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+                            
+                            var tempTimeToAdd by remember { mutableStateOf("") }
                             TimePickerField(
-                                timeStr = editReminderTime,
-                                label = "Reminder Time",
-                                onTimeSelected = { editReminderTime = it },
-                                modifier = Modifier.weight(1f),
+                                timeStr = if (tempTimeToAdd.isBlank()) null else tempTimeToAdd,
+                                label = "+ Add Reminder Time",
+                                onTimeSelected = { newTime ->
+                                    if (newTime.isNotBlank() && !editReminderTimes.contains(newTime)) {
+                                        editReminderTimes = editReminderTimes.toMutableList().apply { add(newTime) }
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth(),
                                 tintColor = BrandOrange
                             )
                         }
@@ -2123,9 +2169,9 @@ fun HabitCard(
                                 customRepeatDaysOfWeek = if (editCustomRepeatDaysOfWeek.isEmpty()) null else editCustomRepeatDaysOfWeek.joinToString(","),
                                 startDate = editHabitStartDate,
                                 endDate = if (editHabitUntilIStop) null else editHabitEndDate.ifBlank { null },
-                                remindMe = editRemindMe,
+                                remindMe = editRemindMe && editReminderTimes.isNotEmpty(),
                                 reminderDate = if (editRemindMe) editReminderDate else null,
-                                reminderTime = if (editRemindMe) editReminderTime else null,
+                                reminderTime = if (editRemindMe && editReminderTimes.isNotEmpty()) editReminderTimes.joinToString(", ") else null,
                                 dueTime = if (editDueTime.isBlank()) null else editDueTime,
                                 backgroundImage = editBackgroundImage
                             )
@@ -2175,22 +2221,32 @@ fun HabitCard(
                             if (habit.isMultipleTimesPerDay) {
                                 IconButton(
                                     onClick = {
-                                        xpAmount = com.example.utils.TrackWiseUtils.calculateDynamicHabitXp(habit, false, wishlistCount)
-                                        xpTrigger++
-                                        viewModel.decrementHabitToday(habit)
+                                        if (completedCountToday > 0) {
+                                            xpAmount = com.example.utils.TrackWiseUtils.calculateDynamicHabitXp(habit, false, wishlistCount)
+                                            xpTrigger++
+                                            viewModel.decrementHabitToday(habit)
+                                        }
                                     },
+                                    enabled = completedCountToday > 0,
                                     modifier = Modifier.size(28.dp)
                                 ) {
-                                    Icon(Icons.Default.Remove, contentDescription = "Decrease", tint = BrandOrange, modifier = Modifier.size(18.dp))
+                                    Icon(
+                                        imageVector = Icons.Default.Remove,
+                                        contentDescription = "Decrease",
+                                        tint = if (completedCountToday > 0) BrandOrange else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.3f),
+                                        modifier = Modifier.size(18.dp)
+                                    )
                                 }
                                 
                                 Box(
                                     modifier = Modifier
                                         .size(32.dp)
                                         .clickable {
-                                            xpAmount = com.example.utils.TrackWiseUtils.calculateDynamicHabitXp(habit, true, wishlistCount)
-                                            xpTrigger++
-                                            viewModel.incrementHabitToday(habit)
+                                            if (completedCountToday < habit.multipleTimesTarget) {
+                                                xpAmount = com.example.utils.TrackWiseUtils.calculateDynamicHabitXp(habit, true, wishlistCount)
+                                                xpTrigger++
+                                                viewModel.incrementHabitToday(habit)
+                                            }
                                         },
                                     contentAlignment = Alignment.Center
                                 ) {
@@ -2203,13 +2259,21 @@ fun HabitCard(
 
                                 IconButton(
                                     onClick = {
-                                        xpAmount = com.example.utils.TrackWiseUtils.calculateDynamicHabitXp(habit, true, wishlistCount)
-                                        xpTrigger++
-                                        viewModel.incrementHabitToday(habit)
+                                        if (completedCountToday < habit.multipleTimesTarget) {
+                                            xpAmount = com.example.utils.TrackWiseUtils.calculateDynamicHabitXp(habit, true, wishlistCount)
+                                            xpTrigger++
+                                            viewModel.incrementHabitToday(habit)
+                                        }
                                     },
+                                    enabled = completedCountToday < habit.multipleTimesTarget,
                                     modifier = Modifier.size(28.dp)
                                 ) {
-                                    Icon(Icons.Default.Add, contentDescription = "Increase", tint = BrandOrange, modifier = Modifier.size(18.dp))
+                                    Icon(
+                                        imageVector = Icons.Default.Add,
+                                        contentDescription = "Increase",
+                                        tint = if (completedCountToday < habit.multipleTimesTarget) BrandOrange else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.3f),
+                                        modifier = Modifier.size(18.dp)
+                                    )
                                 }
                             } else {
                                 com.example.utils.CompletionBurstWrapper(
@@ -2247,7 +2311,7 @@ fun HabitCard(
                         modifier = Modifier.weight(1f)
                     ) {
                         Text(
-                            text = habit.name,
+                            text = if (habit.isMultipleTimesPerDay) "${habit.name} ($completedCountToday/${habit.multipleTimesTarget})" else habit.name,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
                             textDecoration = if (isCompletedToday) TextDecoration.LineThrough else TextDecoration.None,
@@ -4122,7 +4186,7 @@ fun BirthdaySection(viewModel: TrackWiseViewModel) {
                                         else if (bdayType == "Countdown") "TODAY 🚀"
                                         else "TODAY 🎂"
                                     }
-                                    bday.countingMode == "Count Up" && daysLeft == 1 -> "Yesterday"
+                                    bday.countingMode == "Count Up" && daysLeft == 1 -> "Yesterday (1 day ago)"
                                     daysLeft == 1 -> "Tomorrow"
                                     bday.countingMode == "Count Up" -> "$daysLeft Days ago"
                                     bday.countingMode == "Count Down" -> "$daysLeft Days left"
@@ -4403,10 +4467,11 @@ fun BirthdaySection(viewModel: TrackWiseViewModel) {
                                 else if (bdayType == "Marriage Anniversary") "TODAY! 💖"
                                 else if (bdayType == "Holiday") "TODAY! 🎄"
                                 else "TODAY! 🎂"
-                            } else if (daysLeft == 1 && activeBday.countingMode != "Count Up") {
-                                "Tomorrow"
                             } else if (activeBday.countingMode == "Count Up") {
-                                "$daysLeft Days ago"
+                                if (daysLeft == 1) "Yesterday (1 day ago)"
+                                else "$daysLeft Days ago"
+                            } else if (daysLeft == 1) {
+                                "Tomorrow"
                             } else {
                                 "In $daysLeft Days"
                             }

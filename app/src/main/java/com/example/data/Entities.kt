@@ -369,7 +369,22 @@ data class StockTradeEntity(
     val loss: Double,
     val taxAmount: Double,
     val netProfit: Double,
-    val date: String // YYYY-MM-DD
+    val date: String, // YYYY-MM-DD (e.g. buy date)
+    val trancheId: String = "Tranche 1",
+    val exchange: String = "NSE",
+    val buyPrice: Double = 0.0,
+    val targetGainPercent: Double = 2.0,
+    val stopLossPercent: Double = 1.0,
+    val dematSettlementTime: Long = 0L,
+    val eligibleSellTime: Long = 0L,
+    val isClosed: Boolean = false,
+    val sellPrice: Double? = null,
+    val sellDate: String? = null,
+    val exitReason: String? = null,
+    val deductions: Double? = null,
+    val fundsSettledTime: Long? = null,
+    val netRealizedPnL: Double? = null,
+    val isFundsSettled: Boolean = false
 )
 
 

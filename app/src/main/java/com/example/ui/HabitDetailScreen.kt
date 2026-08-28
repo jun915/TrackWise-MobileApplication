@@ -12,6 +12,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
@@ -445,6 +446,7 @@ fun HabitDetailScreen(
                         }
                         Spacer(modifier = Modifier.height(8.dp))
                         Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -461,17 +463,19 @@ fun HabitDetailScreen(
                                 )
                             }
                             if (!habit.reminderTime.isNullOrBlank()) {
-                                Box(
-                                    modifier = Modifier
-                                        .background(Color.White.copy(alpha = 0.2f), RoundedCornerShape(12.dp))
-                                        .padding(horizontal = 12.dp, vertical = 4.dp)
-                                ) {
-                                    Text(
-                                        text = "⏰ ${habit.reminderTime}",
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = Color.White
-                                    )
+                                habit.reminderTime!!.split(", ").filter { it.isNotBlank() }.forEach { singleTime ->
+                                    Box(
+                                        modifier = Modifier
+                                            .background(Color.White.copy(alpha = 0.2f), RoundedCornerShape(12.dp))
+                                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                                    ) {
+                                        Text(
+                                            text = "⏰ $singleTime",
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = Color.White
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -603,6 +607,13 @@ fun HabitDetailScreen(
                     // CARD 2: CHECK-INS STATISTICS CARD
                     item {
                         HabitCheckInStatisticsCard(habit = habit, daysCompleted = daysCompleted)
+                    }
+
+                    // CARD 3: TARGET STEPS TRACKING ANALYTICS CARD
+                    if (habit.isMultipleTimesPerDay) {
+                        item {
+                            HabitTargetStepsCard(habit = habit, daysCompleted = daysCompleted)
+                        }
                     }
                 }
             }
@@ -1399,6 +1410,164 @@ fun StatBoxItem(
                 fontWeight = FontWeight.Bold,
                 color = Color.Black
             )
+        }
+    }
+}
+
+@Composable
+fun HabitTargetStepsCard(habit: HabitEntity, daysCompleted: List<String>) {
+    val target = habit.multipleTimesTarget.coerceAtLeast(1)
+    
+    // Today's count
+    val todayStr = remember { SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date()) }
+    val todayCompleted = daysCompleted.count { it == todayStr }
+    val todayProgress = (todayCompleted.toFloat() / target).coerceIn(0f, 1f)
+    
+    // Calculate last 7 days steps
+    val last7Days = remember(daysCompleted) {
+        val list = mutableListOf<Pair<String, Int>>()
+        val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
+        val dayFormat = SimpleDateFormat("EEE", Locale.getDefault()) // "Mon", "Tue", etc.
+        
+        for (i in 6 downTo 0) {
+            val dCal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -i) }
+            val dayStr = sdf.format(dCal.time)
+            val dayName = dayFormat.format(dCal.time)
+            val completedOnDay = daysCompleted.count { it == dayStr }
+            list.add(Pair(dayName, completedOnDay))
+        }
+        list
+    }
+    
+    // General target stats
+    val totalSteps = daysCompleted.size
+    val daysWithAtLeastOneStep = daysCompleted.distinct().size
+    val daysFullyCompleted = daysCompleted.groupBy { it }
+        .filter { it.value.size >= target }
+        .size
+        
+    val avgStepsPerDay = if (daysWithAtLeastOneStep > 0) {
+        String.format(Locale.getDefault(), "%.1f", totalSteps.toFloat() / daysWithAtLeastOneStep)
+    } else {
+        "0.0"
+    }
+
+    Card(
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        shape = RoundedCornerShape(20.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(18.dp)) {
+            Text(
+                text = "🎯 Target Steps Tracker",
+                fontWeight = FontWeight.Bold,
+                fontSize = 16.sp,
+                color = Color.Black
+            )
+            
+            Spacer(modifier = Modifier.height(14.dp))
+            
+            // Today's Progress Bar
+            Text(
+                text = "Today's Target Steps Progress",
+                fontSize = 12.sp,
+                color = Color.Gray,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                LinearProgressIndicator(
+                    progress = { todayProgress },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(8.dp)
+                        .clip(RoundedCornerShape(4.dp)),
+                    color = BrandOrange,
+                    trackColor = Color.LightGray.copy(alpha = 0.3f)
+                )
+                Text(
+                    text = "$todayCompleted / $target",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.Black
+                )
+            }
+            
+            Spacer(modifier = Modifier.height(18.dp))
+            
+            // 7-day Analytics Bars
+            Text(
+                text = "Last 7 Days Step Performance",
+                fontSize = 12.sp,
+                color = Color.Gray,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(120.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Bottom
+            ) {
+                last7Days.forEach { (dayName, steps) ->
+                    val dayProgress = (steps.toFloat() / target).coerceIn(0f, 1f)
+                    val barHeightFraction = (steps.toFloat() / target.coerceAtLeast(1)).coerceIn(0.1f, 1f)
+                    
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Bottom,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(
+                            text = "$steps",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (steps >= target) BrandGreen else Color.Black
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxHeight(barHeightFraction * 0.75f)
+                                .width(16.dp)
+                                .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
+                                .background(if (steps >= target) BrandGreen else BrandOrange)
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = dayName,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Color.Gray
+                        )
+                    }
+                }
+            }
+            
+            Spacer(modifier = Modifier.height(18.dp))
+            
+            // Detailed metrics Row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
+                    Text(text = "$totalSteps", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.Black)
+                    Text(text = "Total Steps", fontSize = 10.sp, color = Color.Gray, textAlign = TextAlign.Center)
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
+                    Text(text = "$daysFullyCompleted", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.Black)
+                    Text(text = "Days Met Target", fontSize = 10.sp, color = Color.Gray, textAlign = TextAlign.Center)
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
+                    Text(text = avgStepsPerDay, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.Black)
+                    Text(text = "Avg Steps / Day", fontSize = 10.sp, color = Color.Gray, textAlign = TextAlign.Center)
+                }
+            }
         }
     }
 }

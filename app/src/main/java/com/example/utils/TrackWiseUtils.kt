@@ -210,6 +210,18 @@ object TrackWiseUtils {
         }
     }
 
+    fun getDaysBetweenDates(fromDateStr: String, toDateStr: String): Int {
+        return try {
+            val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+            val fromDate = sdf.parse(fromDateStr) ?: return 0
+            val toDate = sdf.parse(toDateStr) ?: return 0
+            val diffMs = toDate.time - fromDate.time
+            (diffMs / (1000 * 60 * 60 * 24)).toInt()
+        } catch (e: Exception) {
+            0
+        }
+    }
+
     fun getDaysUntilUrdu(storedDate: String, ignoreYear: Boolean): Int {
         val parts = storedDate.split("-")
         val (hYear, hMonth, hDay) = if (parts.size == 3) {
@@ -1135,9 +1147,6 @@ object TrackWiseUtils {
         isCompleted: Boolean,
         wishlistCount: Int = 0
     ): Int {
-        if (!isCompleted) {
-            return -15 - (habit.streak * 2).coerceAtMost(20)
-        }
         var base = if (habit.frequency.lowercase() == "weekly") 30 else 15
         val streak = habit.streak
         if (streak > 0) {
@@ -1147,6 +1156,15 @@ object TrackWiseUtils {
         val currentHour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
         if (currentHour < 10) {
             base += 5
+        }
+
+        if (habit.isMultipleTimesPerDay) {
+            val stepXp = (base.toFloat() / habit.multipleTimesTarget.coerceAtLeast(1)).toInt().coerceAtLeast(1)
+            return if (isCompleted) stepXp else -stepXp
+        }
+
+        if (!isCompleted) {
+            return -15 - (habit.streak * 2).coerceAtMost(20)
         }
         return base
     }

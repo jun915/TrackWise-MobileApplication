@@ -1,9 +1,17 @@
 package com.example.ui
 
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.os.Build
 import androidx.compose.animation.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -23,6 +31,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.StockTradeEntity
+import com.example.receiver.ReminderReceiver
 import com.example.ui.theme.*
 import com.example.utils.TrackWiseUtils
 import java.text.DecimalFormat
@@ -30,13 +39,237 @@ import java.text.SimpleDateFormat
 import java.util.*
 import kotlin.math.floor
 
+data class TrancheState(
+    val trancheId: String,
+    val status: String, // "CASH_AVAILABLE", "AWAITING_DEMAT_SETTLEMENT", "FUNDS_SETTLING", "ELIGIBLE_FOR_SELL"
+    val stockSymbol: String?,
+    val buyPrice: Double?,
+    val quantity: Int?,
+    val currentValue: Double?,
+    val netPnL: Double?,
+    val balance: Double,
+    val activeTrade: StockTradeEntity?,
+    val dematSettlementTime: Long?,
+    val eligibleSellTime: Long?,
+    val fundsSettledTime: Long?
+)
+
+fun isTradingDay(cal: Calendar): Boolean {
+    val dayOfWeek = cal.get(Calendar.DAY_OF_WEEK)
+    if (dayOfWeek == Calendar.SATURDAY || dayOfWeek == Calendar.SUNDAY) {
+        return false
+    }
+    val month = cal.get(Calendar.MONTH) + 1
+    val day = cal.get(Calendar.DAY_OF_MONTH)
+    val year = cal.get(Calendar.YEAR)
+    val dateStr = String.format(Locale.US, "%04d-%02d-%02d", year, month, day)
+    
+    val holidays = setOf(
+        "2026-01-26", // Republic Day
+        "2026-03-06", // Mahashivratri
+        "2026-03-14", // Holi
+        "2026-04-03", // Good Friday
+        "2026-04-14", // Dr. Ambedkar Jayanti
+        "2026-05-01", // Maharashtra Day
+        "2026-05-27", // Id-ul-Zuha (Bakri Id)
+        "2026-07-28", // Moharram
+        "2026-08-15", // Independence Day
+        "2026-09-17", // Ganesh Chaturthi
+        "2026-10-02", // Mahatma Gandhi Jayanti
+        "2026-10-23", // Dussehra
+        "2026-11-12", // Diwali
+        "2026-11-27", // Guru Nanak Jayanti
+        "2026-12-25"  // Christmas
+    )
+    return !holidays.contains(dateStr)
+}
+
+fun addTradingDays(startDate: Date, days: Int): Date {
+    val cal = Calendar.getInstance()
+    cal.time = startDate
+    var count = 0
+    while (count < days) {
+        cal.add(Calendar.DAY_OF_YEAR, 1)
+        if (isTradingDay(cal)) {
+            count++
+        }
+    }
+    return cal.time
+}
+
+fun scheduleStockAlert(context: Context, title: String, message: String, triggerTimeMillis: Long) {
+    if (triggerTimeMillis <= System.currentTimeMillis()) return
+    
+    val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+    val intent = Intent(context, ReminderReceiver::class.java).apply {
+        action = "com.example.action.TRIGGER_STOCK_ALERT"
+        putExtra("title", title)
+        putExtra("message", message)
+        putExtra("notification_id", (triggerTimeMillis % Integer.MAX_VALUE).toInt())
+    }
+    
+    val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    } else {
+        PendingIntent.FLAG_UPDATE_CURRENT
+    }
+    
+    val pendingIntent = PendingIntent.getBroadcast(
+        context, 
+        (triggerTimeMillis % Integer.MAX_VALUE).toInt(), 
+        intent, 
+        flags
+    )
+    
+    try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerTimeMillis, pendingIntent)
+        } else {
+            alarmManager.set(AlarmManager.RTC_WAKEUP, triggerTimeMillis, pendingIntent)
+        }
+    } catch (e: Exception) {
+        e.printStackTrace()
+    }
+}
+
+fun getTrancheState(trancheId: String, trades: List<StockTradeEntity>): TrancheState {
+    val trancheTrades = trades.filter { it.trancheId == trancheId }
+    val activeTrade = trancheTrades.firstOrNull { !it.isClosed }
+    val closedTrades = trancheTrades.filter { it.isClosed }
+    
+    val totalClosedPnL = closedTrades.sumOf { it.netRealizedPnL ?: 0.0 }
+    val currentBalance = 50000.0 + totalClosedPnL
+    val currentTime = System.currentTimeMillis()
+    
+    if (activeTrade != null) {
+        val isEligibleSell = currentTime >= activeTrade.eligibleSellTime
+        val status = if (isEligibleSell) "ELIGIBLE_FOR_SELL" else "AWAITING_DEMAT_SETTLEMENT"
+        
+        return TrancheState(
+            trancheId = trancheId,
+            status = status,
+            stockSymbol = activeTrade.stockName,
+            buyPrice = activeTrade.buyPrice,
+            quantity = activeTrade.quantity,
+            currentValue = activeTrade.buyPrice * activeTrade.quantity,
+            netPnL = null,
+            balance = currentBalance,
+            activeTrade = activeTrade,
+            dematSettlementTime = activeTrade.dematSettlementTime,
+            eligibleSellTime = activeTrade.eligibleSellTime,
+            fundsSettledTime = null
+        )
+    } else {
+        val lastClosedTrade = closedTrades.maxByOrNull { it.fundsSettledTime ?: 0L }
+        if (lastClosedTrade != null && lastClosedTrade.fundsSettledTime != null && currentTime < lastClosedTrade.fundsSettledTime) {
+            return TrancheState(
+                trancheId = trancheId,
+                status = "FUNDS_SETTLING",
+                stockSymbol = lastClosedTrade.stockName,
+                buyPrice = lastClosedTrade.buyPrice,
+                quantity = lastClosedTrade.quantity,
+                currentValue = null,
+                netPnL = lastClosedTrade.netRealizedPnL,
+                balance = currentBalance - (lastClosedTrade.netRealizedPnL ?: 0.0),
+                activeTrade = null,
+                dematSettlementTime = null,
+                eligibleSellTime = null,
+                fundsSettledTime = lastClosedTrade.fundsSettledTime
+            )
+        } else {
+            return TrancheState(
+                trancheId = trancheId,
+                status = "CASH_AVAILABLE",
+                stockSymbol = null,
+                buyPrice = null,
+                quantity = null,
+                currentValue = null,
+                netPnL = null,
+                balance = currentBalance,
+                activeTrade = null,
+                dematSettlementTime = null,
+                eligibleSellTime = null,
+                fundsSettledTime = null
+            )
+        }
+    }
+}
+
+val indianStocks = listOf(
+    "RELIANCE" to "Reliance Industries Ltd.",
+    "TCS" to "Tata Consultancy Services Ltd.",
+    "HDFCBANK" to "HDFC Bank Ltd.",
+    "INFY" to "Infosys Ltd.",
+    "ICICIBANK" to "ICICI Bank Ltd.",
+    "HINDUNILVR" to "Hindustan Unilever Ltd.",
+    "ITC" to "ITC Ltd.",
+    "SBIN" to "State Bank of India",
+    "BHARTIARTL" to "Bharti Airtel Ltd.",
+    "L&T" to "Larsen & Toubro Ltd.",
+    "BAJFINANCE" to "Bajaj Finance Ltd.",
+    "KOTAKBANK" to "Kotak Mahindra Bank Ltd.",
+    "HCLTECH" to "HCL Technologies Ltd.",
+    "AXISBANK" to "Axis Bank Ltd.",
+    "ASIANPAINT" to "Asian Paints Ltd.",
+    "MARUTI" to "Maruti Suzuki India Ltd.",
+    "SUNPHARMA" to "Sun Pharmaceutical Industries Ltd.",
+    "TITAN" to "Titan Company Ltd.",
+    "ULTRACEMCO" to "UltraTech Cement Ltd.",
+    "WIPRO" to "Wipro Ltd.",
+    "NTPC" to "NTPC Ltd.",
+    "ONGC" to "Oil & Natural Gas Corporation Ltd.",
+    "ADANIENT" to "Adani Enterprises Ltd.",
+    "ADANIPORTS" to "Adani Ports & SEZ Ltd.",
+    "JSWSTEEL" to "JSW Steel Ltd.",
+    "POWERGRID" to "Power Grid Corporation of India Ltd.",
+    "TATASTEEL" to "Tata Steel Ltd.",
+    "TATAMOTORS" to "Tata Motors Ltd.",
+    "M&M" to "Mahindra & Mahindra Ltd.",
+    "INDUSINDBK" to "IndusInd Bank Ltd.",
+    "BAJAJFINSV" to "Bajaj Finserv Ltd.",
+    "NESTLEIND" to "Nestle India Ltd.",
+    "GRASIM" to "Grasim Industries Ltd.",
+    "HINDALCO" to "Hindalco Industries Ltd.",
+    "TECHM" to "Tech Mahindra Ltd.",
+    "CIPLA" to "Cipla Ltd.",
+    "EICHERMOT" to "Eicher Motors Ltd.",
+    "BRITANNIA" to "Britannia Industries Ltd.",
+    "BPCL" to "Bharat Petroleum Corporation Ltd.",
+    "COALINDIA" to "Coal India Ltd.",
+    "APOLLOHOSP" to "Apollo Hospitals Enterprise Ltd.",
+    "DIVISLAB" to "Divi's Laboratories Ltd.",
+    "HEROMOTOCO" to "Hero MotoCorp Ltd.",
+    "BAJAJ-AUTO" to "Bajaj Auto Ltd.",
+    "DRREDDY" to "Dr. Reddy's Laboratories Ltd.",
+    "SBILIFE" to "SBI Life Insurance Company Ltd.",
+    "HDFCLIFE" to "HDFC Life Insurance Company Ltd.",
+    "TATAPOWER" to "Tata Power Co. Ltd.",
+    "IRFC" to "Indian Railway Finance Corp",
+    "IREDA" to "Indian Renewable Energy Development Agency",
+    "JIOFIN" to "Jio Financial Services",
+    "ZOMATO" to "Zomato Ltd.",
+    "PAYTM" to "One97 Communications Ltd. (Paytm)",
+    "HAL" to "Hindustan Aeronautics Ltd.",
+    "BEL" to "Bharat Electronics Ltd.",
+    "NHPC" to "NHPC Ltd.",
+    "SJVN" to "SJVN Ltd.",
+    "IRCTC" to "Indian Railway Catering & Tourism Corp",
+    "PFC" to "Power Finance Corporation",
+    "REC" to "REC Ltd.",
+    "MRF" to "MRF Ltd.",
+    "TATACOMM" to "Tata Communications Ltd.",
+    "TATACONSUM" to "Tata Consumer Products Ltd.",
+    "RVNL" to "Rail Vikas Nigam Ltd.",
+    "IRCON" to "Ircon International Ltd."
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StockMarketScreen(
     viewModel: TrackWiseViewModel,
     onBack: () -> Unit = {}
 ) {
-    var activeTab by remember { mutableStateOf(0) } // 0: Calculator, 1: Log Trade, 2: Logs
+    var activeTab by remember { mutableStateOf(0) } // 0: Calculator, 1: Buy, 2: Sell, 3: Logs
     val decimalFormat = remember { DecimalFormat("#,##0.00") }
 
     // Hoisted Calculator State to prevent clearing when switching tabs
@@ -67,20 +300,26 @@ fun StockMarketScreen(
                 Tab(
                     selected = activeTab == 0,
                     onClick = { activeTab = 0 },
-                    text = { Text("Calculator", fontWeight = FontWeight.Bold) },
-                    icon = { Icon(Icons.Default.Calculate, contentDescription = null) }
+                    text = { Text("Calculator", fontWeight = FontWeight.Bold, fontSize = 11.sp) },
+                    icon = { Icon(Icons.Default.Calculate, contentDescription = null, modifier = Modifier.size(18.dp)) }
                 )
                 Tab(
                     selected = activeTab == 1,
                     onClick = { activeTab = 1 },
-                    text = { Text("Log Trade", fontWeight = FontWeight.Bold) },
-                    icon = { Icon(Icons.Default.AddBusiness, contentDescription = null) }
+                    text = { Text("Buy", fontWeight = FontWeight.Bold, fontSize = 11.sp) },
+                    icon = { Icon(Icons.Default.TrendingUp, contentDescription = null, modifier = Modifier.size(18.dp)) }
                 )
                 Tab(
                     selected = activeTab == 2,
                     onClick = { activeTab = 2 },
-                    text = { Text("Logs", fontWeight = FontWeight.Bold) },
-                    icon = { Icon(Icons.Default.History, contentDescription = null) }
+                    text = { Text("Sell", fontWeight = FontWeight.Bold, fontSize = 11.sp) },
+                    icon = { Icon(Icons.Default.TrendingDown, contentDescription = null, modifier = Modifier.size(18.dp)) }
+                )
+                Tab(
+                    selected = activeTab == 3,
+                    onClick = { activeTab = 3 },
+                    text = { Text("Logs", fontWeight = FontWeight.Bold, fontSize = 11.sp) },
+                    icon = { Icon(Icons.Default.History, contentDescription = null, modifier = Modifier.size(18.dp)) }
                 )
             }
 
@@ -101,8 +340,9 @@ fun StockMarketScreen(
                         stopLossPercentStr = stopLossPercentStr,
                         onStopLossPercentChange = { stopLossPercentStr = it }
                     )
-                    1 -> LogTradeTab(viewModel) { activeTab = 2 }
-                    2 -> TradeLogsTab(viewModel, decimalFormat)
+                    1 -> BuyStockTab(viewModel) { activeTab = 3 }
+                    2 -> SellStockTab(viewModel) { activeTab = 3 }
+                    3 -> TradeLogsTab(viewModel, decimalFormat)
                 }
             }
         }
@@ -367,261 +607,166 @@ fun StockCalculatorTab(
 }
 
 @Composable
-fun LogTradeTab(
+fun TrancheStatusDashboard(trades: List<StockTradeEntity>) {
+    val tranches = remember(trades) {
+        listOf("Tranche 1", "Tranche 2", "Tranche 3", "Tranche 4").map { id ->
+            getTrancheState(id, trades)
+        }
+    }
+    
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text(
+            text = "Tranche Status Summary Dashboard 🏢",
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.primary
+        )
+        
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            tranches.forEach { tranche ->
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .width(160.dp)
+                        .border(
+                            width = 1.dp,
+                            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.15f),
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = tranche.trancheId,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        
+                        val (statusText, statusBg, statusTextCol) = when (tranche.status) {
+                            "CASH_AVAILABLE" -> Triple("Cash Available", BrandGreen.copy(alpha = 0.12f), BrandGreen)
+                            "AWAITING_DEMAT_SETTLEMENT" -> Triple("T+1 Clearing", BrandOrange.copy(alpha = 0.12f), BrandOrange)
+                            "ELIGIBLE_FOR_SELL" -> Triple("Eligible Sell", BrandViolet.copy(alpha = 0.12f), BrandViolet)
+                            "FUNDS_SETTLING" -> Triple("Funds Settling", MaterialTheme.colorScheme.primary.copy(alpha = 0.12f), MaterialTheme.colorScheme.primary)
+                            else -> Triple(tranche.status, Color.Gray.copy(alpha = 0.12f), Color.Gray)
+                        }
+                        
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(statusBg)
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = statusText,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = statusTextCol
+                            )
+                        }
+                        
+                        Spacer(modifier = Modifier.height(2.dp))
+                        
+                        if (tranche.status == "CASH_AVAILABLE") {
+                            Text(
+                                text = "Balance: ₹${DecimalFormat("#,##0").format(tranche.balance)}",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.Gray
+                            )
+                        } else {
+                            Text(
+                                text = "Stock: ${tranche.stockSymbol ?: ""}",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Value: ₹${DecimalFormat("#,##0").format(tranche.currentValue ?: tranche.balance)}",
+                                fontSize = 10.sp,
+                                color = Color.Gray
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun BuyStockTab(
     viewModel: TrackWiseViewModel,
-    onSaveSuccess: () -> Unit
+    onBuySuccess: () -> Unit
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    var stockName by remember { mutableStateOf("") }
+    val stockTrades by viewModel.allStockTrades.collectAsState()
+    
+    val allTranches = remember(stockTrades) {
+        listOf("Tranche 1", "Tranche 2", "Tranche 3", "Tranche 4").map { id ->
+            getTrancheState(id, stockTrades)
+        }
+    }
+    val availableTranches = allTranches.filter { it.status == "CASH_AVAILABLE" }
+    
+    var selectedTrancheId by remember { mutableStateOf("") }
+    LaunchedEffect(availableTranches) {
+        if (selectedTrancheId.isEmpty() && availableTranches.isNotEmpty()) {
+            selectedTrancheId = availableTranches.first().trancheId
+        }
+    }
+    
+    var stockSymbol by remember { mutableStateOf("RELIANCE") }
+    var selectedExchange by remember { mutableStateOf("NSE") }
+    var buyPriceStr by remember { mutableStateOf("") }
     var quantityStr by remember { mutableStateOf("") }
-    var isProfitMode by remember { mutableStateOf(true) } // true: Profit, false: Loss
-    var profitOrLossAmountStr by remember { mutableStateOf("") }
-    var taxAmountStr by remember { mutableStateOf("") }
-    var tradeDate by remember { mutableStateOf(TrackWiseUtils.getTodayString()) }
-
-    var isDropdownExpanded by remember { mutableStateOf(false) }
-
-    val indianStocks = remember {
-        listOf(
-            "RELIANCE" to "Reliance Industries Ltd.",
-            "TCS" to "Tata Consultancy Services Ltd.",
-            "HDFCBANK" to "HDFC Bank Ltd.",
-            "INFY" to "Infosys Ltd.",
-            "ICICIBANK" to "ICICI Bank Ltd.",
-            "HINDUNILVR" to "Hindustan Unilever Ltd.",
-            "ITC" to "ITC Ltd.",
-            "SBIN" to "State Bank of India",
-            "BHARTIARTL" to "Bharti Airtel Ltd.",
-            "L&T" to "Larsen & Toubro Ltd.",
-            "BAJFINANCE" to "Bajaj Finance Ltd.",
-            "KOTAKBANK" to "Kotak Mahindra Bank Ltd.",
-            "HCLTECH" to "HCL Technologies Ltd.",
-            "AXISBANK" to "Axis Bank Ltd.",
-            "ASIANPAINT" to "Asian Paints Ltd.",
-            "MARUTI" to "Maruti Suzuki India Ltd.",
-            "SUNPHARMA" to "Sun Pharmaceutical Industries Ltd.",
-            "TITAN" to "Titan Company Ltd.",
-            "ULTRACEMCO" to "UltraTech Cement Ltd.",
-            "WIPRO" to "Wipro Ltd.",
-            "NTPC" to "NTPC Ltd.",
-            "ONGC" to "Oil & Natural Gas Corporation Ltd.",
-            "ADANIENT" to "Adani Enterprises Ltd.",
-            "ADANIPORTS" to "Adani Ports & SEZ Ltd.",
-            "JSWSTEEL" to "JSW Steel Ltd.",
-            "POWERGRID" to "Power Grid Corporation of India Ltd.",
-            "TATASTEEL" to "Tata Steel Ltd.",
-            "TATAMOTORS" to "Tata Motors Ltd.",
-            "M&M" to "Mahindra & Mahindra Ltd.",
-            "INDUSINDBK" to "IndusInd Bank Ltd.",
-            "BAJAJFINSV" to "Bajaj Finserv Ltd.",
-            "NESTLEIND" to "Nestle India Ltd.",
-            "GRASIM" to "Grasim Industries Ltd.",
-            "HINDALCO" to "Hindalco Industries Ltd.",
-            "TECHM" to "Tech Mahindra Ltd.",
-            "CIPLA" to "Cipla Ltd.",
-            "EICHERMOT" to "Eicher Motors Ltd.",
-            "BRITANNIA" to "Britannia Industries Ltd.",
-            "BPCL" to "Bharat Petroleum Corporation Ltd.",
-            "COALINDIA" to "Coal India Ltd.",
-            "APOLLOHOSP" to "Apollo Hospitals Enterprise Ltd.",
-            "DIVISLAB" to "Divi's Laboratories Ltd.",
-            "HEROMOTOCO" to "Hero MotoCorp Ltd.",
-            "BAJAJ-AUTO" to "Bajaj Auto Ltd.",
-            "DRREDDY" to "Dr. Reddy's Laboratories Ltd.",
-            "SBILIFE" to "SBI Life Insurance Company Ltd.",
-            "HDFCLIFE" to "HDFC Life Insurance Company Ltd.",
-            "TATAPOWER" to "Tata Power Co. Ltd.",
-            "IRFC" to "Indian Railway Finance Corp",
-            "IREDA" to "Indian Renewable Energy Development Agency",
-            "JIOFIN" to "Jio Financial Services",
-            "ZOMATO" to "Zomato Ltd.",
-            "PAYTM" to "One97 Communications Ltd. (Paytm)",
-            "HAL" to "Hindustan Aeronautics Ltd.",
-            "BEL" to "Bharat Electronics Ltd.",
-            "NHPC" to "NHPC Ltd.",
-            "SJVN" to "SJVN Ltd.",
-            "IRCTC" to "Indian Railway Catering & Tourism Corp",
-            "PFC" to "Power Finance Corporation",
-            "REC" to "REC Ltd.",
-            "MRF" to "MRF Ltd.",
-            "TATACOMM" to "Tata Communications Ltd.",
-            "TATACONSUM" to "Tata Consumer Products Ltd.",
-            "RVNL" to "Rail Vikas Nigam Ltd.",
-            "IRCON" to "Ircon International Ltd.",
-            "BHEL" to "Bharat Heavy Electricals Ltd.",
-            "IOC" to "Indian Oil Corporation Ltd.",
-            "SAIL" to "Steel Authority of India Ltd.",
-            "GAIL" to "GAIL (India) Ltd.",
-            "YESBANK" to "Yes Bank Ltd.",
-            "BANKBARODA" to "Bank of Baroda",
-            "BANKINDIA" to "Bank of India",
-            "CANBK" to "Canara Bank",
-            "UNIONBANK" to "Union Bank of India",
-            "PNB" to "Punjab National Bank",
-            "IDFCFIRSTB" to "IDFC First Bank Ltd.",
-            "FEDERALBNK" to "The Federal Bank Ltd.",
-            "BANDHANBNK" to "Bandhan Bank Ltd.",
-            "IDBI" to "IDBI Bank Ltd.",
-            "INDUSTOWER" to "Indus Towers Ltd.",
-            "CHOLAFIN" to "Cholamandalam Investment & Finance",
-            "SHRIRAMFIN" to "Shriram Finance Ltd.",
-            "MUTHOOTFIN" to "Muthoot Finance Ltd.",
-            "LICHSGFIN" to "LIC Housing Finance Ltd.",
-            "LICI" to "Life Insurance Corporation of India",
-            "HINDCOPPER" to "Hindustan Copper Ltd.",
-            "NMDC" to "NMDC Ltd.",
-            "NATIONALUM" to "National Aluminium Co. Ltd.",
-            "JINDALSTEL" to "Jindal Steel & Power Ltd.",
-            "TATACHEM" to "Tata Chemicals Ltd.",
-            "PIDILITIND" to "Pidilite Industries Ltd.",
-            "AMBUJACEM" to "Ambuja Cements Ltd.",
-            "ACC" to "ACC Ltd.",
-            "SHREECEM" to "Shree Cement Ltd.",
-            "RAMCOCEM" to "The Ramco Cements Ltd.",
-            "INDIGO" to "InterGlobe Aviation Ltd. (IndiGo)",
-            "DLF" to "DLF Ltd.",
-            "GODREJPROP" to "Godrej Properties Ltd.",
-            "OBEROIRLTY" to "Oberoi Realty Ltd.",
-            "MACROTECH" to "Macrotech Developers Ltd. (Lodha)",
-            "CONCOR" to "Container Corporation of India Ltd.",
-            "GMRINFRA" to "GMR Airports Infrastructure Ltd.",
-            "TRENT" to "Trent Ltd.",
-            "NYKAA" to "FSN E-Commerce Ventures (Nykaa)",
-            "DMART" to "Avenue Supermarts Ltd. (DMart)",
-            "BIOCON" to "Biocon Ltd.",
-            "LUPIN" to "Lupin Ltd.",
-            "AUROPHARMA" to "Aurobindo Pharma Ltd.",
-            "TORNTPHARM" to "Torrent Pharmaceuticals Ltd.",
-            "ALKEM" to "Alkem Laboratories Ltd.",
-            "GLAND" to "Gland Pharma Ltd.",
-            "SYNGENE" to "Syngene International Ltd.",
-            "ABFRL" to "Aditya Birla Fashion and Retail Ltd.",
-            "PAGEIND" to "Page Industries Ltd.",
-            "BATAINDIA" to "Bata India Ltd.",
-            "RELAXO" to "Relaxo Footwears Ltd.",
-            "COFORGE" to "Coforge Ltd.",
-            "PERSISTENT" to "Persistent Systems Ltd.",
-            "LTTS" to "L&T Technology Services Ltd.",
-            "LTIM" to "LTIMindtree Ltd.",
-            "MPHASIS" to "Mphasis Ltd.",
-            "KPITTECH" to "KPIT Technologies Ltd.",
-            "TATAELXSI" to "Tata Elxsi Ltd.",
-            "OFSS" to "Oracle Financial Services Software Ltd.",
-            "PRESTIGE" to "Prestige Estates Projects Ltd.",
-            "ASHOKLEY" to "Ashok Leyland Ltd.",
-            "ESCORTS" to "Escorts Kubota Ltd.",
-            "BALKRISIND" to "Balkrishna Industries Ltd.",
-            "TIINDIA" to "Tube Investments of India Ltd.",
-            "CEAT" to "CEAT Ltd.",
-            "APOLLOTYRE" to "Apollo Tyres Ltd.",
-            "EXIDEIND" to "Exide Industries Ltd.",
-            "AMARAJABAT" to "Amara Raja Energy & Mobility Ltd.",
-            "POLYCAB" to "Polycab India Ltd.",
-            "KEI" to "KEI Industries Ltd.",
-            "HAVELLS" to "Havells India Ltd.",
-            "VOLTAS" to "Voltas Ltd.",
-            "BLUESTARCO" to "Blue Star Ltd.",
-            "CROMPTON" to "Crompton Greaves Consumer Electricals Ltd.",
-            "DIXON" to "Dixon Technologies (India) Ltd.",
-            "BHARATFORG" to "Bharat Forge Ltd.",
-            "CUMMINSIND" to "Cummins India Ltd.",
-            "THERMAX" to "Thermax Ltd.",
-            "ASTRAL" to "Astral Ltd.",
-            "SUPREMEIND" to "Supreme Industries Ltd.",
-            "FINCABLES" to "Finolex Cables Ltd.",
-            "DEEPAKNTR" to "Deepak Nitrite Ltd.",
-            "SRF" to "SRF Ltd.",
-            "COROMANDEL" to "Coromandel International Ltd.",
-            "CHAMBLFERT" to "Chambal Fertilisers & Chemicals Ltd.",
-            "UPL" to "UPL Ltd.",
-            "MAXHEALTH" to "Max Healthcare Institute Ltd.",
-            "LALPATHLAB" to "Dr. Lal PathLabs Ltd.",
-            "METROPOLIS" to "Metropolis Healthcare Ltd.",
-            "FORTIS" to "Fortis Healthcare Ltd.",
-            "NH" to "Narayana Hrudayalaya Ltd.",
-            "ASTERDM" to "Aster DM Healthcare Ltd.",
-            "JKPAPER" to "JK Paper Ltd.",
-            "WESTLIFE" to "Westlife Foodworld Ltd.",
-            "DEVYANI" to "Devyani International Ltd.",
-            "JUBILANT" to "Jubilant FoodWorks Ltd.",
-            "RADICO" to "Radico Khaitan Ltd.",
-            "MCDOWELL-N" to "United Spirits Ltd.",
-            "VBL" to "Varun Beverages Ltd.",
-            "MARICO" to "Marico Ltd.",
-            "COLPAL" to "Colgate-Palmolive (India) Ltd.",
-            "GODREJCP" to "Godrej Consumer Products Ltd.",
-            "DABUR" to "Dabur India Ltd.",
-            "BALRAMCHIN" to "Balrampur Chini Mills Ltd.",
-            "TRIDENT" to "Trident Ltd.",
-            "WELSPUNLIV" to "Welspun Living Ltd.",
-            "RAYMOND" to "Raymond Ltd.",
-            "CARBORUNIV" to "Carborundum Universal Ltd.",
-            "GRINDWELL" to "Grindwell Norton Ltd.",
-            "SHYAMMETL" to "Shyam Metalics and Energy Ltd.",
-            "HINDZINC" to "Hindustan Zinc Ltd."
-        )
-    }
-
-    val filteredStocks = remember(stockName) {
-        if (stockName.isBlank()) {
-            indianStocks.take(8)
-        } else {
-            indianStocks.filter { (ticker, fullname) ->
-                ticker.contains(stockName, ignoreCase = true) ||
-                fullname.contains(stockName, ignoreCase = true)
-            }.take(10)
-        }
-    }
-
+    var targetGainPercentStr by remember { mutableStateOf("2.0") }
+    var stopLossPercentStr by remember { mutableStateOf("1.0") }
+    
+    var buyDateTime by remember { mutableStateOf(Date()) }
+    val dateFormatter = remember { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()) }
+    
+    var showStockDropdown by remember { mutableStateOf(false) }
+    var showExchangeDropdown by remember { mutableStateOf(false) }
+    var showTrancheDropdown by remember { mutableStateOf(false) }
+    
+    val buyPrice = buyPriceStr.toDoubleOrNull() ?: 0.0
     val quantity = quantityStr.toIntOrNull() ?: 0
-    val rawAmount = profitOrLossAmountStr.toDoubleOrNull() ?: 0.0
-    val taxAmount = taxAmountStr.toDoubleOrNull() ?: 0.0
-
-    val calculatedNetProfit = if (isProfitMode) {
-        rawAmount - taxAmount
-    } else {
-        -rawAmount - taxAmount
-    }
-
-    var showDatePicker by remember { mutableStateOf(false) }
-    if (showDatePicker) {
-        val calendar = Calendar.getInstance()
-        try {
-            val parsed = SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(tradeDate)
-            if (parsed != null) {
-                calendar.time = parsed
-            }
-        } catch (e: Exception) {}
-
-        android.app.DatePickerDialog(
-            context,
-            { _, year, month, dayOfMonth ->
-                val cal = Calendar.getInstance()
-                cal.set(year, month, dayOfMonth)
-                tradeDate = TrackWiseUtils.formatDate(cal.time, "yyyy-MM-dd")
-                showDatePicker = false
-            },
-            calendar.get(Calendar.YEAR),
-            calendar.get(Calendar.MONTH),
-            calendar.get(Calendar.DAY_OF_MONTH)
-        ).apply {
-            setOnDismissListener { showDatePicker = false }
-            show()
-        }
-    }
-
+    val targetGainPercent = targetGainPercentStr.toDoubleOrNull() ?: 2.0
+    val stopLossPercent = stopLossPercentStr.toDoubleOrNull() ?: 1.0
+    
+    val totalInvestment = buyPrice * quantity
+    val targetPrice = buyPrice * (1.0 + (targetGainPercent / 100.0))
+    val stopLossPrice = buyPrice * (1.0 - (stopLossPercent / 100.0))
+    
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(16.dp),
+            .padding(bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+        TrancheStatusDashboard(trades = stockTrades)
+        
         Card(
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
             shape = RoundedCornerShape(16.dp),
             modifier = Modifier
                 .fillMaxWidth()
+                .padding(horizontal = 16.dp)
                 .border(
                     width = 1.dp,
                     color = MaterialTheme.colorScheme.outline.copy(alpha = 0.1f),
@@ -633,249 +778,710 @@ fun LogTradeTab(
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Text(
-                    text = "New Trade Log 📝",
+                    text = "Buy Order Entry Form 🚀",
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary
                 )
-
-                // Stock Name Selector with Dropdown / Autocomplete
-                Box(modifier = Modifier.fillMaxWidth()) {
-                    OutlinedTextField(
-                        value = stockName,
-                        onValueChange = {
-                            stockName = it
-                            isDropdownExpanded = true
-                        },
-                        label = { Text("Stock Name") },
-                        placeholder = { Text("e.g. RELIANCE, TCS") },
-                        leadingIcon = { Icon(Icons.Default.Label, contentDescription = null) },
-                        trailingIcon = {
-                            IconButton(onClick = { isDropdownExpanded = !isDropdownExpanded }) {
-                                Icon(
-                                    imageVector = if (isDropdownExpanded) Icons.Default.ArrowDropUp else Icons.Default.ArrowDropDown,
-                                    contentDescription = "Toggle Dropdown"
-                                )
-                            }
-                        },
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true
-                    )
-
-                    DropdownMenu(
-                        expanded = isDropdownExpanded,
-                        onDismissRequest = { isDropdownExpanded = false },
+                
+                if (availableTranches.isEmpty()) {
+                    Box(
                         modifier = Modifier
-                            .fillMaxWidth(0.9f)
-                            .heightIn(max = 250.dp),
-                        properties = androidx.compose.ui.window.PopupProperties(focusable = false)
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(BrandRose.copy(alpha = 0.1f))
+                            .border(1.dp, BrandRose.copy(alpha = 0.25f), RoundedCornerShape(8.dp))
+                            .padding(12.dp)
                     ) {
-                        if (filteredStocks.isNotEmpty()) {
-                            filteredStocks.forEach { (ticker, fullname) ->
+                        Text(
+                            text = "❌ No Tranches Available!\nAll 4 tranches are fully occupied or settling funds. Please exit an active position or wait for settlement to unlock capital.",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = BrandRose,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                } else {
+                    Box {
+                        OutlinedTextField(
+                            value = selectedTrancheId,
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("Select Tranche") },
+                            trailingIcon = {
+                                IconButton(onClick = { showTrancheDropdown = true }) {
+                                    Icon(Icons.Default.ArrowDropDown, null)
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .clickable { showTrancheDropdown = true }
+                        )
+                        DropdownMenu(
+                            expanded = showTrancheDropdown,
+                            onDismissRequest = { showTrancheDropdown = false }
+                        ) {
+                            availableTranches.forEach { tranche ->
                                 DropdownMenuItem(
-                                    text = {
-                                        Column {
-                                            Text(text = ticker, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                                            Text(text = fullname, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        }
-                                    },
+                                    text = { Text(tranche.trancheId) },
                                     onClick = {
-                                        stockName = ticker
-                                        isDropdownExpanded = false
+                                        selectedTrancheId = tranche.trancheId
+                                        showTrancheDropdown = false
                                     }
                                 )
                             }
                         }
-
-                        DropdownMenuItem(
-                            text = {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        imageVector = Icons.Default.Add,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = if (stockName.isNotBlank()) "Use Custom Stock: \"$stockName\"" else "Enter Other Custom Stock...",
-                                        color = MaterialTheme.colorScheme.primary,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 13.sp
-                                    )
+                    }
+                    
+                    Box {
+                        OutlinedTextField(
+                            value = stockSymbol,
+                            onValueChange = {
+                                stockSymbol = it.uppercase()
+                                showStockDropdown = true
+                            },
+                            label = { Text("Stock Symbol / Ticker") },
+                            trailingIcon = {
+                                IconButton(onClick = { showStockDropdown = true }) {
+                                    Icon(Icons.Default.ArrowDropDown, null)
                                 }
                             },
-                            onClick = {
-                                isDropdownExpanded = false
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp)
+                        )
+                        DropdownMenu(
+                            expanded = showStockDropdown,
+                            onDismissRequest = { showStockDropdown = false },
+                            properties = androidx.compose.ui.window.PopupProperties(focusable = false),
+                            modifier = Modifier.heightIn(max = 240.dp)
+                        ) {
+                            val filtered = indianStocks.filter { 
+                                it.first.contains(stockSymbol, ignoreCase = true) || 
+                                it.second.contains(stockSymbol, ignoreCase = true) 
                             }
-                        )
-                    }
-                }
-
-                // Date Picker Field
-                Box(modifier = Modifier.fillMaxWidth()) {
-                    OutlinedTextField(
-                        value = tradeDate,
-                        onValueChange = {},
-                        readOnly = true,
-                        label = { Text("Trade Date") },
-                        leadingIcon = { Icon(Icons.Default.DateRange, contentDescription = null) },
-                        trailingIcon = {
-                            IconButton(onClick = { showDatePicker = true }) {
-                                Icon(Icons.Default.CalendarToday, contentDescription = "Select Date")
+                            (filtered.ifEmpty { indianStocks }).take(10).forEach { (symbol, name) ->
+                                DropdownMenuItem(
+                                    text = { Text("$symbol - $name") },
+                                    onClick = {
+                                        stockSymbol = symbol
+                                        showStockDropdown = false
+                                    }
+                                )
                             }
-                        },
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Box(
-                        modifier = Modifier
-                            .matchParentSize()
-                            .clickable { showDatePicker = true }
-                    )
-                }
-
-                OutlinedTextField(
-                    value = quantityStr,
-                    onValueChange = { quantityStr = it },
-                    label = { Text("Quantity") },
-                    placeholder = { Text("e.g. 10") },
-                    leadingIcon = { Icon(Icons.Default.FormatListNumbered, contentDescription = null) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true
-                )
-
-                // Profit or Loss Switch Selector
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                        .padding(4.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (isProfitMode) BrandGreen else Color.Transparent)
-                            .clickable { isProfitMode = true }
-                            .padding(vertical = 10.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "Profit 🟢",
-                            fontWeight = FontWeight.Bold,
-                            color = if (isProfitMode) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                    }
+                    
+                    Box {
+                        OutlinedTextField(
+                            value = selectedExchange,
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("Exchange") },
+                            trailingIcon = {
+                                IconButton(onClick = { showExchangeDropdown = true }) {
+                                    Icon(Icons.Default.ArrowDropDown, null)
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp)
                         )
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .clickable { showExchangeDropdown = true }
+                        )
+                        DropdownMenu(
+                            expanded = showExchangeDropdown,
+                            onDismissRequest = { showExchangeDropdown = false }
+                        ) {
+                            listOf("NSE", "BSE").forEach { ex ->
+                                DropdownMenuItem(
+                                    text = { Text(ex) },
+                                    onClick = {
+                                        selectedExchange = ex
+                                        showExchangeDropdown = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    
+                    val triggerDatePickerBuy = {
+                        val calendar = Calendar.getInstance()
+                        calendar.time = buyDateTime
+                        DatePickerDialog(context, { _, year, month, day ->
+                            calendar.set(Calendar.YEAR, year)
+                            calendar.set(Calendar.MONTH, month)
+                            calendar.set(Calendar.DAY_OF_MONTH, day)
+                            TimePickerDialog(context, { _, hour, minute ->
+                                calendar.set(Calendar.HOUR_OF_DAY, hour)
+                                calendar.set(Calendar.MINUTE, minute)
+                                buyDateTime = calendar.time
+                            }, calendar.get(Calendar.HOUR_OF_DAY), calendar.get(Calendar.MINUTE), true).show()
+                        }, calendar.get(Calendar.YEAR), calendar.get(Calendar.MONTH), calendar.get(Calendar.DAY_OF_MONTH)).show()
                     }
 
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (!isProfitMode) BrandRose else Color.Transparent)
-                            .clickable { isProfitMode = false }
-                            .padding(vertical = 10.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "Loss 🔴",
-                            fontWeight = FontWeight.Bold,
-                            color = if (!isProfitMode) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        OutlinedTextField(
+                            value = dateFormatter.format(buyDateTime),
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("Buy Date & Time") },
+                            leadingIcon = { 
+                                Icon(
+                                    imageVector = Icons.Default.CalendarToday, 
+                                    contentDescription = null
+                                ) 
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .clickable { triggerDatePickerBuy() }
                         )
                     }
-                }
-
-                OutlinedTextField(
-                    value = profitOrLossAmountStr,
-                    onValueChange = { profitOrLossAmountStr = it },
-                    label = { Text(if (isProfitMode) "Profit Amount (₹)" else "Loss Amount (₹)") },
-                    placeholder = { Text("e.g. 50.0") },
-                    leadingIcon = { Icon(Icons.Default.CurrencyRupee, contentDescription = null) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true
-                )
-
-                OutlinedTextField(
-                    value = taxAmountStr,
-                    onValueChange = { taxAmountStr = it },
-                    label = { Text("Tax / Brokerage Amount (₹)") },
-                    placeholder = { Text("e.g. 2.50") },
-                    leadingIcon = { Icon(Icons.Default.CurrencyRupee, contentDescription = null) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true
-                )
-
-                Divider(modifier = Modifier.padding(vertical = 4.dp))
-
-                // Calculated Live Net Profit Display
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Net Profit / Loss",
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = if (calculatedNetProfit >= 0) {
-                            "+₹${calculatedNetProfit}"
-                        } else {
-                            "-₹${kotlin.math.abs(calculatedNetProfit)}"
-                        },
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Black,
-                        color = if (calculatedNetProfit >= 0) BrandGreen else BrandRose
-                    )
-                }
-
-                // Submit/Save button
-                Button(
-                    onClick = {
-                        val finalProfit = if (isProfitMode) rawAmount else 0.0
-                        val finalLoss = if (!isProfitMode) rawAmount else 0.0
-                        
-                        val trade = StockTradeEntity(
-                            id = UUID.randomUUID().toString(),
-                            userId = viewModel.sessionUser.value?.id ?: "guest",
-                            stockName = stockName.ifBlank { "Unknown Stock" },
-                            quantity = quantity,
-                            profit = finalProfit,
-                            loss = finalLoss,
-                            taxAmount = taxAmount,
-                            netProfit = calculatedNetProfit,
-                            date = tradeDate
+                    
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = buyPriceStr,
+                            onValueChange = { buyPriceStr = it },
+                            label = { Text("Buy Price (₹)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f)
                         )
-                        viewModel.insertStockTrade(trade)
-                        onSaveSuccess()
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (calculatedNetProfit >= 0) BrandGreen else BrandRose
-                    ),
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Text(
-                        text = "Save Trade Log",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp,
-                        color = Color.White
-                    )
+                        OutlinedTextField(
+                            value = quantityStr,
+                            onValueChange = { quantityStr = it },
+                            label = { Text("Quantity") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = targetGainPercentStr,
+                            onValueChange = { targetGainPercentStr = it },
+                            label = { Text("Target Gain %") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = stopLossPercentStr,
+                            onValueChange = { stopLossPercentStr = it },
+                            label = { Text("Stop Loss %") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    
+                    if (buyPrice > 0 && quantity > 0) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.05f))
+                                .padding(12.dp)
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text("Total Investment:", fontSize = 12.sp, color = Color.Gray)
+                                    Text("₹${DecimalFormat("#,##0.00").format(totalInvestment)}", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text("Target Price (+${targetGainPercent}%):", fontSize = 12.sp, color = Color.Gray)
+                                    Text("₹${DecimalFormat("#,##0.00").format(targetPrice)}", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = BrandGreen)
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text("Stop Loss Price (-${stopLossPercent}%):", fontSize = 12.sp, color = Color.Gray)
+                                    Text("₹${DecimalFormat("#,##0.00").format(stopLossPrice)}", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = BrandRose)
+                                }
+                            }
+                        }
+                    }
+                    
+                    Button(
+                        onClick = {
+                            if (selectedTrancheId.isEmpty() || stockSymbol.isBlank() || buyPrice <= 0 || quantity <= 0) {
+                                return@Button
+                            }
+                            
+                            val t1SettledDay = addTradingDays(buyDateTime, 1)
+                            val calT1 = Calendar.getInstance(TimeZone.getTimeZone("Asia/Kolkata")).apply {
+                                time = t1SettledDay
+                                set(Calendar.HOUR_OF_DAY, 18)
+                                set(Calendar.MINUTE, 0)
+                                set(Calendar.SECOND, 0)
+                                set(Calendar.MILLISECOND, 0)
+                            }
+                            val dematSettlementTime = calT1.timeInMillis
+
+                            val t2EligibleDay = addTradingDays(buyDateTime, 2)
+                            val calT2 = Calendar.getInstance(TimeZone.getTimeZone("Asia/Kolkata")).apply {
+                                time = t2EligibleDay
+                                set(Calendar.HOUR_OF_DAY, 9)
+                                set(Calendar.MINUTE, 15)
+                                set(Calendar.SECOND, 0)
+                                set(Calendar.MILLISECOND, 0)
+                            }
+                            val eligibleSellTime = calT2.timeInMillis
+                            
+                            val trade = StockTradeEntity(
+                                id = UUID.randomUUID().toString(),
+                                userId = viewModel.sessionUser.value?.id ?: "guest",
+                                stockName = stockSymbol,
+                                quantity = quantity,
+                                profit = 0.0,
+                                loss = 0.0,
+                                taxAmount = 0.0,
+                                netProfit = 0.0,
+                                date = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(buyDateTime),
+                                trancheId = selectedTrancheId,
+                                exchange = selectedExchange,
+                                buyPrice = buyPrice,
+                                targetGainPercent = targetGainPercent,
+                                stopLossPercent = stopLossPercent,
+                                dematSettlementTime = dematSettlementTime,
+                                eligibleSellTime = eligibleSellTime,
+                                isClosed = false
+                            )
+                            
+                            viewModel.insertStockTrade(trade)
+                            
+                            val df = DecimalFormat("0.00")
+                            val t1Message = "$stockSymbol (Tranche $selectedTrancheId) has successfully settled into Demat. You may now set your GTT Target (₹${df.format(targetPrice)}) and Stop Loss (₹${df.format(stopLossPrice)})."
+                            scheduleStockAlert(context, "Settlement Confirmed 📦", t1Message, dematSettlementTime)
+
+                            val calT2_9am = Calendar.getInstance(TimeZone.getTimeZone("Asia/Kolkata")).apply {
+                                time = t2EligibleDay
+                                set(Calendar.HOUR_OF_DAY, 9)
+                                set(Calendar.MINUTE, 0)
+                                set(Calendar.SECOND, 0)
+                                set(Calendar.MILLISECOND, 0)
+                            }
+                            val t2Message = "$stockSymbol is now legally and Islamically eligible for market exit."
+                            scheduleStockAlert(context, "Sell Eligibility Active 📈", t2Message, calT2_9am.timeInMillis)
+                            
+                            onBuySuccess()
+                        },
+                        enabled = selectedTrancheId.isNotEmpty() && stockSymbol.isNotBlank() && buyPrice > 0 && quantity > 0,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text("Submit Buy Order", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    }
                 }
             }
         }
     }
+}
+
+@Composable
+fun SellStockTab(
+    viewModel: TrackWiseViewModel,
+    onSellSuccess: () -> Unit
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val stockTrades by viewModel.allStockTrades.collectAsState()
+    
+    val activeTrades = stockTrades.filter { !it.isClosed }
+    var selectedTradeId by remember { mutableStateOf("") }
+    
+    LaunchedEffect(activeTrades) {
+        if (selectedTradeId.isEmpty() && activeTrades.isNotEmpty()) {
+            selectedTradeId = activeTrades.first().id
+        }
+    }
+    
+    val selectedTrade = activeTrades.find { it.id == selectedTradeId }
+    
+    var sellPriceStr by remember { mutableStateOf("") }
+    var exitReason by remember { mutableStateOf("Target Hit (+2%)") }
+    var deductionsStr by remember { mutableStateOf("50.00") }
+    var sellDateTime by remember { mutableStateOf(Date()) }
+    val dateFormatter = remember { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()) }
+    
+    var showHoldingDropdown by remember { mutableStateOf(false) }
+    var showReasonDropdown by remember { mutableStateOf(false) }
+    
+    val sellPrice = sellPriceStr.toDoubleOrNull() ?: 0.0
+    val deductions = deductionsStr.toDoubleOrNull() ?: 50.00
+    
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        TrancheStatusDashboard(trades = stockTrades)
+        
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .border(
+                    width = 1.dp,
+                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.1f),
+                    shape = RoundedCornerShape(16.dp)
+                )
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Text(
+                    text = "Sell / Exit Execution Form 📉",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                
+                if (activeTrades.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .padding(12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "No open active trading positions.",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Color.Gray
+                        )
+                    }
+                } else {
+                    Box {
+                        OutlinedTextField(
+                            value = selectedTrade?.let { "${it.trancheId}: ${it.stockName} (${it.quantity} shares)" } ?: "Select Holding",
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("Select Holding to Exit") },
+                            trailingIcon = {
+                                IconButton(onClick = { showHoldingDropdown = true }) {
+                                    Icon(Icons.Default.ArrowDropDown, null)
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .clickable { showHoldingDropdown = true }
+                        )
+                        DropdownMenu(
+                            expanded = showHoldingDropdown,
+                            onDismissRequest = { showHoldingDropdown = false }
+                        ) {
+                            activeTrades.forEach { trade ->
+                                DropdownMenuItem(
+                                    text = { Text("${trade.trancheId}: ${trade.stockName} (${trade.quantity} shares at ₹${trade.buyPrice})") },
+                                    onClick = {
+                                        selectedTradeId = trade.id
+                                        showHoldingDropdown = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    
+                    if (selectedTrade != null) {
+                        val currentTime = System.currentTimeMillis()
+                        val isSettled = currentTime >= selectedTrade.eligibleSellTime
+                        
+                        if (!isSettled) {
+                            val format = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(BrandRose.copy(alpha = 0.12f))
+                                    .border(1.dp, BrandRose.copy(alpha = 0.25f), RoundedCornerShape(8.dp))
+                                    .padding(12.dp)
+                            ) {
+                                Text(
+                                    text = "⚠️ Shares are currently in T+1 clearing. Eligible for sale on ${format.format(Date(selectedTrade.eligibleSellTime))} to satisfy Demat delivery possession.",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = BrandRose
+                                )
+                            }
+                        } else {
+                            val triggerDatePickerSell = {
+                                val calendar = Calendar.getInstance()
+                                calendar.time = sellDateTime
+                                DatePickerDialog(context, { _, year, month, day ->
+                                    calendar.set(Calendar.YEAR, year)
+                                    calendar.set(Calendar.MONTH, month)
+                                    calendar.set(Calendar.DAY_OF_MONTH, day)
+                                    TimePickerDialog(context, { _, hour, minute ->
+                                        calendar.set(Calendar.HOUR_OF_DAY, hour)
+                                        calendar.set(Calendar.MINUTE, minute)
+                                        sellDateTime = calendar.time
+                                    }, calendar.get(Calendar.HOUR_OF_DAY), calendar.get(Calendar.MINUTE), true).show()
+                                }, calendar.get(Calendar.YEAR), calendar.get(Calendar.MONTH), calendar.get(Calendar.DAY_OF_MONTH)).show()
+                            }
+
+                            Box(modifier = Modifier.fillMaxWidth()) {
+                                OutlinedTextField(
+                                    value = dateFormatter.format(sellDateTime),
+                                    onValueChange = {},
+                                    readOnly = true,
+                                    label = { Text("Sell Date & Time") },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Default.CalendarToday,
+                                            contentDescription = null
+                                        )
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .matchParentSize()
+                                        .clickable { triggerDatePickerSell() }
+                                )
+                            }
+                            
+                            var showSellPriceSuggestions by remember { mutableStateOf(false) }
+                            val targetSuggestion = selectedTrade.buyPrice * (1.0 + (selectedTrade.targetGainPercent / 100.0))
+                            val stopLossSuggestion = selectedTrade.buyPrice * (1.0 - (selectedTrade.stopLossPercent / 100.0))
+
+                            Box(modifier = Modifier.fillMaxWidth()) {
+                                OutlinedTextField(
+                                    value = sellPriceStr,
+                                    onValueChange = { 
+                                        sellPriceStr = it
+                                        showSellPriceSuggestions = false
+                                    },
+                                    label = { Text("Sell Price per Share (₹)") },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    trailingIcon = {
+                                        IconButton(onClick = { showSellPriceSuggestions = !showSellPriceSuggestions }) {
+                                            Icon(Icons.Default.Lightbulb, "Suggestions", tint = MaterialTheme.colorScheme.primary)
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                
+                                DropdownMenu(
+                                    expanded = showSellPriceSuggestions,
+                                    onDismissRequest = { showSellPriceSuggestions = false },
+                                    properties = androidx.compose.ui.window.PopupProperties(focusable = false)
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text("Target Hit (+${selectedTrade.targetGainPercent}%): ₹${DecimalFormat("0.00").format(targetSuggestion)}") },
+                                        onClick = {
+                                            sellPriceStr = DecimalFormat("0.00").format(targetSuggestion)
+                                            showSellPriceSuggestions = false
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Stop Loss Hit (-${selectedTrade.stopLossPercent}%): ₹${DecimalFormat("0.00").format(stopLossSuggestion)}") },
+                                        onClick = {
+                                            sellPriceStr = DecimalFormat("0.00").format(stopLossSuggestion)
+                                            showSellPriceSuggestions = false
+                                        }
+                                    )
+                                }
+                            }
+                            
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                SuggestionChip(
+                                    onClick = { sellPriceStr = DecimalFormat("0.00").format(targetSuggestion) },
+                                    label = { Text("Target (+${selectedTrade.targetGainPercent}%): ₹${DecimalFormat("0.00").format(targetSuggestion)}") }
+                                )
+                                SuggestionChip(
+                                    onClick = { sellPriceStr = DecimalFormat("0.00").format(stopLossSuggestion) },
+                                    label = { Text("Stop Loss (-${selectedTrade.stopLossPercent}%): ₹${DecimalFormat("0.00").format(stopLossSuggestion)}") }
+                                )
+                            }
+                            
+                            Box {
+                                OutlinedTextField(
+                                    value = exitReason,
+                                    onValueChange = {},
+                                    readOnly = true,
+                                    label = { Text("Exit Reason") },
+                                    trailingIcon = {
+                                        IconButton(onClick = { showReasonDropdown = true }) {
+                                            Icon(Icons.Default.ArrowDropDown, null)
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(10.dp)
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .matchParentSize()
+                                        .clickable { showReasonDropdown = true }
+                                )
+                                DropdownMenu(
+                                    expanded = showReasonDropdown,
+                                    onDismissRequest = { showReasonDropdown = false }
+                                ) {
+                                    listOf(
+                                        "Target Hit (+2%)",
+                                        "Stop Loss Hit (-1%)",
+                                        "Technical Exit / Trailing Stop",
+                                        "Time-based Exit"
+                                    ).forEach { r ->
+                                        DropdownMenuItem(
+                                            text = { Text(r) },
+                                            onClick = {
+                                                exitReason = r
+                                                showReasonDropdown = false
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                            
+                            OutlinedTextField(
+                                value = deductionsStr,
+                                onValueChange = { deductionsStr = it },
+                                label = { Text("Brokerage & Statutory Deductions (₹)") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            
+                            if (sellPrice > 0) {
+                                val totalInvestment = selectedTrade.buyPrice * selectedTrade.quantity
+                                val grossPnL = (sellPrice - selectedTrade.buyPrice) * selectedTrade.quantity
+                                val netPnL = grossPnL - deductions
+                                val netReturnPercent = (netPnL / totalInvestment) * 100.0
+                                val profitColor = if (netPnL >= 0) BrandGreen else BrandRose
+                                
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(profitColor.copy(alpha = 0.05f))
+                                        .padding(12.dp)
+                                ) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text("Gross P&L:", fontSize = 12.sp, color = Color.Gray)
+                                            Text("₹${DecimalFormat("#,##0.00").format(grossPnL)}", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = profitColor)
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text("Net Realized P&L:", fontSize = 12.sp, color = Color.Gray)
+                                            Text("₹${DecimalFormat("#,##0.00").format(netPnL)}", fontWeight = FontWeight.Black, fontSize = 13.sp, color = profitColor)
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text("Net Return %:", fontSize = 12.sp, color = Color.Gray)
+                                            Text("${if (netReturnPercent >= 0) "+" else ""}${DecimalFormat("0.00").format(netReturnPercent)}%", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = profitColor)
+                                        }
+                                    }
+                                }
+                            }
+                            
+                            Button(
+                                onClick = {
+                                    if (sellPrice <= 0) return@Button
+                                    
+                                    val grossPnL = (sellPrice - selectedTrade.buyPrice) * selectedTrade.quantity
+                                    val netPnL = grossPnL - deductions
+                                    
+                                    val t1FundsDay = addTradingDays(sellDateTime, 1)
+                                    val calFunds = Calendar.getInstance(TimeZone.getTimeZone("Asia/Kolkata")).apply {
+                                        time = t1FundsDay
+                                        set(Calendar.HOUR_OF_DAY, 9)
+                                        set(Calendar.MINUTE, 0)
+                                        set(Calendar.SECOND, 0)
+                                        set(Calendar.MILLISECOND, 0)
+                                    }
+                                    val fundsSettledTime = calFunds.timeInMillis
+                                    
+                                    val closedTrade = selectedTrade.copy(
+                                        profit = if (netPnL >= 0) netPnL else 0.0,
+                                        loss = if (netPnL < 0) -netPnL else 0.0,
+                                        taxAmount = deductions,
+                                        netProfit = netPnL,
+                                        isClosed = true,
+                                        sellPrice = sellPrice,
+                                        sellDate = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(sellDateTime),
+                                        exitReason = exitReason,
+                                        deductions = deductions,
+                                        fundsSettledTime = fundsSettledTime,
+                                        netRealizedPnL = netPnL
+                                    )
+                                    
+                                    viewModel.insertStockTrade(closedTrade)
+                                    
+                                    val df = DecimalFormat("0.00")
+                                    val replenishMessage = "Tranche ${selectedTrade.trancheId} capital (₹${df.format(50000.0 + netPnL)}) has cleared. Ready to deploy into a new setup."
+                                    scheduleStockAlert(context, "Capital Replenished 💰", replenishMessage, fundsSettledTime)
+                                    
+                                    onSellSuccess()
+                                },
+                                enabled = sellPrice > 0 && sellDateTime.time >= selectedTrade.eligibleSellTime,
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Text("Execute Sell Order", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Wrapper for legacy LogTradeTab
+@Composable
+fun LogTradeTab(
+    viewModel: TrackWiseViewModel,
+    onSaveSuccess: () -> Unit
+) {
+    // Legacy placeholder
 }
 
 @Composable
@@ -950,6 +1556,177 @@ fun TradeLogsTab(viewModel: TrackWiseViewModel, decimalFormat: DecimalFormat) {
 }
 
 @Composable
+fun EditTradeDialog(
+    trade: StockTradeEntity,
+    onDismiss: () -> Unit,
+    onSave: (StockTradeEntity) -> Unit
+) {
+    var stockSymbol by remember { mutableStateOf(trade.stockName) }
+    var quantityStr by remember { mutableStateOf(trade.quantity.toString()) }
+    var buyPriceStr by remember { mutableStateOf(trade.buyPrice.toString()) }
+    var sellPriceStr by remember { mutableStateOf(trade.sellPrice?.toString() ?: "") }
+    var taxStr by remember { mutableStateOf(trade.taxAmount.toString()) }
+    var dateStr by remember { mutableStateOf(trade.date) }
+    var isClosed by remember { mutableStateOf(trade.isClosed) }
+    var selectedTrancheId by remember { mutableStateOf(trade.trancheId ?: "Tranche 1") }
+    
+    var showTrancheDropdown by remember { mutableStateOf(false) }
+    
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Edit Logged Trade ✏️", fontWeight = FontWeight.Bold, fontSize = 16.sp) },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedTextField(
+                    value = stockSymbol,
+                    onValueChange = { stockSymbol = it.uppercase() },
+                    label = { Text("Stock Symbol") },
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = quantityStr,
+                        onValueChange = { quantityStr = it },
+                        label = { Text("Quantity") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = dateStr,
+                        onValueChange = { dateStr = it },
+                        label = { Text("Date (YYYY-MM-DD)") },
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.weight(1.2f)
+                    )
+                }
+                
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = buyPriceStr,
+                        onValueChange = { buyPriceStr = it },
+                        label = { Text("Buy Price (₹)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = taxStr,
+                        onValueChange = { taxStr = it },
+                        label = { Text("Tax/Charges (₹)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Is Position Closed?", modifier = Modifier.weight(1f), fontWeight = FontWeight.Medium, fontSize = 14.sp)
+                    Switch(checked = isClosed, onCheckedChange = { isClosed = it })
+                }
+                
+                if (isClosed) {
+                    OutlinedTextField(
+                        value = sellPriceStr,
+                        onValueChange = { sellPriceStr = it },
+                        label = { Text("Sell Price (₹)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                
+                Box {
+                    OutlinedTextField(
+                        value = selectedTrancheId,
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Tranche Assigned") },
+                        trailingIcon = {
+                            IconButton(onClick = { showTrancheDropdown = true }) {
+                                Icon(Icons.Default.ArrowDropDown, null)
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(8.dp)
+                    )
+                    Box(modifier = Modifier.matchParentSize().clickable { showTrancheDropdown = true })
+                    DropdownMenu(
+                        expanded = showTrancheDropdown,
+                        onDismissRequest = { showTrancheDropdown = false }
+                    ) {
+                        listOf("Tranche 1", "Tranche 2", "Tranche 3", "Tranche 4").forEach { tId ->
+                            DropdownMenuItem(
+                                text = { Text(tId) },
+                                onClick = {
+                                    selectedTrancheId = tId
+                                    showTrancheDropdown = false
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val qty = quantityStr.toIntOrNull() ?: trade.quantity
+                    val buyP = buyPriceStr.toDoubleOrNull() ?: trade.buyPrice
+                    val sellP = sellPriceStr.toDoubleOrNull() ?: (trade.sellPrice ?: 0.0)
+                    val tax = taxStr.toDoubleOrNull() ?: trade.taxAmount
+                    
+                    val calculatedNetPnL = if (isClosed) {
+                        ((sellP - buyP) * qty) - tax
+                    } else {
+                        0.0
+                    }
+                    
+                    val updated = trade.copy(
+                        stockName = stockSymbol,
+                        quantity = qty,
+                        buyPrice = buyP,
+                        sellPrice = if (isClosed) sellP else null,
+                        taxAmount = tax,
+                        date = dateStr,
+                        isClosed = isClosed,
+                        trancheId = selectedTrancheId,
+                        netProfit = calculatedNetPnL,
+                        profit = if (calculatedNetPnL >= 0) calculatedNetPnL else 0.0,
+                        loss = if (calculatedNetPnL < 0) -calculatedNetPnL else 0.0,
+                        netRealizedPnL = if (isClosed) calculatedNetPnL else null
+                    )
+                    onSave(updated)
+                }
+            ) {
+                Text("Save Changes")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    )
+}
+
+@Composable
 fun DailyLogsGroup(
     trades: List<StockTradeEntity>,
     viewModel: TrackWiseViewModel,
@@ -957,6 +1734,19 @@ fun DailyLogsGroup(
 ) {
     val grouped = remember(trades) {
         trades.groupBy { it.date }
+    }
+    
+    var editingTrade by remember { mutableStateOf<StockTradeEntity?>(null) }
+    
+    if (editingTrade != null) {
+        EditTradeDialog(
+            trade = editingTrade!!,
+            onDismiss = { editingTrade = null },
+            onSave = { updated ->
+                viewModel.insertStockTrade(updated)
+                editingTrade = null
+            }
+        )
     }
 
     LazyColumn(
@@ -1012,7 +1802,7 @@ fun DailyLogsGroup(
                             Text(text = "Qty", modifier = Modifier.weight(0.8f), fontWeight = FontWeight.Bold, fontSize = 11.sp, textAlign = TextAlign.Center)
                             Text(text = "Profit/Loss", modifier = Modifier.weight(1.5f), fontWeight = FontWeight.Bold, fontSize = 11.sp, textAlign = TextAlign.End)
                             Text(text = "Tax", modifier = Modifier.weight(0.9f), fontWeight = FontWeight.Bold, fontSize = 11.sp, textAlign = TextAlign.End)
-                            Text(text = "", modifier = Modifier.width(30.dp)) // for action
+                            Text(text = "", modifier = Modifier.width(55.dp)) // for actions
                         }
 
                         // Daily Individual Items Rows
@@ -1023,43 +1813,80 @@ fun DailyLogsGroup(
                                     .padding(vertical = 6.dp, horizontal = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = trade.stockName,
-                                    modifier = Modifier.weight(1.5f),
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 13.sp
-                                )
+                                Column(modifier = Modifier.weight(1.5f)) {
+                                    Text(
+                                        text = trade.stockName,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 13.sp
+                                    )
+                                    if (trade.trancheId != null) {
+                                        Text(
+                                            text = if (trade.isClosed) "Closed: ${trade.trancheId}" else "OPEN: ${trade.trancheId}",
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (trade.isClosed) Color.Gray else BrandOrange
+                                        )
+                                    }
+                                }
                                 Text(
                                     text = "${trade.quantity}",
                                     modifier = Modifier.weight(0.8f),
                                     fontSize = 13.sp,
                                     textAlign = TextAlign.Center
                                 )
-                                val displayValue = if (trade.profit > 0) trade.profit else -trade.loss
-                                Text(
-                                    text = if (displayValue >= 0) "+₹${decimalFormat.format(displayValue)}" else "-₹${decimalFormat.format(kotlin.math.abs(displayValue))}",
-                                    modifier = Modifier.weight(1.5f),
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (displayValue >= 0) BrandGreen else BrandRose,
-                                    textAlign = TextAlign.End
-                                )
+                                if (!trade.isClosed) {
+                                    Text(
+                                        text = "Buy: ₹${decimalFormat.format(trade.buyPrice)}",
+                                        modifier = Modifier.weight(1.5f),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        textAlign = TextAlign.End
+                                    )
+                                } else {
+                                    val displayValue = trade.netProfit
+                                    Text(
+                                        text = if (displayValue >= 0) "+₹${decimalFormat.format(displayValue)}" else "-₹${decimalFormat.format(kotlin.math.abs(displayValue))}",
+                                        modifier = Modifier.weight(1.5f),
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (displayValue >= 0) BrandGreen else BrandRose,
+                                        textAlign = TextAlign.End
+                                    )
+                                }
                                 Text(
                                     text = "₹${decimalFormat.format(trade.taxAmount)}",
                                     modifier = Modifier.weight(0.9f),
                                     fontSize = 13.sp,
                                     textAlign = TextAlign.End
                                 )
-                                IconButton(
-                                    onClick = { viewModel.deleteStockTrade(trade.id) },
-                                    modifier = Modifier.size(24.dp)
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.width(55.dp)
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Delete,
-                                        contentDescription = "Delete",
-                                        tint = MaterialTheme.colorScheme.error.copy(alpha = 0.6f),
-                                        modifier = Modifier.size(16.dp)
-                                    )
+                                    IconButton(
+                                        onClick = { editingTrade = trade },
+                                        modifier = Modifier.size(24.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Edit,
+                                            contentDescription = "Edit",
+                                            tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { viewModel.deleteStockTrade(trade.id) },
+                                        modifier = Modifier.size(24.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Delete,
+                                            contentDescription = "Delete",
+                                            tint = MaterialTheme.colorScheme.error.copy(alpha = 0.6f),
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
                                 }
                             }
                         }

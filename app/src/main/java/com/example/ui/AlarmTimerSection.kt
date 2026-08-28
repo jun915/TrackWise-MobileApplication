@@ -6,6 +6,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -17,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -37,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.example.data.AlarmEntity
+import com.example.data.UserEntity
 import com.example.ui.theme.*
 import com.example.utils.TrackWiseUtils
 import kotlinx.coroutines.delay
@@ -47,8 +51,24 @@ fun AlarmTimerSection(
     viewModel: TrackWiseViewModel,
     modifier: Modifier = Modifier
 ) {
-    var selectedUtilityTab by remember { mutableStateOf(0) } // 0 = Timer, 1 = Stopwatch
-    val utilityTabs = listOf("Focus Timer ⏱️", "Focus Stopwatch ⏳")
+    val currentUser by viewModel.sessionUser.collectAsState()
+    val religionLower = currentUser?.religion?.lowercase(Locale.ROOT) ?: ""
+    val isMuslim = religionLower.contains("muslim") || religionLower.contains("islam")
+
+    var selectedUtilityTab by remember { mutableStateOf(0) } // 0 = Timer, 1 = Stopwatch, 2 = Tasbih
+    val utilityTabs = remember(isMuslim) {
+        if (isMuslim) {
+            listOf("Timer", "Stopwatch", "Tasbih Counter")
+        } else {
+            listOf("Timer", "Stopwatch")
+        }
+    }
+
+    LaunchedEffect(isMuslim) {
+        if (!isMuslim && selectedUtilityTab > 1) {
+            selectedUtilityTab = 0
+        }
+    }
 
     Column(
         modifier = modifier
@@ -98,6 +118,7 @@ fun AlarmTimerSection(
             when (tabIndex) {
                 0 -> TimerSubSection()
                 1 -> StopwatchSubSection()
+                2 -> if (isMuslim) TasbihSubSection() else TimerSubSection()
             }
         }
     }
@@ -1182,6 +1203,188 @@ fun StopwatchSubSection() {
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+fun TasbihSubSection() {
+    var count by rememberSaveable { mutableStateOf(0) }
+    var cycles by rememberSaveable { mutableStateOf(0) }
+    var targetLimitText by rememberSaveable { mutableStateOf("33") }
+    
+    val targetLimit = targetLimitText.toIntOrNull() ?: 0
+    
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Text(
+            text = "📿 Tasbih Spiritual Focus Counter",
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.fillMaxWidth(),
+            textAlign = TextAlign.Start
+        )
+        
+        // Target limit selector/input
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = "Target Limit (0 or empty for free-flow)",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f),
+                modifier = Modifier.padding(bottom = 6.dp)
+            )
+            OutlinedTextField(
+                value = targetLimitText,
+                onValueChange = { input ->
+                    if (input.all { it.isDigit() }) {
+                        targetLimitText = input
+                    }
+                },
+                placeholder = { Text("Enter target limit") },
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Number,
+                    imeAction = ImeAction.Done
+                ),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = BrandViolet,
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+                )
+            )
+        }
+        
+        Spacer(modifier = Modifier.height(12.dp))
+        
+        // Giant circular tap button
+        Box(
+            modifier = Modifier.size(200.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            // Background ring/progress indicator
+            if (targetLimit > 0) {
+                val progress = (count.toFloat() / targetLimit).coerceIn(0f, 1f)
+                CircularProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier.fillMaxSize(),
+                    color = BrandViolet,
+                    strokeWidth = 10.dp,
+                    trackColor = MaterialTheme.colorScheme.surfaceVariant
+                )
+            } else {
+                CircularProgressIndicator(
+                    progress = { 1f },
+                    modifier = Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    strokeWidth = 6.dp,
+                    trackColor = MaterialTheme.colorScheme.surfaceVariant
+                )
+            }
+            
+            // Central tapping button
+            Surface(
+                modifier = Modifier
+                    .size(176.dp)
+                    .clip(CircleShape)
+                    .clickable {
+                        count++
+                        if (targetLimit > 0 && count >= targetLimit) {
+                            cycles++
+                            count = 0
+                        }
+                    },
+                shape = CircleShape,
+                color = BrandViolet.copy(alpha = 0.15f),
+                border = BorderStroke(1.dp, BrandViolet.copy(alpha = 0.3f))
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    Text(
+                        text = "Tasbih",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 12.dp)
+                    )
+                    
+                    Text(
+                        text = "$count",
+                        fontSize = 48.sp,
+                        fontWeight = FontWeight.Black,
+                        color = BrandViolet,
+                        modifier = Modifier.padding(vertical = 2.dp)
+                    )
+                    
+                    Text(
+                        text = "TAP",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = BrandViolet.copy(alpha = 0.8f),
+                        letterSpacing = 1.sp
+                    )
+                }
+            }
+        }
+        
+        if (cycles > 0) {
+            Text(
+                text = "Completed Cycles: $cycles 🔄",
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = BrandGreen
+            )
+        }
+        
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // Undo button
+            OutlinedButton(
+                onClick = {
+                    if (count > 0) {
+                        count--
+                    } else if (cycles > 0 && targetLimit > 0) {
+                        cycles--
+                        count = targetLimit - 1
+                    }
+                },
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+            ) {
+                Icon(Icons.Default.Undo, contentDescription = "Undo", modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Undo")
+            }
+            
+            // Reset button
+            Button(
+                onClick = {
+                    count = 0
+                    cycles = 0
+                },
+                modifier = Modifier.weight(1f),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Icon(Icons.Default.Refresh, contentDescription = "Reset", modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Reset")
             }
         }
     }

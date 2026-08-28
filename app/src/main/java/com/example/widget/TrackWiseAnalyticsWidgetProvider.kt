@@ -411,7 +411,7 @@ class TrackWiseAnalyticsWidgetProvider : AppWidgetProvider() {
                     }
 
                     "health" -> {
-                        val waterLogs = dao.getWaterLogsForUser(userId)
+                        val sleepLogs = dao.getSleepLogsForUser(userId)
                         val last5Days = (4 downTo 0).map { offset ->
                             val c = Calendar.getInstance()
                             c.add(Calendar.DAY_OF_YEAR, -offset)
@@ -419,38 +419,55 @@ class TrackWiseAnalyticsWidgetProvider : AppWidgetProvider() {
                         }
                         val dayLabels = listOf("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
 
-                        val hydrationStats: List<Triple<String, Int, Boolean>> = last5Days.map { dateStr ->
+                        val sleepStats: List<Triple<String, Double, Boolean>> = last5Days.map { dateStr ->
                             val c = Calendar.getInstance().apply {
                                 time = TrackWiseUtils.parseDate(dateStr)
                             }
                             val dayLabel = dayLabels[(c.get(Calendar.DAY_OF_WEEK) - 1).coerceIn(0, 6)]
-                            val dayLog = waterLogs.firstOrNull { it.date == dateStr }
-                            val glasses = dayLog?.glasses ?: 0
-                            Triple(dayLabel, glasses, dateStr == todayStr)
+                            val dayLog = sleepLogs.firstOrNull { it.date == dateStr }
+                            val hours = dayLog?.hoursSlept ?: 0.0
+                            Triple(dayLabel, hours, dateStr == todayStr)
                         }
 
-                        val todayLog = waterLogs.firstOrNull { it.date == todayStr }
-                        val todayGlasses = todayLog?.glasses ?: 0
-                        val goalGlasses = (todayLog?.goal ?: 8).coerceAtLeast(1)
-                        val hydrationPct = (todayGlasses.toFloat() / goalGlasses * 100).toInt()
+                        val todayLog = sleepLogs.firstOrNull { it.date == todayStr }
+                        val todayHours = todayLog?.hoursSlept ?: 0.0
+                        val targetHours = 8.0
+                        val sleepScore = if (todayHours >= 7.0 && todayHours <= 9.0) {
+                            100
+                        } else if (todayHours > 0.0) {
+                            ((todayHours / targetHours) * 100).toInt().coerceIn(10, 100)
+                        } else {
+                            0
+                        }
 
-                        views.setTextViewText(R.id.txt_analytics_headline, "💧 Daily Hydration: $todayGlasses / $goalGlasses Glasses ($hydrationPct%)")
-                        views.setTextColor(R.id.txt_analytics_headline, Color.parseColor("#0EA5E9"))
-                        views.setTextViewText(R.id.txt_analytics_subtext, if (todayGlasses >= goalGlasses) "Goal Met! 🌟" else "${goalGlasses - todayGlasses} glasses left")
-                        views.setTextColor(R.id.txt_analytics_subtext, Color.parseColor("#10B981"))
+                        val loggedDays = sleepStats.filter { it.second > 0.0 }
+                        val avgSleep = if (loggedDays.isNotEmpty()) loggedDays.map { it.second }.average() else 0.0
 
-                        views.setTextViewText(R.id.txt_analytics_footer_left, "🛡️ Hydration Target: $goalGlasses Glasses (~2L) Daily")
-                        views.setTextViewText(R.id.txt_analytics_footer_right, "Health & Vitality Tracker")
+                        views.setTextViewText(R.id.txt_analytics_headline, "🛌 Sleep Quality: ${if (todayHours > 0) String.format(Locale.US, "%.1fh", todayHours) else "0h"} / ${targetHours.toInt()}h Target")
+                        views.setTextColor(R.id.txt_analytics_headline, Color.parseColor("#8B5CF6"))
+
+                        val qualitySubtext = when {
+                            todayHours >= 7.0 && todayHours <= 9.0 -> "Optimal Rest 🌙 (Quality: 100%)"
+                            todayHours > 9.0 -> "Long Rest 🛌 (Quality: 90%)"
+                            todayHours >= 5.0 -> "Moderate Sleep 😴 (Quality: $sleepScore%)"
+                            todayHours > 0.0 -> "Sleep Deficit 🥱 (Quality: $sleepScore%)"
+                            else -> "No log today • Tap to track sleep 🛌"
+                        }
+                        views.setTextViewText(R.id.txt_analytics_subtext, qualitySubtext)
+                        views.setTextColor(R.id.txt_analytics_subtext, if (todayHours >= 7.0) Color.parseColor("#10B981") else if (todayHours > 0) Color.parseColor("#F59E0B") else textSecondaryColor)
+
+                        views.setTextViewText(R.id.txt_analytics_footer_left, "🌙 5-Day Avg: ${String.format(Locale.US, "%.1f", avgSleep)}h • Target: 8h")
+                        views.setTextViewText(R.id.txt_analytics_footer_right, "Sleep & Recovery Metrics")
 
                         val chartBitmap = drawBarChart(
-                            labels = hydrationStats.map { it.first },
-                            values = hydrationStats.map { it.second.toFloat() },
-                            maxValue = goalGlasses.toFloat().coerceAtLeast(8f),
-                            barColor = Color.parseColor("#0EA5E9"),
-                            highlightIndex = hydrationStats.indexOfFirst { it.third },
-                            highlightColor = Color.parseColor("#10B981"),
+                            labels = sleepStats.map { it.first },
+                            values = sleepStats.map { it.second.toFloat() },
+                            maxValue = 10f,
+                            barColor = Color.parseColor("#8B5CF6"),
+                            highlightIndex = sleepStats.indexOfFirst { it.third },
+                            highlightColor = if (todayHours >= 7.0) Color.parseColor("#10B981") else Color.parseColor("#8B5CF6"),
                             isDark = isDark,
-                            suffix = "gl"
+                            suffix = "h"
                         )
                         views.setImageViewBitmap(R.id.img_analytics_chart, chartBitmap)
                     }
@@ -554,7 +571,7 @@ class TrackWiseAnalyticsWidgetProvider : AppWidgetProvider() {
 
             // Draw Value on top
             valPaint.color = if (isHighlighted) highlightColor else (if (isDark) Color.parseColor("#F8FAFC") else Color.parseColor("#0F172A"))
-            val valText = if (suffix == "%") "${v.toInt()}%" else if (suffix == "ml") "${v.toInt()}" else "${v.toInt()}"
+            val valText = if (suffix == "%") "${v.toInt()}%" else if (suffix == "h") (if (v % 1.0f == 0f) "${v.toInt()}h" else String.format(Locale.US, "%.1fh", v)) else if (suffix == "ml") "${v.toInt()}" else "${v.toInt()}"
             canvas.drawText(valText, cx, (topY - 8f).coerceAtLeast(24f), valPaint)
 
             // Draw Label at bottom

@@ -5,6 +5,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -321,7 +323,7 @@ fun HabitCreationFlowDialog(
         var reminderTimes by remember(habitToEdit) { 
             mutableStateOf(
                 if (habitToEdit != null && habitToEdit!!.remindMe && !habitToEdit!!.reminderTime.isNullOrBlank()) {
-                    mutableListOf(habitToEdit!!.reminderTime!!)
+                    habitToEdit!!.reminderTime!!.split(", ").filter { it.isNotBlank() }.toMutableList()
                 } else mutableListOf<String>()
             ) 
         }
@@ -1034,7 +1036,11 @@ fun HabitCreationFlowDialog(
                                             if (reminderTimes.isNotEmpty()) {
                                                 Row(
                                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                    modifier = Modifier.padding(bottom = 8.dp)
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .horizontalScroll(rememberScrollState())
+                                                        .padding(bottom = 8.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
                                                 ) {
                                                     reminderTimes.forEach { time ->
                                                         AssistChip(
@@ -1122,7 +1128,7 @@ fun HabitCreationFlowDialog(
                                                     customRepeatDaysOfWeek = customDays,
                                                     startDate = startDate,
                                                     remindMe = reminderTimes.isNotEmpty(),
-                                                    reminderTime = reminderTimes.firstOrNull(),
+                                                    reminderTime = if (reminderTimes.isNotEmpty()) reminderTimes.joinToString(", ") else null,
                                                     icon = selectedIcon,
                                                     quote = currentQuote,
                                                     goalType = goalType,
@@ -1146,7 +1152,7 @@ fun HabitCreationFlowDialog(
                                                     customRepeatDaysOfWeek = customDays,
                                                     startDate = startDate,
                                                     remindMe = reminderTimes.isNotEmpty(),
-                                                    reminderTime = reminderTimes.firstOrNull(),
+                                                    reminderTime = if (reminderTimes.isNotEmpty()) reminderTimes.joinToString(", ") else null,
                                                     icon = selectedIcon,
                                                     quote = currentQuote,
                                                     goalType = goalType,

@@ -2859,7 +2859,13 @@ fun DashboardOccasionsCountdownWidget(
 ) {
     val countdownItems = remember(birthdays) {
         birthdays.map { it to calculateDashboardOccasionDays(it) }
-            .filter { it.second in 0..4 }
+            .filter { (bday, days) ->
+                if (bday.countingMode == "Count Up") {
+                    days >= 0
+                } else {
+                    days in 0..4
+                }
+            }
             .sortedBy { it.second }
             .take(4)
     }
@@ -2945,7 +2951,7 @@ fun DashboardOccasionsCountdownWidget(
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "No occasions in next 5 days",
+                                text = "No upcoming or active occasions",
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface
@@ -2956,15 +2962,25 @@ fun DashboardOccasionsCountdownWidget(
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     countdownItems.forEach { (bday, daysLeft) ->
+                        val isCountUp = bday.countingMode == "Count Up"
                         val badgeColor = when (daysLeft) {
                             0 -> Color(0xFFEF4444)
                             1 -> Color(0xFFF59E0B)
                             else -> BrandOrange
                         }
-                        val badgeText = when (daysLeft) {
-                            0 -> "TODAY! 🎉"
-                            1 -> "TOMORROW ⏰"
+                        val badgeText = when {
+                            daysLeft == 0 -> "TODAY! 🎉"
+                            isCountUp && daysLeft == 1 -> "YESTERDAY ⏳"
+                            isCountUp -> "$daysLeft DAYS AGO ⏳"
+                            daysLeft == 1 -> "TOMORROW ⏰"
                             else -> "$daysLeft DAYS LEFT ⏳"
+                        }
+                        val timeDescription = when {
+                            daysLeft == 0 -> "Today"
+                            isCountUp && daysLeft == 1 -> "Yesterday (1 day ago)"
+                            isCountUp -> "$daysLeft days ago"
+                            daysLeft == 1 -> "Tomorrow"
+                            else -> "In $daysLeft days"
                         }
 
                         Surface(
@@ -2988,7 +3004,7 @@ fun DashboardOccasionsCountdownWidget(
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
-                                        text = "${bday.category.split("|").firstOrNull() ?: "Occasion"} • ${bday.date}",
+                                        text = "${bday.category.split("|").firstOrNull() ?: "Occasion"} • ${bday.date} • $timeDescription",
                                         fontSize = 11.sp,
                                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                                     )

@@ -161,6 +161,9 @@ interface TrackWiseDao {
     @Query("SELECT * FROM sleep_logs WHERE userId = :userId ORDER BY date DESC")
     fun getSleepLogsForUserFlow(userId: String): Flow<List<SleepLogEntity>>
 
+    @Query("SELECT * FROM sleep_logs WHERE userId = :userId ORDER BY date DESC")
+    suspend fun getSleepLogsForUser(userId: String): List<SleepLogEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertSleepLog(log: SleepLogEntity)
 

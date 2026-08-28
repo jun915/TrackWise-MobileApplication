@@ -138,6 +138,29 @@ class ReminderReceiver : BroadcastReceiver() {
             return
         }
 
+        if (action == "com.example.action.TRIGGER_STOCK_ALERT") {
+            val title = intent.getStringExtra("title") ?: "Stock Market Update"
+            val message = intent.getStringExtra("message") ?: "Your stock status has updated!"
+            val originalId = intent.getIntExtra("notification_id", System.currentTimeMillis().toInt())
+
+            val channelId = "trackwise_notifications"
+            val iconId = context.resources.getIdentifier("ic_launcher", "mipmap", context.packageName)
+            val smallIcon = if (iconId != 0) iconId else android.R.drawable.ic_dialog_info
+
+            showNotification(
+                context,
+                notifManager,
+                title,
+                message,
+                "stock_market",
+                0,
+                originalId,
+                smallIcon,
+                channelId
+            )
+            return
+        }
+
         if (action == "com.example.action.NOTIFICATION_COMPLETE") {
             if (notificationId != -1) {
                 notifManager.cancel(notificationId)
