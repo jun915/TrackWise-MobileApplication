@@ -422,27 +422,32 @@ class ReminderReceiver : BroadcastReceiver() {
         // 2. Habits Check
         val habits = dao.getHabitsForUser(userId)
         habits.forEach { habit ->
-            if (habit.remindMe) {
+            if (habit.remindMe && !habit.reminderTime.isNullOrBlank()) {
                 val isDueToday = TrackWiseUtils.shouldShowHabitOnDate(habit, todayStr)
                 val completedDays = TrackWiseUtils.deserializeStringList(habit.daysCompletedJson)
                 val isCompletedToday = completedDays.contains(todayStr)
-                val rTime24 = parseTo24HourTime(habit.reminderTime)
-                if (isDueToday && !isCompletedToday && rTime24 != null && rTime24 <= currentTimeStr) {
-                    val key = "habit-${habit.id}-$todayStr-$rTime24"
-                    if (!notifiedPrefs.getBoolean(key, false)) {
-                        notifiedPrefs.edit().putBoolean(key, true).apply()
-                        showNotification(
-                            context,
-                            notificationManager,
-                            "Habit: ${habit.name}",
-                            "Category: ${habit.category} • Streak: ${habit.streak} days${if (habit.quote.isNotBlank()) " • \"" + habit.quote + "\"" else if (habit.notes.isNotBlank()) " • " + habit.notes else ""}",
-                            "workspace",
-                            1, // Habit tab
-                            key.hashCode(),
-                            smallIcon,
-                            channelId,
-                            habitId = habit.id
-                        )
+                if (isDueToday && !isCompletedToday) {
+                    val timesList = habit.reminderTime.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+                    timesList.forEach { timeItem ->
+                        val rTime24 = parseTo24HourTime(timeItem)
+                        if (rTime24 != null && rTime24 <= currentTimeStr) {
+                            val key = "habit-${habit.id}-$todayStr-$rTime24"
+                            if (!notifiedPrefs.getBoolean(key, false)) {
+                                notifiedPrefs.edit().putBoolean(key, true).apply()
+                                showNotification(
+                                    context,
+                                    notificationManager,
+                                    "Habit: ${habit.name}",
+                                    "Category: ${habit.category} • Streak: ${habit.streak} days${if (habit.quote.isNotBlank()) " • \"" + habit.quote + "\"" else if (habit.notes.isNotBlank()) " • " + habit.notes else ""}",
+                                    "workspace",
+                                    1, // Habit tab
+                                    key.hashCode(),
+                                    smallIcon,
+                                    channelId,
+                                    habitId = habit.id
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -603,7 +608,7 @@ class ReminderReceiver : BroadcastReceiver() {
         message: String,
         targetTab: String,
         targetSubTab: Int,
-        notificationId: Int,
+        passedNotificationId: Int,
         smallIcon: Int,
         channelId: String,
         taskId: String? = null,
@@ -611,6 +616,8 @@ class ReminderReceiver : BroadcastReceiver() {
         habitId: String? = null,
         isOccasion: Boolean = false
     ) {
+        val notificationId = passedNotificationId and 0x7FFFFFFF
+
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra("target_tab", targetTab)
@@ -686,7 +693,7 @@ class ReminderReceiver : BroadcastReceiver() {
             .setContentText(message)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(!isOccasion)
-            .setOngoing(!isOccasion)
+            .setOngoing(false)
             .addExtras(notifExtras)
             .setVibrate(longArrayOf(0, 100, 50, 100))
             .setContentIntent(pendingIntent)

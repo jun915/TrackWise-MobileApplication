@@ -270,6 +270,8 @@ fun StockMarketScreen(
     onBack: () -> Unit = {}
 ) {
     var activeTab by remember { mutableStateOf(0) } // 0: Calculator, 1: Buy, 2: Sell, 3: Logs
+    var editingBuyTrade by remember { mutableStateOf<StockTradeEntity?>(null) }
+    var editingSellTrade by remember { mutableStateOf<StockTradeEntity?>(null) }
     val decimalFormat = remember { DecimalFormat("#,##0.00") }
 
     // Hoisted Calculator State to prevent clearing when switching tabs
@@ -340,9 +342,36 @@ fun StockMarketScreen(
                         stopLossPercentStr = stopLossPercentStr,
                         onStopLossPercentChange = { stopLossPercentStr = it }
                     )
-                    1 -> BuyStockTab(viewModel) { activeTab = 3 }
-                    2 -> SellStockTab(viewModel) { activeTab = 3 }
-                    3 -> TradeLogsTab(viewModel, decimalFormat)
+                    1 -> BuyStockTab(
+                        viewModel = viewModel,
+                        editingTrade = editingBuyTrade,
+                        onCancelEdit = { editingBuyTrade = null }
+                    ) {
+                        editingBuyTrade = null
+                        activeTab = 3
+                    }
+                    2 -> SellStockTab(
+                        viewModel = viewModel,
+                        editingTrade = editingSellTrade,
+                        onCancelEdit = { editingSellTrade = null }
+                    ) {
+                        editingSellTrade = null
+                        activeTab = 3
+                    }
+                    3 -> TradeLogsTab(
+                        viewModel = viewModel,
+                        decimalFormat = decimalFormat,
+                        onEditBuy = { trade ->
+                            editingBuyTrade = trade
+                            editingSellTrade = null
+                            activeTab = 1
+                        },
+                        onEditSell = { trade ->
+                            editingSellTrade = trade
+                            editingBuyTrade = null
+                            activeTab = 2
+                        }
+                    )
                 }
             }
         }
@@ -710,6 +739,8 @@ fun TrancheStatusDashboard(trades: List<StockTradeEntity>) {
 @Composable
 fun BuyStockTab(
     viewModel: TrackWiseViewModel,
+    editingTrade: StockTradeEntity? = null,
+    onCancelEdit: () -> Unit = {},
     onBuySuccess: () -> Unit
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -722,21 +753,29 @@ fun BuyStockTab(
     }
     val availableTranches = allTranches.filter { it.status == "CASH_AVAILABLE" }
     
-    var selectedTrancheId by remember { mutableStateOf("") }
-    LaunchedEffect(availableTranches) {
-        if (selectedTrancheId.isEmpty() && availableTranches.isNotEmpty()) {
+    var selectedTrancheId by remember(editingTrade) { mutableStateOf(editingTrade?.trancheId ?: "") }
+    LaunchedEffect(availableTranches, editingTrade) {
+        if (editingTrade == null && selectedTrancheId.isEmpty() && availableTranches.isNotEmpty()) {
             selectedTrancheId = availableTranches.first().trancheId
         }
     }
     
-    var stockSymbol by remember { mutableStateOf("RELIANCE") }
-    var selectedExchange by remember { mutableStateOf("NSE") }
-    var buyPriceStr by remember { mutableStateOf("") }
-    var quantityStr by remember { mutableStateOf("") }
-    var targetGainPercentStr by remember { mutableStateOf("2.0") }
-    var stopLossPercentStr by remember { mutableStateOf("1.0") }
+    var stockSymbol by remember(editingTrade) { mutableStateOf(editingTrade?.stockName ?: "RELIANCE") }
+    var selectedExchange by remember(editingTrade) { mutableStateOf(editingTrade?.exchange ?: "NSE") }
+    var buyPriceStr by remember(editingTrade) { mutableStateOf(editingTrade?.buyPrice?.toString() ?: "") }
+    var quantityStr by remember(editingTrade) { mutableStateOf(editingTrade?.quantity?.toString() ?: "") }
+    var targetGainPercentStr by remember(editingTrade) { mutableStateOf(editingTrade?.targetGainPercent?.toString() ?: "2.0") }
+    var stopLossPercentStr by remember(editingTrade) { mutableStateOf(editingTrade?.stopLossPercent?.toString() ?: "1.0") }
     
-    var buyDateTime by remember { mutableStateOf(Date()) }
+    var buyDateTime by remember(editingTrade) { 
+        mutableStateOf(
+            if (editingTrade?.date != null) {
+                try {
+                    SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).parse(editingTrade.date) ?: Date()
+                } catch (e: Exception) { Date() }
+            } else Date()
+        )
+    }
     val dateFormatter = remember { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()) }
     
     var showStockDropdown by remember { mutableStateOf(false) }
@@ -759,6 +798,44 @@ fun BuyStockTab(
             .padding(bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+        if (editingTrade != null) {
+            Surface(
+                color = MaterialTheme.colorScheme.primaryContainer,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Editing Buy Position ✏️",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                        Text(
+                            text = "Modifying details for ${editingTrade.stockName} (${editingTrade.trancheId})",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f)
+                        )
+                    }
+                    IconButton(onClick = onCancelEdit) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Cancel Edit",
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+        }
+
         TrancheStatusDashboard(trades = stockTrades)
         
         Card(
@@ -1041,7 +1118,7 @@ fun BuyStockTab(
                             }
                             val dematSettlementTime = calT1.timeInMillis
 
-                            val t2EligibleDay = addTradingDays(buyDateTime, 2)
+                             val t2EligibleDay = addTradingDays(buyDateTime, 2)
                             val calT2 = Calendar.getInstance(TimeZone.getTimeZone("Asia/Kolkata")).apply {
                                 time = t2EligibleDay
                                 set(Calendar.HOUR_OF_DAY, 9)
@@ -1051,41 +1128,58 @@ fun BuyStockTab(
                             }
                             val eligibleSellTime = calT2.timeInMillis
                             
-                            val trade = StockTradeEntity(
-                                id = UUID.randomUUID().toString(),
-                                userId = viewModel.sessionUser.value?.id ?: "guest",
-                                stockName = stockSymbol,
-                                quantity = quantity,
-                                profit = 0.0,
-                                loss = 0.0,
-                                taxAmount = 0.0,
-                                netProfit = 0.0,
-                                date = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(buyDateTime),
-                                trancheId = selectedTrancheId,
-                                exchange = selectedExchange,
-                                buyPrice = buyPrice,
-                                targetGainPercent = targetGainPercent,
-                                stopLossPercent = stopLossPercent,
-                                dematSettlementTime = dematSettlementTime,
-                                eligibleSellTime = eligibleSellTime,
-                                isClosed = false
-                            )
+                            val trade = if (editingTrade != null) {
+                                editingTrade.copy(
+                                    stockName = stockSymbol,
+                                    quantity = quantity,
+                                    buyPrice = buyPrice,
+                                    targetGainPercent = targetGainPercent,
+                                    stopLossPercent = stopLossPercent,
+                                    date = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(buyDateTime),
+                                    trancheId = selectedTrancheId,
+                                    exchange = selectedExchange,
+                                    dematSettlementTime = dematSettlementTime,
+                                    eligibleSellTime = eligibleSellTime
+                                )
+                            } else {
+                                StockTradeEntity(
+                                    id = UUID.randomUUID().toString(),
+                                    userId = viewModel.sessionUser.value?.id ?: "guest",
+                                    stockName = stockSymbol,
+                                    quantity = quantity,
+                                    profit = 0.0,
+                                    loss = 0.0,
+                                    taxAmount = 0.0,
+                                    netProfit = 0.0,
+                                    date = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(buyDateTime),
+                                    trancheId = selectedTrancheId,
+                                    exchange = selectedExchange,
+                                    buyPrice = buyPrice,
+                                    targetGainPercent = targetGainPercent,
+                                    stopLossPercent = stopLossPercent,
+                                    dematSettlementTime = dematSettlementTime,
+                                    eligibleSellTime = eligibleSellTime,
+                                    isClosed = false
+                                )
+                            }
                             
                             viewModel.insertStockTrade(trade)
                             
-                            val df = DecimalFormat("0.00")
-                            val t1Message = "$stockSymbol (Tranche $selectedTrancheId) has successfully settled into Demat. You may now set your GTT Target (₹${df.format(targetPrice)}) and Stop Loss (₹${df.format(stopLossPrice)})."
-                            scheduleStockAlert(context, "Settlement Confirmed 📦", t1Message, dematSettlementTime)
+                            if (editingTrade == null) {
+                                val df = DecimalFormat("0.00")
+                                val t1Message = "$stockSymbol (Tranche $selectedTrancheId) has successfully settled into Demat. You may now set your GTT Target (₹${df.format(targetPrice)}) and Stop Loss (₹${df.format(stopLossPrice)})."
+                                scheduleStockAlert(context, "Settlement Confirmed 📦", t1Message, dematSettlementTime)
 
-                            val calT2_9am = Calendar.getInstance(TimeZone.getTimeZone("Asia/Kolkata")).apply {
-                                time = t2EligibleDay
-                                set(Calendar.HOUR_OF_DAY, 9)
-                                set(Calendar.MINUTE, 0)
-                                set(Calendar.SECOND, 0)
-                                set(Calendar.MILLISECOND, 0)
+                                val calT2_9am = Calendar.getInstance(TimeZone.getTimeZone("Asia/Kolkata")).apply {
+                                    time = t2EligibleDay
+                                    set(Calendar.HOUR_OF_DAY, 9)
+                                    set(Calendar.MINUTE, 0)
+                                    set(Calendar.SECOND, 0)
+                                    set(Calendar.MILLISECOND, 0)
+                                }
+                                val t2Message = "$stockSymbol is now legally and Islamically eligible for market exit."
+                                scheduleStockAlert(context, "Sell Eligibility Active 📈", t2Message, calT2_9am.timeInMillis)
                             }
-                            val t2Message = "$stockSymbol is now legally and Islamically eligible for market exit."
-                            scheduleStockAlert(context, "Sell Eligibility Active 📈", t2Message, calT2_9am.timeInMillis)
                             
                             onBuySuccess()
                         },
@@ -1093,7 +1187,7 @@ fun BuyStockTab(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(10.dp)
                     ) {
-                        Text("Submit Buy Order", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                        Text(if (editingTrade != null) "Save Changes" else "Submit Buy Order", fontWeight = FontWeight.Bold, fontSize = 15.sp)
                     }
                 }
             }
@@ -1104,26 +1198,42 @@ fun BuyStockTab(
 @Composable
 fun SellStockTab(
     viewModel: TrackWiseViewModel,
+    editingTrade: StockTradeEntity? = null,
+    onCancelEdit: () -> Unit = {},
     onSellSuccess: () -> Unit
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val stockTrades by viewModel.allStockTrades.collectAsState()
     
-    val activeTrades = stockTrades.filter { !it.isClosed }
-    var selectedTradeId by remember { mutableStateOf("") }
+    val activeTrades = remember(stockTrades, editingTrade) {
+        if (editingTrade != null) {
+            stockTrades.filter { !it.isClosed || it.id == editingTrade.id }
+        } else {
+            stockTrades.filter { !it.isClosed }
+        }
+    }
+    var selectedTradeId by remember(editingTrade) { mutableStateOf(editingTrade?.id ?: "") }
     
-    LaunchedEffect(activeTrades) {
-        if (selectedTradeId.isEmpty() && activeTrades.isNotEmpty()) {
+    LaunchedEffect(activeTrades, editingTrade) {
+        if (editingTrade == null && selectedTradeId.isEmpty() && activeTrades.isNotEmpty()) {
             selectedTradeId = activeTrades.first().id
         }
     }
     
     val selectedTrade = activeTrades.find { it.id == selectedTradeId }
     
-    var sellPriceStr by remember { mutableStateOf("") }
-    var exitReason by remember { mutableStateOf("Target Hit (+2%)") }
-    var deductionsStr by remember { mutableStateOf("50.00") }
-    var sellDateTime by remember { mutableStateOf(Date()) }
+    var sellPriceStr by remember(editingTrade) { mutableStateOf(editingTrade?.sellPrice?.toString() ?: "") }
+    var exitReason by remember(editingTrade) { mutableStateOf(editingTrade?.exitReason ?: "Target Hit (+2%)") }
+    var deductionsStr by remember(editingTrade) { mutableStateOf(editingTrade?.deductions?.toString() ?: "50.00") }
+    var sellDateTime by remember(editingTrade) { 
+        mutableStateOf(
+            if (editingTrade?.sellDate != null) {
+                try {
+                    SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).parse(editingTrade.sellDate) ?: Date()
+                } catch (e: Exception) { Date() }
+            } else Date()
+        )
+    }
     val dateFormatter = remember { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()) }
     
     var showHoldingDropdown by remember { mutableStateOf(false) }
@@ -1139,6 +1249,44 @@ fun SellStockTab(
             .padding(bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+        if (editingTrade != null) {
+            Surface(
+                color = MaterialTheme.colorScheme.primaryContainer,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Editing Sell Position ✏️",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                        Text(
+                            text = "Modifying details for ${editingTrade.stockName} (${editingTrade.trancheId})",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f)
+                        )
+                    }
+                    IconButton(onClick = onCancelEdit) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Cancel Edit",
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+        }
+
         TrancheStatusDashboard(trades = stockTrades)
         
         Card(
@@ -1319,20 +1467,6 @@ fun SellStockTab(
                                 }
                             }
                             
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                SuggestionChip(
-                                    onClick = { sellPriceStr = DecimalFormat("0.00").format(targetSuggestion) },
-                                    label = { Text("Target (+${selectedTrade.targetGainPercent}%): ₹${DecimalFormat("0.00").format(targetSuggestion)}") }
-                                )
-                                SuggestionChip(
-                                    onClick = { sellPriceStr = DecimalFormat("0.00").format(stopLossSuggestion) },
-                                    label = { Text("Stop Loss (-${selectedTrade.stopLossPercent}%): ₹${DecimalFormat("0.00").format(stopLossSuggestion)}") }
-                                )
-                            }
-                            
                             Box {
                                 OutlinedTextField(
                                     value = exitReason,
@@ -1422,7 +1556,7 @@ fun SellStockTab(
                                 }
                             }
                             
-                            Button(
+                             Button(
                                 onClick = {
                                     if (sellPrice <= 0) return@Button
                                     
@@ -1455,17 +1589,19 @@ fun SellStockTab(
                                     
                                     viewModel.insertStockTrade(closedTrade)
                                     
-                                    val df = DecimalFormat("0.00")
-                                    val replenishMessage = "Tranche ${selectedTrade.trancheId} capital (₹${df.format(50000.0 + netPnL)}) has cleared. Ready to deploy into a new setup."
-                                    scheduleStockAlert(context, "Capital Replenished 💰", replenishMessage, fundsSettledTime)
+                                    if (editingTrade == null) {
+                                        val df = DecimalFormat("0.00")
+                                        val replenishMessage = "Tranche ${selectedTrade.trancheId} capital (₹${df.format(50000.0 + netPnL)}) has cleared. Ready to deploy into a new setup."
+                                        scheduleStockAlert(context, "Capital Replenished 💰", replenishMessage, fundsSettledTime)
+                                    }
                                     
                                     onSellSuccess()
                                 },
-                                enabled = sellPrice > 0 && sellDateTime.time >= selectedTrade.eligibleSellTime,
+                                enabled = sellPrice > 0 && (editingTrade != null || sellDateTime.time >= selectedTrade.eligibleSellTime),
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(10.dp)
                             ) {
-                                Text("Execute Sell Order", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                                Text(if (editingTrade != null) "Save Changes" else "Execute Sell Order", fontWeight = FontWeight.Bold, fontSize = 15.sp)
                             }
                         }
                     }
@@ -1485,7 +1621,12 @@ fun LogTradeTab(
 }
 
 @Composable
-fun TradeLogsTab(viewModel: TrackWiseViewModel, decimalFormat: DecimalFormat) {
+fun TradeLogsTab(
+    viewModel: TrackWiseViewModel,
+    decimalFormat: DecimalFormat,
+    onEditBuy: (StockTradeEntity) -> Unit = {},
+    onEditSell: (StockTradeEntity) -> Unit = {}
+) {
     val stockTrades by viewModel.allStockTrades.collectAsState()
     var logsSubTab by remember { mutableStateOf(0) } // 0: Day, 1: Month, 2: Year
 
@@ -1547,7 +1688,13 @@ fun TradeLogsTab(viewModel: TrackWiseViewModel, decimalFormat: DecimalFormat) {
         } else {
             // Group and Aggregate trades based on Sub-tab
             when (logsSubTab) {
-                0 -> DailyLogsGroup(stockTrades, viewModel, decimalFormat)
+                0 -> DailyLogsGroup(
+                    trades = stockTrades,
+                    viewModel = viewModel,
+                    decimalFormat = decimalFormat,
+                    onEditBuy = onEditBuy,
+                    onEditSell = onEditSell
+                )
                 1 -> MonthlyLogsGroup(stockTrades, decimalFormat)
                 2 -> YearlyLogsGroup(stockTrades, decimalFormat)
             }
@@ -1556,197 +1703,15 @@ fun TradeLogsTab(viewModel: TrackWiseViewModel, decimalFormat: DecimalFormat) {
 }
 
 @Composable
-fun EditTradeDialog(
-    trade: StockTradeEntity,
-    onDismiss: () -> Unit,
-    onSave: (StockTradeEntity) -> Unit
-) {
-    var stockSymbol by remember { mutableStateOf(trade.stockName) }
-    var quantityStr by remember { mutableStateOf(trade.quantity.toString()) }
-    var buyPriceStr by remember { mutableStateOf(trade.buyPrice.toString()) }
-    var sellPriceStr by remember { mutableStateOf(trade.sellPrice?.toString() ?: "") }
-    var taxStr by remember { mutableStateOf(trade.taxAmount.toString()) }
-    var dateStr by remember { mutableStateOf(trade.date) }
-    var isClosed by remember { mutableStateOf(trade.isClosed) }
-    var selectedTrancheId by remember { mutableStateOf(trade.trancheId ?: "Tranche 1") }
-    
-    var showTrancheDropdown by remember { mutableStateOf(false) }
-    
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Edit Logged Trade ✏️", fontWeight = FontWeight.Bold, fontSize = 16.sp) },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                OutlinedTextField(
-                    value = stockSymbol,
-                    onValueChange = { stockSymbol = it.uppercase() },
-                    label = { Text("Stock Symbol") },
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedTextField(
-                        value = quantityStr,
-                        onValueChange = { quantityStr = it },
-                        label = { Text("Quantity") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.weight(1f)
-                    )
-                    OutlinedTextField(
-                        value = dateStr,
-                        onValueChange = { dateStr = it },
-                        label = { Text("Date (YYYY-MM-DD)") },
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.weight(1.2f)
-                    )
-                }
-                
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedTextField(
-                        value = buyPriceStr,
-                        onValueChange = { buyPriceStr = it },
-                        label = { Text("Buy Price (₹)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.weight(1f)
-                    )
-                    OutlinedTextField(
-                        value = taxStr,
-                        onValueChange = { taxStr = it },
-                        label = { Text("Tax/Charges (₹)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Is Position Closed?", modifier = Modifier.weight(1f), fontWeight = FontWeight.Medium, fontSize = 14.sp)
-                    Switch(checked = isClosed, onCheckedChange = { isClosed = it })
-                }
-                
-                if (isClosed) {
-                    OutlinedTextField(
-                        value = sellPriceStr,
-                        onValueChange = { sellPriceStr = it },
-                        label = { Text("Sell Price (₹)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-                
-                Box {
-                    OutlinedTextField(
-                        value = selectedTrancheId,
-                        onValueChange = {},
-                        readOnly = true,
-                        label = { Text("Tranche Assigned") },
-                        trailingIcon = {
-                            IconButton(onClick = { showTrancheDropdown = true }) {
-                                Icon(Icons.Default.ArrowDropDown, null)
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(8.dp)
-                    )
-                    Box(modifier = Modifier.matchParentSize().clickable { showTrancheDropdown = true })
-                    DropdownMenu(
-                        expanded = showTrancheDropdown,
-                        onDismissRequest = { showTrancheDropdown = false }
-                    ) {
-                        listOf("Tranche 1", "Tranche 2", "Tranche 3", "Tranche 4").forEach { tId ->
-                            DropdownMenuItem(
-                                text = { Text(tId) },
-                                onClick = {
-                                    selectedTrancheId = tId
-                                    showTrancheDropdown = false
-                                }
-                            )
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    val qty = quantityStr.toIntOrNull() ?: trade.quantity
-                    val buyP = buyPriceStr.toDoubleOrNull() ?: trade.buyPrice
-                    val sellP = sellPriceStr.toDoubleOrNull() ?: (trade.sellPrice ?: 0.0)
-                    val tax = taxStr.toDoubleOrNull() ?: trade.taxAmount
-                    
-                    val calculatedNetPnL = if (isClosed) {
-                        ((sellP - buyP) * qty) - tax
-                    } else {
-                        0.0
-                    }
-                    
-                    val updated = trade.copy(
-                        stockName = stockSymbol,
-                        quantity = qty,
-                        buyPrice = buyP,
-                        sellPrice = if (isClosed) sellP else null,
-                        taxAmount = tax,
-                        date = dateStr,
-                        isClosed = isClosed,
-                        trancheId = selectedTrancheId,
-                        netProfit = calculatedNetPnL,
-                        profit = if (calculatedNetPnL >= 0) calculatedNetPnL else 0.0,
-                        loss = if (calculatedNetPnL < 0) -calculatedNetPnL else 0.0,
-                        netRealizedPnL = if (isClosed) calculatedNetPnL else null
-                    )
-                    onSave(updated)
-                }
-            ) {
-                Text("Save Changes")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel")
-            }
-        }
-    )
-}
-
-@Composable
 fun DailyLogsGroup(
     trades: List<StockTradeEntity>,
     viewModel: TrackWiseViewModel,
-    decimalFormat: DecimalFormat
+    decimalFormat: DecimalFormat,
+    onEditBuy: (StockTradeEntity) -> Unit = {},
+    onEditSell: (StockTradeEntity) -> Unit = {}
 ) {
     val grouped = remember(trades) {
         trades.groupBy { it.date }
-    }
-    
-    var editingTrade by remember { mutableStateOf<StockTradeEntity?>(null) }
-    
-    if (editingTrade != null) {
-        EditTradeDialog(
-            trade = editingTrade!!,
-            onDismiss = { editingTrade = null },
-            onSave = { updated ->
-                viewModel.insertStockTrade(updated)
-                editingTrade = null
-            }
-        )
     }
 
     LazyColumn(
@@ -1866,7 +1831,13 @@ fun DailyLogsGroup(
                                     modifier = Modifier.width(55.dp)
                                 ) {
                                     IconButton(
-                                        onClick = { editingTrade = trade },
+                                        onClick = { 
+                                            if (trade.isClosed) {
+                                                onEditSell(trade)
+                                            } else {
+                                                onEditBuy(trade)
+                                            }
+                                        },
                                         modifier = Modifier.size(24.dp)
                                     ) {
                                         Icon(

@@ -31,6 +31,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.animation.core.*
 import androidx.compose.ui.graphics.graphicsLayer
 import kotlinx.coroutines.launch
@@ -997,6 +1000,17 @@ private fun oldAnalyticsScreenStub(
                 }
             }
             "Health & Fitness" -> {
+                item {
+                    UnifiedHealthAnalyticsCard(
+                        weightLogs = weightLogs,
+                        waterLogs = waterLogs,
+                        sleepLogs = sleepLogs,
+                        exerciseLogs = exerciseLogs,
+                        vitalReadings = vitals,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
                 // --- 4. Average Weight Chart (Previous 5 Months) ---
                 item {
                     AverageWeightCard(weightLogs = weightLogs, defaultWeight = currentUser?.weightKg ?: 70.0)

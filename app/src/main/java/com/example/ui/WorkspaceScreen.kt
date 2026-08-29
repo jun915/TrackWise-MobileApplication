@@ -552,7 +552,8 @@ fun TaskSection(
                                     deadline = deadline,
                                     reminderTime = if (remindMe) reminderTime else null,
                                     notes = notes,
-                                    dueTime = if (dueTime.isBlank()) null else dueTime
+                                    dueTime = if (dueTime.isBlank()) null else dueTime,
+                                    reminderDate = if (remindMe) reminderDate else null
                                 )
                                 // Add notification/log reminder setting if checked
                                 if (remindMe) {

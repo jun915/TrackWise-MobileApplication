@@ -15,7 +15,7 @@ import android.os.Build
 import android.widget.RemoteViews
 import com.example.MainActivity
 import com.example.R
-import com.example.data.TrackWiseDatabase
+import com.example.data.*
 import com.example.utils.TrackWiseUtils
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -411,7 +411,6 @@ class TrackWiseAnalyticsWidgetProvider : AppWidgetProvider() {
                     }
 
                     "health" -> {
-                        val sleepLogs = dao.getSleepLogsForUser(userId)
                         val last5Days = (4 downTo 0).map { offset ->
                             val c = Calendar.getInstance()
                             c.add(Calendar.DAY_OF_YEAR, -offset)
@@ -419,56 +418,46 @@ class TrackWiseAnalyticsWidgetProvider : AppWidgetProvider() {
                         }
                         val dayLabels = listOf("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
 
-                        val sleepStats: List<Triple<String, Double, Boolean>> = last5Days.map { dateStr ->
+                        val sleepLogs = dao.getSleepLogsForUser(userId)
+                        val waterLogs = dao.getWaterLogsForUser(userId)
+                        val exerciseLogs = dao.getExerciseLogsForUser(userId)
+                        val weightLogs = dao.getWeightEntriesForUser(userId)
+                        val vitals = dao.getVitalReadingsForUser(userId)
+
+                        val daysData = last5Days.map { dateStr ->
                             val c = Calendar.getInstance().apply {
                                 time = TrackWiseUtils.parseDate(dateStr)
                             }
                             val dayLabel = dayLabels[(c.get(Calendar.DAY_OF_WEEK) - 1).coerceIn(0, 6)]
-                            val dayLog = sleepLogs.firstOrNull { it.date == dateStr }
-                            val hours = dayLog?.hoursSlept ?: 0.0
-                            Triple(dayLabel, hours, dateStr == todayStr)
+                            
+                            val weightEntry = weightLogs.filter { it.date == dateStr }.maxByOrNull { it.time ?: "" }
+                                ?: weightLogs.filter { it.date <= dateStr }.maxByOrNull { it.date }
+                            val weight = weightEntry?.weightKg ?: 70.0
+
+                            val water = waterLogs.filter { it.date == dateStr }.sumOf { it.glasses }
+                            val exercise = exerciseLogs.filter { it.date == dateStr }.sumOf { it.durationMinutes }
+                            val sleep = sleepLogs.filter { it.date == dateStr }.sumOf { it.hoursSlept }
+
+                            val sugarReadings = vitals.filter { it.date == dateStr && it.type == "blood_sugar" }
+                            val sugar = if (sugarReadings.isNotEmpty()) {
+                                sugarReadings.mapNotNull { it.value.toDoubleOrNull() }.average()
+                            } else {
+                                0.0
+                            }
+
+                            UnifiedDayDataWidget(dayLabel, weight, water, exercise.toDouble(), sleep, sugar, dateStr == todayStr)
                         }
 
-                        val todayLog = sleepLogs.firstOrNull { it.date == todayStr }
-                        val todayHours = todayLog?.hoursSlept ?: 0.0
-                        val targetHours = 8.0
-                        val sleepScore = if (todayHours >= 7.0 && todayHours <= 9.0) {
-                            100
-                        } else if (todayHours > 0.0) {
-                            ((todayHours / targetHours) * 100).toInt().coerceIn(10, 100)
-                        } else {
-                            0
-                        }
+                        views.setTextViewText(R.id.txt_analytics_headline, "❤️ Unified Health Analytics")
+                        views.setTextColor(R.id.txt_analytics_headline, Color.parseColor("#F43F5E"))
 
-                        val loggedDays = sleepStats.filter { it.second > 0.0 }
-                        val avgSleep = if (loggedDays.isNotEmpty()) loggedDays.map { it.second }.average() else 0.0
+                        views.setTextViewText(R.id.txt_analytics_subtext, "5-Day Correlation: Wt • Wtr • Ex • Slp • Sgr")
+                        views.setTextColor(R.id.txt_analytics_subtext, textSecondaryColor)
 
-                        views.setTextViewText(R.id.txt_analytics_headline, "🛌 Sleep Quality: ${if (todayHours > 0) String.format(Locale.US, "%.1fh", todayHours) else "0h"} / ${targetHours.toInt()}h Target")
-                        views.setTextColor(R.id.txt_analytics_headline, Color.parseColor("#8B5CF6"))
+                        views.setTextViewText(R.id.txt_analytics_footer_left, "🔴 Wt  🔵 Wtr  🟠 Ex  🟣 Slp  🟢 Sgr")
+                        views.setTextViewText(R.id.txt_analytics_footer_right, "Multi-Line Correlation Graph")
 
-                        val qualitySubtext = when {
-                            todayHours >= 7.0 && todayHours <= 9.0 -> "Optimal Rest 🌙 (Quality: 100%)"
-                            todayHours > 9.0 -> "Long Rest 🛌 (Quality: 90%)"
-                            todayHours >= 5.0 -> "Moderate Sleep 😴 (Quality: $sleepScore%)"
-                            todayHours > 0.0 -> "Sleep Deficit 🥱 (Quality: $sleepScore%)"
-                            else -> "No log today • Tap to track sleep 🛌"
-                        }
-                        views.setTextViewText(R.id.txt_analytics_subtext, qualitySubtext)
-                        views.setTextColor(R.id.txt_analytics_subtext, if (todayHours >= 7.0) Color.parseColor("#10B981") else if (todayHours > 0) Color.parseColor("#F59E0B") else textSecondaryColor)
-
-                        views.setTextViewText(R.id.txt_analytics_footer_left, "🌙 5-Day Avg: ${String.format(Locale.US, "%.1f", avgSleep)}h • Target: 8h")
-                        views.setTextViewText(R.id.txt_analytics_footer_right, "Sleep & Recovery Metrics")
-
-                        val chartBitmap = drawBarChart(
-                            labels = sleepStats.map { it.first },
-                            values = sleepStats.map { it.second.toFloat() },
-                            maxValue = 10f,
-                            barColor = Color.parseColor("#8B5CF6"),
-                            highlightIndex = sleepStats.indexOfFirst { it.third },
-                            highlightColor = if (todayHours >= 7.0) Color.parseColor("#10B981") else Color.parseColor("#8B5CF6"),
-                            isDark = isDark,
-                            suffix = "h"
-                        )
+                        val chartBitmap = drawHealthLineGraph(daysData, isDark)
                         views.setImageViewBitmap(R.id.img_analytics_chart, chartBitmap)
                     }
 
@@ -645,4 +634,125 @@ class TrackWiseAnalyticsWidgetProvider : AppWidgetProvider() {
 
         return bitmap
     }
+
+    private fun drawHealthLineGraph(
+        daysData: List<UnifiedDayDataWidget>,
+        isDark: Boolean
+    ): Bitmap {
+        val width = 600
+        val height = 220
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+
+        val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (isDark) Color.parseColor("#334155") else Color.parseColor("#E2E8F0")
+            strokeWidth = 2f
+        }
+
+        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = 22f
+            color = if (isDark) Color.parseColor("#94A3B8") else Color.parseColor("#64748B")
+            textAlign = Paint.Align.CENTER
+        }
+
+        val baselineY = height - 44f
+        // Draw baseline and grid lines
+        canvas.drawLine(30f, baselineY, width - 30f, baselineY, gridPaint)
+        for (i in 1..3) {
+            val y = baselineY - (i * (baselineY - 45f) / 4f)
+            canvas.drawLine(30f, y, width - 30f, y, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = if (isDark) Color.parseColor("#1E293B") else Color.parseColor("#F1F5F9")
+                strokeWidth = 1.5f
+            })
+        }
+
+        val count = daysData.size
+        if (count == 0) return bitmap
+
+        val availableWidth = width - 60f
+        val slotWidth = availableWidth / (count - 1).coerceAtLeast(1)
+
+        val maxWeight = daysData.maxOf { it.weight }.coerceAtLeast(1.0)
+        val maxWater = daysData.maxOf { it.water.toDouble() }.coerceAtLeast(1.0)
+        val maxExercise = daysData.maxOf { it.exercise }.coerceAtLeast(1.0)
+        val maxSleep = daysData.maxOf { it.sleep }.coerceAtLeast(1.0)
+        val maxSugar = daysData.maxOf { it.sugar }.coerceAtLeast(1.0)
+
+        // Helper to draw a single line
+        fun drawMetricLine(
+            values: List<Double>,
+            maxVal: Double,
+            colorCode: String
+        ) {
+            val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor(colorCode)
+                strokeWidth = 4f
+                style = Paint.Style.STROKE
+                strokeCap = Paint.Cap.ROUND
+            }
+            val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor(colorCode)
+                style = Paint.Style.FILL
+            }
+            val dotInnerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.WHITE
+                style = Paint.Style.FILL
+            }
+
+            val points = values.mapIndexed { idx, v ->
+                val x = 30f + idx * slotWidth
+                val fraction = (v / maxVal).coerceIn(0.0, 1.0)
+                val y = baselineY - fraction * (baselineY - 45f)
+                android.graphics.PointF(x, y.toFloat())
+            }
+
+            // Draw line connections
+            for (i in 0 until points.size - 1) {
+                val p1 = points[i]
+                val p2 = points[i + 1]
+                canvas.drawLine(p1.x, p1.y, p2.x, p2.y, linePaint)
+            }
+
+            // Draw dots
+            for (i in points.indices) {
+                val p = points[i]
+                val isHighlighted = daysData[i].isToday
+                val radius = if (isHighlighted) 7f else 5f
+                canvas.drawCircle(p.x, p.y, radius, dotPaint)
+                canvas.drawCircle(p.x, p.y, radius - 2.5f, dotInnerPaint)
+            }
+        }
+
+        // Draw the 5 metrics
+        drawMetricLine(daysData.map { it.weight }, maxWeight, "#F43F5E") // Weight (Rose)
+        drawMetricLine(daysData.map { it.water.toDouble() }, maxWater, "#06B6D4") // Water (Cyan)
+        drawMetricLine(daysData.map { it.exercise }, maxExercise, "#F97316") // Exercise (Orange)
+        drawMetricLine(daysData.map { it.sleep }, maxSleep, "#8B5CF6") // Sleep (Violet)
+        
+        val hasSugar = daysData.any { it.sugar > 0.0 }
+        if (hasSugar) {
+            drawMetricLine(daysData.map { it.sugar }, maxSugar, "#10B981") // Sugar (Green)
+        }
+
+        // Draw day labels at the bottom
+        for (i in 0 until count) {
+            val cx = 30f + i * slotWidth
+            val isHighlighted = daysData[i].isToday
+            textPaint.color = if (isHighlighted) (if (isDark) Color.parseColor("#F43F5E") else Color.parseColor("#BE123C")) else (if (isDark) Color.parseColor("#94A3B8") else Color.parseColor("#64748B"))
+            textPaint.isFakeBoldText = isHighlighted
+            canvas.drawText(daysData[i].label, cx, height - 12f, textPaint)
+        }
+
+        return bitmap
+    }
 }
+
+data class UnifiedDayDataWidget(
+    val label: String,
+    val weight: Double,
+    val water: Int,
+    val exercise: Double,
+    val sleep: Double,
+    val sugar: Double,
+    val isToday: Boolean
+)

@@ -1870,7 +1870,12 @@ fun DailyHabitsWidget(
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     dashboardHabits.forEach { habit ->
-                        val isDone = TrackWiseUtils.deserializeStringList(habit.daysCompletedJson).contains(today)
+                        val completedCount = TrackWiseUtils.deserializeStringList(habit.daysCompletedJson).count { it == today }
+                        val isDone = if (habit.isMultipleTimesPerDay) {
+                            completedCount >= habit.multipleTimesTarget
+                        } else {
+                            TrackWiseUtils.deserializeStringList(habit.daysCompletedJson).contains(today)
+                        }
                         var xpTrigger by remember(habit.id) { mutableStateOf(0) }
                         var xpAmount by remember(habit.id) { mutableStateOf(0) }
 
@@ -1894,37 +1899,102 @@ fun DailyHabitsWidget(
                                     modifier = Modifier.padding(14.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    // Left: Habit icon / checkmark
+                                    // Left: Habit icon / checkmark or step controls
                                     Box(contentAlignment = Alignment.Center) {
-                                        com.example.utils.CompletionBurstWrapper(
-                                            onClick = {
-                                                val nextCompleted = !isDone
-                                                xpAmount = com.example.utils.TrackWiseUtils.calculateDynamicHabitXp(habit, nextCompleted, wishlistCount)
-                                                xpTrigger++
-                                                onToggleHabit(habit)
-                                            },
-                                            dotColor = BrandOrange,
-                                            dotCount = 6,
-                                            initialRadiusDp = 14.dp,
-                                            burstRadiusMaxDp = 28.dp
-                                        ) {
-                                            Box(
-                                                modifier = Modifier.size(28.dp),
-                                                contentAlignment = Alignment.Center
+                                        if (habit.isMultipleTimesPerDay) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                                             ) {
-                                                if (isDone) {
+                                                IconButton(
+                                                    onClick = {
+                                                        if (completedCount > 0) {
+                                                            xpAmount = com.example.utils.TrackWiseUtils.calculateDynamicHabitXp(habit, false, wishlistCount)
+                                                            xpTrigger++
+                                                            viewModel?.decrementHabitToday(habit)
+                                                        }
+                                                    },
+                                                    enabled = completedCount > 0,
+                                                    modifier = Modifier.size(28.dp)
+                                                ) {
                                                     Icon(
-                                                        imageVector = Icons.Default.Check,
-                                                        contentDescription = "Done",
-                                                        tint = BrandOrange,
-                                                        modifier = Modifier.size(22.dp)
+                                                        imageVector = Icons.Default.Remove,
+                                                        contentDescription = "Decrease",
+                                                        tint = if (completedCount > 0) BrandOrange else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.3f),
+                                                        modifier = Modifier.size(16.dp)
                                                     )
-                                                } else {
-                                                    HabitIconView(
-                                                        icon = habit.icon,
-                                                        tint = BrandOrange,
-                                                        size = 22.dp
+                                                }
+
+                                                Box(
+                                                    modifier = Modifier.size(28.dp),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    if (isDone) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.Check,
+                                                            contentDescription = "Done",
+                                                            tint = BrandOrange,
+                                                            modifier = Modifier.size(20.dp)
+                                                        )
+                                                    } else {
+                                                        HabitIconView(
+                                                            icon = habit.icon,
+                                                            tint = BrandOrange,
+                                                            size = 20.dp
+                                                        )
+                                                    }
+                                                }
+
+                                                IconButton(
+                                                    onClick = {
+                                                        if (completedCount < habit.multipleTimesTarget) {
+                                                            xpAmount = com.example.utils.TrackWiseUtils.calculateDynamicHabitXp(habit, true, wishlistCount)
+                                                            xpTrigger++
+                                                            viewModel?.incrementHabitToday(habit)
+                                                        }
+                                                    },
+                                                    enabled = completedCount < habit.multipleTimesTarget,
+                                                    modifier = Modifier.size(28.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Add,
+                                                        contentDescription = "Increase",
+                                                        tint = if (completedCount < habit.multipleTimesTarget) BrandOrange else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.3f),
+                                                        modifier = Modifier.size(16.dp)
                                                     )
+                                                }
+                                            }
+                                        } else {
+                                            com.example.utils.CompletionBurstWrapper(
+                                                onClick = {
+                                                    val nextCompleted = !isDone
+                                                    xpAmount = com.example.utils.TrackWiseUtils.calculateDynamicHabitXp(habit, nextCompleted, wishlistCount)
+                                                    xpTrigger++
+                                                    onToggleHabit(habit)
+                                                },
+                                                dotColor = BrandOrange,
+                                                dotCount = 6,
+                                                initialRadiusDp = 14.dp,
+                                                burstRadiusMaxDp = 28.dp
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier.size(28.dp),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    if (isDone) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.Check,
+                                                            contentDescription = "Done",
+                                                            tint = BrandOrange,
+                                                            modifier = Modifier.size(22.dp)
+                                                        )
+                                                    } else {
+                                                        HabitIconView(
+                                                            icon = habit.icon,
+                                                            tint = BrandOrange,
+                                                            size = 22.dp
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }
@@ -1937,7 +2007,7 @@ fun DailyHabitsWidget(
                                     // Middle: Text details
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = habit.name,
+                                            text = if (habit.isMultipleTimesPerDay) "${habit.name} ($completedCount/${habit.multipleTimesTarget})" else habit.name,
                                             fontSize = 15.sp,
                                             fontWeight = FontWeight.Bold,
                                             textDecoration = if (isDone) TextDecoration.LineThrough else TextDecoration.None,
@@ -2860,11 +2930,7 @@ fun DashboardOccasionsCountdownWidget(
     val countdownItems = remember(birthdays) {
         birthdays.map { it to calculateDashboardOccasionDays(it) }
             .filter { (bday, days) ->
-                if (bday.countingMode == "Count Up") {
-                    days >= 0
-                } else {
-                    days in 0..4
-                }
+                days in 0..4
             }
             .sortedBy { it.second }
             .take(4)

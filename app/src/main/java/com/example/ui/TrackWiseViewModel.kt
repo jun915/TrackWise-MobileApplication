@@ -3653,12 +3653,17 @@ class TrackWiseViewModel(
                     val notifiedPrefs = context.getSharedPreferences("notified_reminders", android.content.Context.MODE_PRIVATE)
                     val todayStr = TrackWiseUtils.getTodayString()
                     val rDate = habit.reminderDate?.take(10) ?: todayStr
-                    val rTime24 = com.example.receiver.ReminderReceiver.parseTo24HourTime(habit.reminderTime)
                     val currentTimeStr = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date())
-                    if (rDate == todayStr && rTime24 != null && rTime24 <= currentTimeStr) {
-                        val key = "habit-${habit.id}-$rDate-$rTime24"
-                        notifiedPrefs.edit().putBoolean(key, true).apply()
+                    val timesList = habit.reminderTime.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+                    val editor = notifiedPrefs.edit()
+                    timesList.forEach { timeItem ->
+                        val rTime24 = com.example.receiver.ReminderReceiver.parseTo24HourTime(timeItem)
+                        if (rDate == todayStr && rTime24 != null && rTime24 <= currentTimeStr) {
+                            val key = "habit-${habit.id}-$rDate-$rTime24"
+                            editor.putBoolean(key, true)
+                        }
                     }
+                    editor.apply()
                 } catch (e: Exception) {
                     e.printStackTrace()
                 }
@@ -3828,8 +3833,13 @@ class TrackWiseViewModel(
         prefsJson.put("custom_tags_list", _customTags.value.joinToString(","))
         prefsJson.put("bottom_bar_tab_ids", _bottomBarTabIds.value.joinToString(","))
         prefsJson.put("deleted_folders_set", _deletedFolders.value.joinToString(","))
+        prefsJson.put("deleted_tags_list", _deletedTags.value.joinToString(","))
         prefsJson.put("task_sound", _taskSound.value)
         prefsJson.put("alarm_sound", _alarmSound.value)
+        prefsJson.put("vibration_enabled", _vibrationEnabled.value)
+        prefsJson.put("vibrate_on_task_completion", _vibrateOnTaskCompletion.value)
+        prefsJson.put("vibrate_on_swipe", _vibrateOnSwipe.value)
+        prefsJson.put("vibrate_on_notification", _vibrateOnNotification.value)
         val sessionPrefs = getApplication<Application>().getSharedPreferences("trackwise_session", android.content.Context.MODE_PRIVATE)
         prefsJson.put("bad_habits_json_v2", sessionPrefs.getString("bad_habits_json_v2", "") ?: "")
         prefsJson.put("pinned_finance_log_ids", _pinnedFinanceLogIds.value.joinToString(","))
@@ -4279,6 +4289,21 @@ class TrackWiseViewModel(
                 obj.put("taxAmount", item.taxAmount)
                 obj.put("netProfit", item.netProfit)
                 obj.put("date", item.date)
+                obj.put("trancheId", item.trancheId)
+                obj.put("exchange", item.exchange)
+                obj.put("buyPrice", item.buyPrice)
+                obj.put("targetGainPercent", item.targetGainPercent)
+                obj.put("stopLossPercent", item.stopLossPercent)
+                obj.put("dematSettlementTime", item.dematSettlementTime)
+                obj.put("eligibleSellTime", item.eligibleSellTime)
+                obj.put("isClosed", item.isClosed)
+                obj.put("sellPrice", item.sellPrice ?: org.json.JSONObject.NULL)
+                obj.put("sellDate", item.sellDate ?: org.json.JSONObject.NULL)
+                obj.put("exitReason", item.exitReason ?: org.json.JSONObject.NULL)
+                obj.put("deductions", item.deductions ?: org.json.JSONObject.NULL)
+                obj.put("fundsSettledTime", item.fundsSettledTime ?: org.json.JSONObject.NULL)
+                obj.put("netRealizedPnL", item.netRealizedPnL ?: org.json.JSONObject.NULL)
+                obj.put("isFundsSettled", item.isFundsSettled)
                 stockTradesArray.put(obj)
             }
         } catch (e: Exception) {
@@ -4824,6 +4849,25 @@ class TrackWiseViewModel(
                     }
                     if (prefsObj.has("task_sound")) setTaskSound(prefsObj.getString("task_sound"))
                     if (prefsObj.has("alarm_sound")) setAlarmSound(prefsObj.getString("alarm_sound"))
+                    if (prefsObj.has("vibration_enabled")) setVibrationEnabled(prefsObj.getBoolean("vibration_enabled"))
+                    if (prefsObj.has("vibrate_on_task_completion")) setVibrateOnTaskCompletion(prefsObj.getBoolean("vibrate_on_task_completion"))
+                    if (prefsObj.has("vibrate_on_swipe")) setVibrateOnSwipe(prefsObj.getBoolean("vibrate_on_swipe"))
+                    if (prefsObj.has("vibrate_on_notification")) setVibrateOnNotification(prefsObj.getBoolean("vibrate_on_notification"))
+                    
+                    val sharedPrefs = getApplication<Application>().getSharedPreferences("trackwise_session", android.content.Context.MODE_PRIVATE)
+                    val editor = sharedPrefs.edit()
+                    if (prefsObj.has("deleted_folders_set")) {
+                        val folders = prefsObj.getString("deleted_folders_set")
+                        _deletedFolders.value = folders.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+                        editor.putString("deleted_folders_list", folders)
+                    }
+                    if (prefsObj.has("deleted_tags_list")) {
+                        val tags = prefsObj.getString("deleted_tags_list")
+                        _deletedTags.value = tags.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+                        editor.putString("deleted_tags_list", tags)
+                    }
+                    editor.apply()
+
                     if (prefsObj.has("bad_habits_json_v2")) {
                         val bh = prefsObj.getString("bad_habits_json_v2")
                         if (!bh.isNullOrBlank()) {
@@ -5394,7 +5438,22 @@ class TrackWiseViewModel(
                             loss = obj.getDouble("loss"),
                             taxAmount = obj.getDouble("taxAmount"),
                             netProfit = obj.getDouble("netProfit"),
-                            date = obj.getString("date")
+                            date = obj.getString("date"),
+                            trancheId = obj.optString("trancheId", "Tranche 1"),
+                            exchange = obj.optString("exchange", "NSE"),
+                            buyPrice = obj.optDouble("buyPrice", 0.0),
+                            targetGainPercent = obj.optDouble("targetGainPercent", 2.0),
+                            stopLossPercent = obj.optDouble("stopLossPercent", 1.0),
+                            dematSettlementTime = obj.optLong("dematSettlementTime", 0L),
+                            eligibleSellTime = obj.optLong("eligibleSellTime", 0L),
+                            isClosed = obj.optBoolean("isClosed", false),
+                            sellPrice = if (obj.has("sellPrice") && !obj.isNull("sellPrice")) obj.getDouble("sellPrice") else null,
+                            sellDate = if (obj.has("sellDate") && !obj.isNull("sellDate")) obj.getString("sellDate") else null,
+                            exitReason = if (obj.has("exitReason") && !obj.isNull("exitReason")) obj.getString("exitReason") else null,
+                            deductions = if (obj.has("deductions") && !obj.isNull("deductions")) obj.getDouble("deductions") else null,
+                            fundsSettledTime = if (obj.has("fundsSettledTime") && !obj.isNull("fundsSettledTime")) obj.getLong("fundsSettledTime") else null,
+                            netRealizedPnL = if (obj.has("netRealizedPnL") && !obj.isNull("netRealizedPnL")) obj.getDouble("netRealizedPnL") else null,
+                            isFundsSettled = obj.optBoolean("isFundsSettled", false)
                         )
                         repository.insertStockTrade(entity)
                     }

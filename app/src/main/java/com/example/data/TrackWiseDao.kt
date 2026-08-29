@@ -226,6 +226,12 @@ interface TrackWiseDao {
     @Query("SELECT * FROM exercise_logs WHERE userId = :userId")
     suspend fun getExerciseLogsForUser(userId: String): List<ExerciseLogEntity>
 
+    @Query("SELECT * FROM weight_entries WHERE userId = :userId")
+    suspend fun getWeightEntriesForUser(userId: String): List<WeightEntryEntity>
+
+    @Query("SELECT * FROM vital_readings WHERE userId = :userId")
+    suspend fun getVitalReadingsForUser(userId: String): List<VitalReadingEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertFinanceLog(log: FinanceLogEntity)
 

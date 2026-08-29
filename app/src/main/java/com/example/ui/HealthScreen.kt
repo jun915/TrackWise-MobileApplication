@@ -212,6 +212,18 @@ fun HealthScreen(
             }
         }
 
+        // --- Unified Health Analytics Multi-Line Graph Widget ---
+        item {
+            UnifiedHealthAnalyticsCard(
+                weightLogs = weightEntries,
+                waterLogs = waterLogs,
+                sleepLogs = sleepLogs,
+                exerciseLogs = exerciseLogs,
+                vitalReadings = vitalReadings,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
         val activeTabLabel = tabs.getOrNull(activeSubTab) ?: "Metrics Log"
 
         // --- Sub-Tab Contents ---
