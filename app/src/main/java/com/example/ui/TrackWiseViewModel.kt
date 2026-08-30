@@ -2210,12 +2210,17 @@ class TrackWiseViewModel(
                     val notifiedPrefs = context.getSharedPreferences("notified_reminders", android.content.Context.MODE_PRIVATE)
                     val todayStr = TrackWiseUtils.getTodayString()
                     val rDate = reminderDate?.take(10) ?: todayStr
-                    val rTime24 = com.example.receiver.ReminderReceiver.parseTo24HourTime(reminderTime)
                     val currentTimeStr = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date())
-                    if (rDate == todayStr && rTime24 != null && rTime24 <= currentTimeStr) {
-                        val key = "habit-${habit.id}-$rDate-$rTime24"
-                        notifiedPrefs.edit().putBoolean(key, true).apply()
+                    val timesList = reminderTime.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+                    val editor = notifiedPrefs.edit()
+                    timesList.forEach { timeItem ->
+                        val rTime24 = com.example.receiver.ReminderReceiver.parseTo24HourTime(timeItem)
+                        if (rDate == todayStr && rTime24 != null && rTime24 <= currentTimeStr) {
+                            val key = "habit-${habit.id}-$rDate-$rTime24"
+                            editor.putBoolean(key, true)
+                        }
                     }
+                    editor.apply()
                 } catch (e: Exception) {
                     e.printStackTrace()
                 }

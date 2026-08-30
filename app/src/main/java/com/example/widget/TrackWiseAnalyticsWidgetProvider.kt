@@ -33,6 +33,7 @@ class TrackWiseAnalyticsWidgetProvider : AppWidgetProvider() {
 
     companion object {
         const val ACTION_CHANGE_ANALYTICS_TAB = "com.example.widget.ACTION_CHANGE_ANALYTICS_TAB"
+        const val ACTION_CYCLE_HEALTH_DAY = "com.example.widget.ACTION_CYCLE_HEALTH_DAY"
         const val EXTRA_TAB_NAME = "extra_tab_name"
         const val PREFS_NAME = "trackwise_analytics_widget_prefs"
 
@@ -50,6 +51,24 @@ class TrackWiseAnalyticsWidgetProvider : AppWidgetProvider() {
             return PendingIntent.getBroadcast(
                 context,
                 (appWidgetId * 31) + tabName.hashCode(),
+                intent,
+                flags
+            )
+        }
+
+        fun getCycleHealthDayPendingIntent(context: Context, appWidgetId: Int): PendingIntent {
+            val intent = Intent(context, TrackWiseAnalyticsWidgetProvider::class.java).apply {
+                action = ACTION_CYCLE_HEALTH_DAY
+                putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+            }
+            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            } else {
+                PendingIntent.FLAG_UPDATE_CURRENT
+            }
+            return PendingIntent.getBroadcast(
+                context,
+                (appWidgetId * 73) + 9991,
                 intent,
                 flags
             )
@@ -89,6 +108,17 @@ class TrackWiseAnalyticsWidgetProvider : AppWidgetProvider() {
             if (appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
                 val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 prefs.edit().putString("active_tab_$appWidgetId", tabName).apply()
+
+                val appWidgetManager = AppWidgetManager.getInstance(context)
+                updateWidget(context, appWidgetManager, appWidgetId)
+            }
+        } else if (intent.action == ACTION_CYCLE_HEALTH_DAY) {
+            val appWidgetId = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
+            if (appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
+                val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                val currentIdx = prefs.getInt("health_inspected_idx_$appWidgetId", 6)
+                val nextIdx = (currentIdx + 1) % 7
+                prefs.edit().putInt("health_inspected_idx_$appWidgetId", nextIdx).apply()
 
                 val appWidgetManager = AppWidgetManager.getInstance(context)
                 updateWidget(context, appWidgetManager, appWidgetId)
@@ -411,7 +441,7 @@ class TrackWiseAnalyticsWidgetProvider : AppWidgetProvider() {
                     }
 
                     "health" -> {
-                        val last5Days = (4 downTo 0).map { offset ->
+                        val last7Days = (6 downTo 0).map { offset ->
                             val c = Calendar.getInstance()
                             c.add(Calendar.DAY_OF_YEAR, -offset)
                             SimpleDateFormat("yyyy-MM-dd", Locale.US).format(c.time)
@@ -424,40 +454,80 @@ class TrackWiseAnalyticsWidgetProvider : AppWidgetProvider() {
                         val weightLogs = dao.getWeightEntriesForUser(userId)
                         val vitals = dao.getVitalReadingsForUser(userId)
 
-                        val daysData = last5Days.map { dateStr ->
+                        val daysData = last7Days.map { dateStr ->
                             val c = Calendar.getInstance().apply {
                                 time = TrackWiseUtils.parseDate(dateStr)
                             }
                             val dayLabel = dayLabels[(c.get(Calendar.DAY_OF_WEEK) - 1).coerceIn(0, 6)]
+                            val dateFormatted = SimpleDateFormat("EEE, MMM d", Locale.US).format(c.time)
                             
                             val weightEntry = weightLogs.filter { it.date == dateStr }.maxByOrNull { it.time ?: "" }
                                 ?: weightLogs.filter { it.date <= dateStr }.maxByOrNull { it.date }
-                            val weight = weightEntry?.weightKg ?: 70.0
+                            val weight = weightEntry?.weightKg
 
-                            val water = waterLogs.filter { it.date == dateStr }.sumOf { it.glasses }
-                            val exercise = exerciseLogs.filter { it.date == dateStr }.sumOf { it.durationMinutes }
-                            val sleep = sleepLogs.filter { it.date == dateStr }.sumOf { it.hoursSlept }
+                            val waterSum = waterLogs.filter { it.date == dateStr }.sumOf { it.glasses }.toDouble()
+                            val water = if (waterSum > 0.0) waterSum else null
 
-                            val sugarReadings = vitals.filter { it.date == dateStr && it.type == "blood_sugar" }
+                            val exerciseSum = exerciseLogs.filter { it.date == dateStr }.sumOf { it.durationMinutes }.toDouble()
+                            val exercise = if (exerciseSum > 0.0) exerciseSum else null
+
+                            val sleepSum = sleepLogs.filter { it.date == dateStr }.sumOf { it.hoursSlept }
+                            val sleep = if (sleepSum > 0.0) sleepSum else null
+
+                            val sugarReadings = vitals.filter { it.date.take(10) == dateStr && (it.type == "blood_sugar" || it.type.lowercase().contains("sugar")) }
                             val sugar = if (sugarReadings.isNotEmpty()) {
-                                sugarReadings.mapNotNull { it.value.toDoubleOrNull() }.average()
-                            } else {
-                                0.0
-                            }
+                                sugarReadings.mapNotNull { it.value.toDoubleOrNull() }.average().takeIf { !it.isNaN() }
+                            } else null
 
-                            UnifiedDayDataWidget(dayLabel, weight, water, exercise.toDouble(), sleep, sugar, dateStr == todayStr)
+                            val bpReadings = vitals.filter { it.date.take(10) == dateStr && (it.type == "blood_pressure" || it.type.lowercase().contains("pressure") || it.type.lowercase().contains("bp")) }
+                            val systolicBp = if (bpReadings.isNotEmpty()) {
+                                bpReadings.mapNotNull { r -> r.value.split("/").firstOrNull()?.trim()?.toDoubleOrNull() ?: r.value.toDoubleOrNull() }.average().takeIf { !it.isNaN() }
+                            } else null
+
+                            val waistReadings = vitals.filter { it.date.take(10) == dateStr && it.type.lowercase().contains("waist") }
+                            val waist = if (waistReadings.isNotEmpty()) {
+                                waistReadings.mapNotNull { it.value.toDoubleOrNull() }.average().takeIf { !it.isNaN() }
+                            } else null
+
+                            UnifiedDayDataWidget(
+                                dateStr = dateStr,
+                                label = dayLabel,
+                                dateFormatted = dateFormatted,
+                                weight = weight,
+                                water = water,
+                                exercise = exercise,
+                                sleep = sleep,
+                                sugar = sugar,
+                                systolicBp = systolicBp,
+                                waist = waist,
+                                isToday = (dateStr == todayStr)
+                            )
                         }
 
-                        views.setTextViewText(R.id.txt_analytics_headline, "❤️ Unified Health Analytics")
+                        val inspectedIdx = widgetPrefs.getInt("health_inspected_idx_$appWidgetId", 6).coerceIn(0, (daysData.size - 1).coerceAtLeast(0))
+                        val inspectedDay = daysData.getOrNull(inspectedIdx) ?: daysData.last()
+
+                        views.setTextViewText(R.id.txt_analytics_headline, "❤️ ${inspectedDay.dateFormatted} • Health Matrix")
                         views.setTextColor(R.id.txt_analytics_headline, Color.parseColor("#F43F5E"))
 
-                        views.setTextViewText(R.id.txt_analytics_subtext, "5-Day Correlation: Wt • Wtr • Ex • Slp • Sgr")
+                        views.setTextViewText(R.id.txt_analytics_subtext, "Tap graph to cycle day's tooltip 👆")
                         views.setTextColor(R.id.txt_analytics_subtext, textSecondaryColor)
 
-                        views.setTextViewText(R.id.txt_analytics_footer_left, "🔴 Wt  🔵 Wtr  🟠 Ex  🟣 Slp  🟢 Sgr")
-                        views.setTextViewText(R.id.txt_analytics_footer_right, "Multi-Line Correlation Graph")
+                        val fWater = inspectedDay.water?.toInt() ?: 0
+                        val fWeight = String.format(Locale.US, "%.1f", inspectedDay.weight ?: 70.0)
+                        val fSleep = String.format(Locale.US, "%.1f", inspectedDay.sleep ?: 0.0)
+                        val fEx = inspectedDay.exercise?.toInt() ?: 0
+                        views.setTextViewText(R.id.txt_analytics_footer_left, "💧${fWater}gl  ⚖️${fWeight}kg  😴${fSleep}h  🏃${fEx}m")
 
-                        val chartBitmap = drawHealthLineGraph(daysData, isDark)
+                        val fSugar = if (inspectedDay.sugar != null && inspectedDay.sugar > 0.0) "${inspectedDay.sugar.toInt()}" else "--"
+                        val fBp = if (inspectedDay.systolicBp != null && inspectedDay.systolicBp > 0.0) "${inspectedDay.systolicBp.toInt()}" else "--"
+                        val fWaist = if (inspectedDay.waist != null && inspectedDay.waist > 0.0) String.format(Locale.US, "%.1f", inspectedDay.waist) else "--"
+                        views.setTextViewText(R.id.txt_analytics_footer_right, "🩸$fSugar  🩺$fBp  📏$fWaist")
+
+                        // Tapping chart cycles day tooltip; tapping root/headers opens app
+                        views.setOnClickPendingIntent(R.id.img_analytics_chart, getCycleHealthDayPendingIntent(context, appWidgetId))
+
+                        val chartBitmap = drawHealthLineGraph(daysData, inspectedIdx, isDark)
                         views.setImageViewBitmap(R.id.img_analytics_chart, chartBitmap)
                     }
 
@@ -637,110 +707,273 @@ class TrackWiseAnalyticsWidgetProvider : AppWidgetProvider() {
 
     private fun drawHealthLineGraph(
         daysData: List<UnifiedDayDataWidget>,
+        inspectedIndex: Int,
         isDark: Boolean
     ): Bitmap {
-        val width = 600
-        val height = 220
+        val width = 680
+        val height = 280
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
-
-        val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = if (isDark) Color.parseColor("#334155") else Color.parseColor("#E2E8F0")
-            strokeWidth = 2f
-        }
-
-        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            textSize = 22f
-            color = if (isDark) Color.parseColor("#94A3B8") else Color.parseColor("#64748B")
-            textAlign = Paint.Align.CENTER
-        }
-
-        val baselineY = height - 44f
-        // Draw baseline and grid lines
-        canvas.drawLine(30f, baselineY, width - 30f, baselineY, gridPaint)
-        for (i in 1..3) {
-            val y = baselineY - (i * (baselineY - 45f) / 4f)
-            canvas.drawLine(30f, y, width - 30f, y, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = if (isDark) Color.parseColor("#1E293B") else Color.parseColor("#F1F5F9")
-                strokeWidth = 1.5f
-            })
-        }
 
         val count = daysData.size
         if (count == 0) return bitmap
 
-        val availableWidth = width - 60f
+        val inspectedIdx = inspectedIndex.coerceIn(0, count - 1)
+        val inspectedDay = daysData[inspectedIdx]
+
+        // Layout plotting boundaries
+        val topY = 94f // Leaves ample space for floating tooltip card
+        val bottomY = height - 40f // Leaves space for bottom day labels
+        val graphHeight = bottomY - topY
+        val startX = 40f
+        val endX = width - 40f
+        val availableWidth = endX - startX
         val slotWidth = availableWidth / (count - 1).coerceAtLeast(1)
 
-        val maxWeight = daysData.maxOf { it.weight }.coerceAtLeast(1.0)
-        val maxWater = daysData.maxOf { it.water.toDouble() }.coerceAtLeast(1.0)
-        val maxExercise = daysData.maxOf { it.exercise }.coerceAtLeast(1.0)
-        val maxSleep = daysData.maxOf { it.sleep }.coerceAtLeast(1.0)
-        val maxSugar = daysData.maxOf { it.sugar }.coerceAtLeast(1.0)
+        // 1. Draw subtle horizontal grid lines (0%, 25%, 50%, 75%, 100%)
+        val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (isDark) Color.parseColor("#334155") else Color.parseColor("#E2E8F0")
+            strokeWidth = 1.5f
+        }
+        for (i in 0..4) {
+            val y = topY + (i * graphHeight / 4f)
+            canvas.drawLine(startX, y, endX, y, gridPaint)
+        }
 
-        // Helper to draw a single line
-        fun drawMetricLine(
-            values: List<Double>,
-            maxVal: Double,
-            colorCode: String
-        ) {
-            val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor(colorCode)
-                strokeWidth = 4f
-                style = Paint.Style.STROKE
-                strokeCap = Paint.Cap.ROUND
-            }
-            val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor(colorCode)
-                style = Paint.Style.FILL
-            }
-            val dotInnerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.WHITE
-                style = Paint.Style.FILL
+        // Helper to adjust color alpha
+        fun adjustAlpha(color: Int, factor: Float): Int {
+            val alpha = Math.round(Color.alpha(color) * factor).coerceIn(0, 255)
+            return Color.argb(alpha, Color.red(color), Color.green(color), Color.blue(color))
+        }
+
+        // Define 7 Core Series (Identical to UnifiedHealthAnalyticsCard)
+        data class MetricSeriesConfig(
+            val name: String,
+            val emoji: String,
+            val unit: String,
+            val colorHex: String,
+            val values: List<Double?>,
+            val target: Double
+        )
+
+        val allSeries = listOf(
+            MetricSeriesConfig("Water", "💧", "gl", "#0284C7", daysData.map { it.water }, 8.0),
+            MetricSeriesConfig("Weight", "⚖️", "kg", "#6366F1", daysData.map { it.weight }, 70.0),
+            MetricSeriesConfig("Sleep", "😴", "h", "#F59E0B", daysData.map { it.sleep }, 8.0),
+            MetricSeriesConfig("Exercise", "🏃", "m", "#10B981", daysData.map { it.exercise }, 45.0),
+            MetricSeriesConfig("Sugar", "🩸", "mg", "#E11D48", daysData.map { it.sugar }, 100.0),
+            MetricSeriesConfig("BP", "🩺", "mmHg", "#8B5CF6", daysData.map { it.systolicBp }, 120.0),
+            MetricSeriesConfig("Waist", "📏", "in", "#EC4899", daysData.map { it.waist }, 32.0)
+        )
+
+        // Filter to series that have at least one active value
+        val activeSeries = allSeries.filter { s -> s.values.any { it != null && it > 0.0 } }
+
+        // 2. Draw each active series with smooth cubic bezier, area gradient, and glowing points
+        activeSeries.forEach { series ->
+            val colorInt = Color.parseColor(series.colorHex)
+            val validVals = series.values.filterNotNull().filter { it > 0.0 }
+            val minVal = if (validVals.isNotEmpty()) validVals.minOrNull() ?: 0.0 else 0.0
+            val maxVal = if (validVals.isNotEmpty()) validVals.maxOrNull() ?: series.target else series.target
+            val effectiveMin = if (minVal == maxVal) (minVal * 0.8).coerceAtLeast(0.0) else minVal
+            val effectiveMax = if (minVal == maxVal) (maxVal * 1.2).coerceAtLeast(1.0) else maxVal
+            val range = Math.max(0.0001, effectiveMax - effectiveMin)
+
+            val points = mutableListOf<android.graphics.PointF?>()
+            for (i in 0 until count) {
+                val v = series.values[i]
+                if (v != null && v > 0.0) {
+                    val normY = ((v - effectiveMin) / range).toFloat().coerceIn(0f, 1f)
+                    val x = startX + i * slotWidth
+                    val y = bottomY - normY * graphHeight
+                    points.add(android.graphics.PointF(x, y))
+                } else {
+                    points.add(null)
+                }
             }
 
-            val points = values.mapIndexed { idx, v ->
-                val x = 30f + idx * slotWidth
-                val fraction = (v / maxVal).coerceIn(0.0, 1.0)
-                val y = baselineY - fraction * (baselineY - 45f)
-                android.graphics.PointF(x, y.toFloat())
+            // Draw Cubic Bézier Path & Area Wash
+            val nonNullPoints = points.filterNotNull()
+            if (nonNullPoints.size >= 2) {
+                val strokePath = android.graphics.Path()
+                val fillPath = android.graphics.Path()
+                var isFirst = true
+                var prevPoint: android.graphics.PointF? = null
+                var firstPoint: android.graphics.PointF? = null
+                var lastPoint: android.graphics.PointF? = null
+
+                for (i in 0 until points.size) {
+                    val pt = points[i]
+                    if (pt != null) {
+                        if (isFirst) {
+                            strokePath.moveTo(pt.x, pt.y)
+                            fillPath.moveTo(pt.x, bottomY)
+                            fillPath.lineTo(pt.x, pt.y)
+                            firstPoint = pt
+                            isFirst = false
+                        } else {
+                            val prev = prevPoint ?: pt
+                            val midX = (prev.x + pt.x) / 2f
+                            strokePath.cubicTo(midX, prev.y, midX, pt.y, pt.x, pt.y)
+                            fillPath.cubicTo(midX, prev.y, midX, pt.y, pt.x, pt.y)
+                        }
+                        prevPoint = pt
+                        lastPoint = pt
+                    }
+                }
+
+                if (firstPoint != null && lastPoint != null) {
+                    fillPath.lineTo(lastPoint.x, bottomY)
+                    fillPath.close()
+
+                    // Area Wash Gradient
+                    val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        style = Paint.Style.FILL
+                        shader = android.graphics.LinearGradient(
+                            0f, topY, 0f, bottomY,
+                            adjustAlpha(colorInt, 0.16f),
+                            adjustAlpha(colorInt, 0.01f),
+                            android.graphics.Shader.TileMode.CLAMP
+                        )
+                    }
+                    canvas.drawPath(fillPath, fillPaint)
+                }
+
+                // Stroke line
+                val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = colorInt
+                    strokeWidth = 3.5f
+                    style = Paint.Style.STROKE
+                    strokeCap = Paint.Cap.ROUND
+                    strokeJoin = Paint.Join.ROUND
+                }
+                canvas.drawPath(strokePath, linePaint)
             }
 
-            // Draw line connections
-            for (i in 0 until points.size - 1) {
-                val p1 = points[i]
-                val p2 = points[i + 1]
-                canvas.drawLine(p1.x, p1.y, p2.x, p2.y, linePaint)
-            }
+            // Glowing Dots
+            for (i in 0 until count) {
+                val pt = points[i]
+                if (pt != null) {
+                    val isInspected = (i == inspectedIdx)
+                    val haloRadius = if (isInspected) 8.5f else 5.5f
+                    val dotRadius = if (isInspected) 5f else 3.5f
+                    val coreRadius = if (isInspected) 2f else 1.2f
 
-            // Draw dots
-            for (i in points.indices) {
-                val p = points[i]
-                val isHighlighted = daysData[i].isToday
-                val radius = if (isHighlighted) 7f else 5f
-                canvas.drawCircle(p.x, p.y, radius, dotPaint)
-                canvas.drawCircle(p.x, p.y, radius - 2.5f, dotInnerPaint)
+                    val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = adjustAlpha(colorInt, if (isInspected) 0.40f else 0.22f)
+                        style = Paint.Style.FILL
+                    }
+                    val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = colorInt
+                        style = Paint.Style.FILL
+                    }
+                    val corePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = Color.WHITE
+                        style = Paint.Style.FILL
+                    }
+
+                    canvas.drawCircle(pt.x, pt.y, haloRadius, haloPaint)
+                    canvas.drawCircle(pt.x, pt.y, dotRadius, dotPaint)
+                    canvas.drawCircle(pt.x, pt.y, coreRadius, corePaint)
+                }
             }
         }
 
-        // Draw the 5 metrics
-        drawMetricLine(daysData.map { it.weight }, maxWeight, "#F43F5E") // Weight (Rose)
-        drawMetricLine(daysData.map { it.water.toDouble() }, maxWater, "#06B6D4") // Water (Cyan)
-        drawMetricLine(daysData.map { it.exercise }, maxExercise, "#F97316") // Exercise (Orange)
-        drawMetricLine(daysData.map { it.sleep }, maxSleep, "#8B5CF6") // Sleep (Violet)
-        
-        val hasSugar = daysData.any { it.sugar > 0.0 }
-        if (hasSugar) {
-            drawMetricLine(daysData.map { it.sugar }, maxSugar, "#10B981") // Sugar (Green)
+        // 3. Scrubber Vertical Line at Inspected Index
+        val scrubberX = startX + inspectedIdx * slotWidth
+        val scrubberPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (isDark) Color.parseColor("#38BDF8") else Color.parseColor("#0284C7")
+            strokeWidth = 2.5f
+            pathEffect = android.graphics.DashPathEffect(floatArrayOf(6f, 6f), 0f)
+        }
+        canvas.drawLine(scrubberX, topY - 6f, scrubberX, bottomY + 2f, scrubberPaint)
+
+        // 4. Floating Tooltip Overlay Card (Identical to UnifiedHealthAnalyticsCard)
+        val tooltipWidth = 560f
+        val tooltipHeight = 72f
+        val tooltipLeft = ((width - tooltipWidth) / 2f).coerceAtLeast(16f)
+        val tooltipRight = tooltipLeft + tooltipWidth
+        val tooltipTop = 8f
+        val tooltipBottom = tooltipTop + tooltipHeight
+
+        val tooltipBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (isDark) Color.parseColor("#0F172A") else Color.parseColor("#1E293B")
+            style = Paint.Style.FILL
+        }
+        val tooltipBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (isDark) Color.parseColor("#334155") else Color.parseColor("#475569")
+            strokeWidth = 1.5f
+            style = Paint.Style.STROKE
         }
 
-        // Draw day labels at the bottom
+        val tooltipRect = RectF(tooltipLeft, tooltipTop, tooltipRight, tooltipBottom)
+        canvas.drawRoundRect(tooltipRect, 14f, 14f, tooltipBgPaint)
+        canvas.drawRoundRect(tooltipRect, 14f, 14f, tooltipBorderPaint)
+
+        // Tooltip Title Header
+        val tooltipTitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 16f
+            isFakeBoldText = true
+            textAlign = Paint.Align.CENTER
+        }
+        val headerStr = "🗓 ${inspectedDay.dateFormatted}${if (inspectedDay.isToday) " • Today" else ""}"
+        canvas.drawText(headerStr, (tooltipLeft + tooltipRight) / 2f, tooltipTop + 20f, tooltipTitlePaint)
+
+        // Tooltip Content Badges (2 clean rows)
+        val metricTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = 13.5f
+            isFakeBoldText = true
+            textAlign = Paint.Align.CENTER
+        }
+
+        val line1Parts = mutableListOf<String>()
+        val waterVal = inspectedDay.water?.toInt() ?: 0
+        line1Parts.add("💧 ${waterVal}gl")
+        val weightVal = String.format(Locale.US, "%.1f", inspectedDay.weight ?: 70.0)
+        line1Parts.add("⚖️ ${weightVal}kg")
+        val sleepVal = String.format(Locale.US, "%.1f", inspectedDay.sleep ?: 0.0)
+        line1Parts.add("😴 ${sleepVal}h")
+        val exVal = inspectedDay.exercise?.toInt() ?: 0
+        line1Parts.add("🏃 ${exVal}m")
+
+        val line2Parts = mutableListOf<String>()
+        val sugarVal = if (inspectedDay.sugar != null && inspectedDay.sugar > 0.0) "${inspectedDay.sugar.toInt()}mg" else "--"
+        line2Parts.add("🩸 $sugarVal")
+        val bpVal = if (inspectedDay.systolicBp != null && inspectedDay.systolicBp > 0.0) "${inspectedDay.systolicBp.toInt()}mmHg" else "--"
+        line2Parts.add("🩺 $bpVal")
+        val waistVal = if (inspectedDay.waist != null && inspectedDay.waist > 0.0) "${String.format(Locale.US, "%.1f", inspectedDay.waist)}in" else "--"
+        line2Parts.add("📏 $waistVal")
+
+        metricTextPaint.color = Color.parseColor("#E2E8F0")
+        canvas.drawText(line1Parts.joinToString("   "), (tooltipLeft + tooltipRight) / 2f, tooltipTop + 42f, metricTextPaint)
+        metricTextPaint.color = Color.parseColor("#94A3B8")
+        canvas.drawText(line2Parts.joinToString("     "), (tooltipLeft + tooltipRight) / 2f, tooltipTop + 62f, metricTextPaint)
+
+        // 5. Day labels at the bottom with inspected indicator pill
         for (i in 0 until count) {
-            val cx = 30f + i * slotWidth
-            val isHighlighted = daysData[i].isToday
-            textPaint.color = if (isHighlighted) (if (isDark) Color.parseColor("#F43F5E") else Color.parseColor("#BE123C")) else (if (isDark) Color.parseColor("#94A3B8") else Color.parseColor("#64748B"))
-            textPaint.isFakeBoldText = isHighlighted
-            canvas.drawText(daysData[i].label, cx, height - 12f, textPaint)
+            val cx = startX + i * slotWidth
+            val isInspected = (i == inspectedIdx)
+            val isToday = daysData[i].isToday
+
+            if (isInspected) {
+                val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = if (isDark) Color.parseColor("#334155") else Color.parseColor("#E2E8F0")
+                }
+                canvas.drawRoundRect(RectF(cx - 22f, height - 26f, cx + 22f, height - 4f), 6f, 6f, pillPaint)
+            }
+
+            val dayLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                textSize = if (isInspected) 16f else 14.5f
+                isFakeBoldText = isInspected || isToday
+                textAlign = Paint.Align.CENTER
+                color = when {
+                    isInspected -> if (isDark) Color.parseColor("#38BDF8") else Color.parseColor("#0284C7")
+                    isToday -> if (isDark) Color.parseColor("#F43F5E") else Color.parseColor("#BE123C")
+                    else -> if (isDark) Color.parseColor("#94A3B8") else Color.parseColor("#64748B")
+                }
+            }
+            canvas.drawText(daysData[i].label, cx, height - 10f, dayLabelPaint)
         }
 
         return bitmap
@@ -748,11 +981,15 @@ class TrackWiseAnalyticsWidgetProvider : AppWidgetProvider() {
 }
 
 data class UnifiedDayDataWidget(
+    val dateStr: String,
     val label: String,
-    val weight: Double,
-    val water: Int,
-    val exercise: Double,
-    val sleep: Double,
-    val sugar: Double,
+    val dateFormatted: String,
+    val weight: Double?,
+    val water: Double?,
+    val exercise: Double?,
+    val sleep: Double?,
+    val sugar: Double?,
+    val systolicBp: Double?,
+    val waist: Double?,
     val isToday: Boolean
 )

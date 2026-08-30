@@ -16,6 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -62,7 +63,7 @@ fun UnifiedHealthAnalyticsCard(
     modifier: Modifier = Modifier,
     cardTitle: String = "Unified Health Analytics Line Graph"
 ) {
-    var selectedTimeframe by remember { mutableStateOf("7 Days") } // "7 Days", "30 Days", "90 Days"
+    var selectedTimeframe by rememberSaveable { mutableStateOf("7 Days") } // "7 Days", "30 Days", "90 Days"
     val timeframes = listOf("7 Days", "30 Days", "90 Days")
 
     // Date range calculation
@@ -155,8 +156,21 @@ fun UnifiedHealthAnalyticsCard(
         map
     }
 
+    val waistDaily = remember(vitalReadings, datesList) {
+        val map = mutableMapOf<String, Double>()
+        vitalReadings.filter { it.type.lowercase().contains("waist") }
+            .sortedBy { it.date }
+            .forEach { reading ->
+                val dateKey = reading.date.take(10)
+                reading.value.toDoubleOrNull()?.let {
+                    map[dateKey] = it
+                }
+            }
+        map
+    }
+
     // Build metric series list
-    val allSeries = remember(waterDaily, weightDaily, sleepDaily, exerciseDaily, bloodSugarDaily, bloodPressureDaily) {
+    val allSeries = remember(waterDaily, weightDaily, sleepDaily, exerciseDaily, bloodSugarDaily, bloodPressureDaily, waistDaily) {
         listOf(
             HealthMetricSeries(
                 id = "water",
@@ -211,16 +225,26 @@ fun UnifiedHealthAnalyticsCard(
                 color = Color(0xFF8B5CF6), // Purple
                 dailyValues = bloodPressureDaily,
                 targetOrNormal = 120.0
+            ),
+            HealthMetricSeries(
+                id = "waist",
+                name = "Waist",
+                emoji = "📏",
+                unit = "in",
+                color = Color(0xFFEC4899), // Bright Pink
+                dailyValues = waistDaily,
+                targetOrNormal = 32.0
             )
         )
     }
 
-    // Active metric toggle set (default to all series with at least some data, or top 4)
-    var selectedMetricIds by remember(allSeries) {
-        val seriesWithData = allSeries.filter { it.dailyValues.isNotEmpty() }.map { it.id }.toSet()
-        mutableStateOf(
-            if (seriesWithData.isNotEmpty()) seriesWithData else setOf("water", "weight", "sleep", "exercise")
-        )
+    // Active metric toggle set (persisted across scroll via rememberSaveable)
+    var selectedMetricIdsList by rememberSaveable {
+        mutableStateOf(listOf("water", "weight", "sleep", "exercise", "sugar", "bp", "waist"))
+    }
+
+    val selectedMetricIds = remember(selectedMetricIdsList) {
+        selectedMetricIdsList.toSet()
     }
 
     val activeSeriesList = remember(allSeries, selectedMetricIds) {
@@ -324,10 +348,10 @@ fun UnifiedHealthAnalyticsCard(
                 // Toggle All Button
                 TextButton(
                     onClick = {
-                        selectedMetricIds = if (selectedMetricIds.size == allSeries.size) {
-                            setOf(allSeries.first().id)
+                        selectedMetricIdsList = if (selectedMetricIds.size == allSeries.size) {
+                            listOf(allSeries.first().id)
                         } else {
-                            allSeries.map { it.id }.toSet()
+                            allSeries.map { it.id }
                         }
                     },
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
@@ -355,10 +379,10 @@ fun UnifiedHealthAnalyticsCard(
                     FilterChip(
                         selected = isChecked,
                         onClick = {
-                            selectedMetricIds = if (isChecked) {
-                                if (selectedMetricIds.size > 1) selectedMetricIds - series.id else selectedMetricIds
+                            selectedMetricIdsList = if (isChecked) {
+                                if (selectedMetricIdsList.size > 1) selectedMetricIdsList.filter { it != series.id } else selectedMetricIdsList
                             } else {
-                                selectedMetricIds + series.id
+                                selectedMetricIdsList + series.id
                             }
                         },
                         label = {
@@ -402,7 +426,7 @@ fun UnifiedHealthAnalyticsCard(
                 }
             }
 
-            // Interactive Multi-Line Canvas
+            // Interactive Multi-Line Canvas with Touch and Hold / Hover support
             val onSurfaceColor = MaterialTheme.colorScheme.onSurface
             Box(
                 modifier = Modifier
@@ -411,24 +435,23 @@ fun UnifiedHealthAnalyticsCard(
                     .clip(RoundedCornerShape(14.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f))
                     .pointerInput(datesList.size) {
-                        detectTapGestures(
-                            onTap = { offset ->
-                                val stepX = size.width / max(1, datesList.size - 1)
-                                val index = (offset.x / stepX).toInt().coerceIn(0, datesList.size - 1)
-                                hoveredDateIndex = if (hoveredDateIndex == index) null else index
+                        awaitPointerEventScope {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val pointer = event.changes.firstOrNull()
+                                if (pointer != null) {
+                                    if (pointer.pressed) {
+                                        val stepX = size.width / max(1, datesList.size - 1)
+                                        val index = (pointer.position.x / stepX).toInt().coerceIn(0, datesList.size - 1)
+                                        hoveredDateIndex = index
+                                    } else {
+                                        hoveredDateIndex = null
+                                    }
+                                } else {
+                                    hoveredDateIndex = null
+                                }
                             }
-                        )
-                    }
-                    .pointerInput(datesList.size) {
-                        detectDragGestures(
-                            onDrag = { change, _ ->
-                                val stepX = size.width / max(1, datesList.size - 1)
-                                val index = (change.position.x / stepX).toInt().coerceIn(0, datesList.size - 1)
-                                hoveredDateIndex = index
-                            },
-                            onDragEnd = {},
-                            onDragCancel = {}
-                        )
+                        }
                     }
             ) {
                 Canvas(
@@ -680,7 +703,7 @@ fun UnifiedHealthAnalyticsCard(
                 }
             }
 
-            // Metric Summary Cards Row
+            // Metric Summary Cards Row - Uniform size for all active indicators
             Text(
                 text = "Active Health Indicators Overview",
                 fontSize = 12.sp,
@@ -688,55 +711,69 @@ fun UnifiedHealthAnalyticsCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            FlowRow(
+            val columns = 3
+            val rows = activeSeriesList.chunked(columns)
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                maxItemsInEachRow = 3
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                activeSeriesList.forEach { series ->
-                    val valuesInPeriod = datesList.mapNotNull { series.dailyValues[it] }
-                    val latestValue = series.dailyValues.entries.sortedBy { it.key }.lastOrNull()?.value
-                    val avgValue = if (valuesInPeriod.isNotEmpty()) valuesInPeriod.average() else null
-                    val df = DecimalFormat("#.##")
-
-                    Card(
-                        modifier = Modifier
-                            .weight(1f, fill = true)
-                            .widthIn(min = 100.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = CardDefaults.cardColors(containerColor = series.color.copy(alpha = 0.08f)),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, series.color.copy(alpha = 0.25f))
+                rows.forEach { rowItems ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Column(
-                            modifier = Modifier.padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        rowItems.forEach { series ->
+                            val valuesInPeriod = datesList.mapNotNull { series.dailyValues[it] }
+                            val latestValue = series.dailyValues.entries.sortedBy { it.key }.lastOrNull()?.value
+                            val avgValue = if (valuesInPeriod.isNotEmpty()) valuesInPeriod.average() else null
+                            val df = DecimalFormat("#.##")
+
+                            Card(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(82.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = CardDefaults.cardColors(containerColor = series.color.copy(alpha = 0.08f)),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, series.color.copy(alpha = 0.25f))
                             ) {
-                                Text(text = series.emoji, fontSize = 12.sp)
-                                Text(
-                                    text = series.name,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = series.color
-                                )
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(8.dp),
+                                    verticalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(text = series.emoji, fontSize = 12.sp)
+                                        Text(
+                                            text = series.name,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = series.color,
+                                            maxLines = 1
+                                        )
+                                    }
+                                    Text(
+                                        text = if (latestValue != null) "${df.format(latestValue)} ${series.unit}" else "No Log",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Black,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1
+                                    )
+                                    Text(
+                                        text = if (avgValue != null) "Avg: ${df.format(avgValue)} ${series.unit}" else "No Avg",
+                                        fontSize = 9.5.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1
+                                    )
+                                }
                             }
-                            Text(
-                                text = if (latestValue != null) "${df.format(latestValue)} ${series.unit}" else "No Log",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Black,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            if (avgValue != null) {
-                                Text(
-                                    text = "Avg: ${df.format(avgValue)} ${series.unit}",
-                                    fontSize = 10.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                        }
+                        // Fill remaining spaces in row with empty Spacers to keep items exact same width
+                        for (k in rowItems.size until columns) {
+                            Spacer(modifier = Modifier.weight(1f))
                         }
                     }
                 }

@@ -425,7 +425,11 @@ class ReminderReceiver : BroadcastReceiver() {
             if (habit.remindMe && !habit.reminderTime.isNullOrBlank()) {
                 val isDueToday = TrackWiseUtils.shouldShowHabitOnDate(habit, todayStr)
                 val completedDays = TrackWiseUtils.deserializeStringList(habit.daysCompletedJson)
-                val isCompletedToday = completedDays.contains(todayStr)
+                val isCompletedToday = if (habit.isMultipleTimesPerDay) {
+                    completedDays.count { it == todayStr } >= habit.multipleTimesTarget
+                } else {
+                    completedDays.contains(todayStr)
+                }
                 if (isDueToday && !isCompletedToday) {
                     val timesList = habit.reminderTime.split(",").map { it.trim() }.filter { it.isNotEmpty() }
                     timesList.forEach { timeItem ->
@@ -762,22 +766,27 @@ class ReminderReceiver : BroadcastReceiver() {
         }
 
         private fun convertTo24Hour(time12: String): String? {
-            val upperTime12 = time12.uppercase(Locale.US)
-            return try {
-                val sdf12 = SimpleDateFormat("hh:mm a", Locale.US)
-                val sdf24 = SimpleDateFormat("HH:mm", Locale.US)
-                val date = sdf12.parse(upperTime12) ?: return null
-                sdf24.format(date)
-            } catch (e: Exception) {
+            val upperTime12 = time12.uppercase(Locale.US).trim()
+            val formats = listOf(
+                "hh:mm a",
+                "h:mm a",
+                "hh:mma",
+                "h:mma",
+                "HH:mm",
+                "H:mm"
+            )
+            for (fmt in formats) {
                 try {
-                    val sdf12NoSpace = SimpleDateFormat("hh:mma", Locale.US)
-                    val sdf24 = SimpleDateFormat("HH:mm", Locale.US)
-                    val date = sdf12NoSpace.parse(upperTime12) ?: return null
-                    sdf24.format(date)
-                } catch (ex: Exception) {
-                    null
+                    val sdf = SimpleDateFormat(fmt, Locale.US)
+                    val date = sdf.parse(upperTime12)
+                    if (date != null) {
+                        return SimpleDateFormat("HH:mm", Locale.US).format(date)
+                    }
+                } catch (e: Exception) {
+                    // Try next pattern
                 }
             }
+            return null
         }
 
         fun scheduleBackgroundReminderAlarm(context: Context) {

@@ -138,7 +138,7 @@ fun getTrancheState(trancheId: String, trades: List<StockTradeEntity>): TrancheS
     val closedTrades = trancheTrades.filter { it.isClosed }
     
     val totalClosedPnL = closedTrades.sumOf { it.netRealizedPnL ?: 0.0 }
-    val currentBalance = 50000.0 + totalClosedPnL
+    val currentBalance = 10000.0 + totalClosedPnL
     val currentTime = System.currentTimeMillis()
     
     if (activeTrade != null) {
@@ -638,7 +638,7 @@ fun StockCalculatorTab(
 @Composable
 fun TrancheStatusDashboard(trades: List<StockTradeEntity>) {
     val tranches = remember(trades) {
-        listOf("Tranche 1", "Tranche 2", "Tranche 3", "Tranche 4").map { id ->
+        listOf("Tranche 1", "Tranche 2", "Tranche 3", "Tranche 4", "Tranche 5").map { id ->
             getTrancheState(id, trades)
         }
     }
@@ -747,7 +747,7 @@ fun BuyStockTab(
     val stockTrades by viewModel.allStockTrades.collectAsState()
     
     val allTranches = remember(stockTrades) {
-        listOf("Tranche 1", "Tranche 2", "Tranche 3", "Tranche 4").map { id ->
+        listOf("Tranche 1", "Tranche 2", "Tranche 3", "Tranche 4", "Tranche 5").map { id ->
             getTrancheState(id, stockTrades)
         }
     }
@@ -871,7 +871,7 @@ fun BuyStockTab(
                             .padding(12.dp)
                     ) {
                         Text(
-                            text = "❌ No Tranches Available!\nAll 4 tranches are fully occupied or settling funds. Please exit an active position or wait for settlement to unlock capital.",
+                            text = "❌ No Tranches Available!\nAll 5 tranches are fully occupied or settling funds. Please exit an active position or wait for settlement to unlock capital.",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = BrandRose,
@@ -1591,7 +1591,7 @@ fun SellStockTab(
                                     
                                     if (editingTrade == null) {
                                         val df = DecimalFormat("0.00")
-                                        val replenishMessage = "Tranche ${selectedTrade.trancheId} capital (₹${df.format(50000.0 + netPnL)}) has cleared. Ready to deploy into a new setup."
+                                        val replenishMessage = "Tranche ${selectedTrade.trancheId} capital (₹${df.format(10000.0 + netPnL)}) has cleared. Ready to deploy into a new setup."
                                         scheduleStockAlert(context, "Capital Replenished 💰", replenishMessage, fundsSettledTime)
                                     }
                                     

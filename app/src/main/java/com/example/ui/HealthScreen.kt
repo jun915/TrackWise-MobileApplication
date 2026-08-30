@@ -728,13 +728,18 @@ fun WeightLogSection(viewModel: TrackWiseViewModel, entries: List<WeightEntryEnt
 @Composable
 fun VitalsLogSection(viewModel: TrackWiseViewModel, readings: List<VitalReadingEntity>) {
     val focusManager = LocalFocusManager.current
-    var vitalType by remember { mutableStateOf("blood_sugar") } // "blood_sugar", "blood_pressure"
+    var vitalType by remember { mutableStateOf("blood_sugar") } // "blood_sugar", "blood_pressure", "waist"
     
     // Single sugar input box separated by /
     var sugarInput by remember { mutableStateOf("") }
     
     // BP input
     var bpInput by remember { mutableStateOf("") }
+
+    // Waist input
+    var waistInput by remember { mutableStateOf("") }
+    var waistUnit by remember { mutableStateOf("inches") }
+    var waistUnitExpanded by remember { mutableStateOf(false) }
     
     // Condition/Meal context dropdown
     var contextInput by remember { mutableStateOf("fasting") } // "fasting", "post_meal", "random"
@@ -749,7 +754,7 @@ fun VitalsLogSection(viewModel: TrackWiseViewModel, readings: List<VitalReadingE
     if (editingVitalReading != null) {
         val read = editingVitalReading!!
         var editValue by remember(read) { mutableStateOf(read.value) }
-        var editContext by remember(read) { mutableStateOf(read.context ?: "fasting") }
+        var editContext by remember(read) { mutableStateOf(read.context ?: if (read.type == "waist") "inches" else "fasting") }
         var editContextExpanded by remember { mutableStateOf(false) }
 
         val scrollState = rememberScrollState()
@@ -759,9 +764,16 @@ fun VitalsLogSection(viewModel: TrackWiseViewModel, readings: List<VitalReadingE
             }
         }
 
+        val dialogTitle = when (read.type) {
+            "blood_sugar" -> "Edit Blood Sugar Entry 🩸"
+            "blood_pressure" -> "Edit Blood Pressure Entry 🫀"
+            "waist" -> "Edit Waist Measurement 📏"
+            else -> "Edit Vital Entry"
+        }
+
         AlertDialog(
             onDismissRequest = { editingVitalReading = null },
-            title = { Text(if (read.type == "blood_sugar") "Edit Blood Sugar Entry 🩸" else "Edit Blood Pressure Entry 🫀", fontWeight = FontWeight.Bold, color = BrandCyan) },
+            title = { Text(dialogTitle, fontWeight = FontWeight.Bold, color = BrandCyan) },
             text = {
                 Column(
                     modifier = Modifier
@@ -774,10 +786,16 @@ fun VitalsLogSection(viewModel: TrackWiseViewModel, readings: List<VitalReadingE
                         },
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    val labelText = when (read.type) {
+                        "blood_sugar" -> "Value (mg/dL)"
+                        "blood_pressure" -> "Value (Systolic/Diastolic e.g. 120/80)"
+                        "waist" -> "Waist Size (${read.context ?: "in"})"
+                        else -> "Value"
+                    }
                     OutlinedTextField(
                         value = editValue,
                         onValueChange = { editValue = it },
-                        label = { Text(if (read.type == "blood_sugar") "Value (mg/dL)" else "Value (Systolic/Diastolic)") },
+                        label = { Text(labelText) },
                         modifier = Modifier.fillMaxWidth()
                     )
                     
@@ -834,7 +852,7 @@ fun VitalsLogSection(viewModel: TrackWiseViewModel, readings: List<VitalReadingE
                                 )
                             }
                         }
-                    } else {
+                    } else if (read.type == "blood_pressure") {
                         var editContextBpExpanded by remember { mutableStateOf(false) }
                         Box(modifier = Modifier.fillMaxWidth()) {
                             OutlinedTextField(
@@ -884,6 +902,53 @@ fun VitalsLogSection(viewModel: TrackWiseViewModel, readings: List<VitalReadingE
                                     onClick = {
                                         editContext = "random"
                                         editContextBpExpanded = false
+                                    }
+                                )
+                            }
+                        }
+                    } else if (read.type == "waist") {
+                        var editContextWaistExpanded by remember { mutableStateOf(false) }
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            OutlinedTextField(
+                                value = if (editContext == "cm") "Centimeters (cm)" else "Inches (in)",
+                                onValueChange = {},
+                                readOnly = true,
+                                label = { Text("Unit / Context") },
+                                trailingIcon = {
+                                    Icon(Icons.Default.ArrowDropDown, contentDescription = "Toggle")
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = BrandCyan,
+                                    focusedLabelColor = BrandCyan
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .clickable { editContextWaistExpanded = !editContextWaistExpanded }
+                            )
+                            DropdownMenu(
+                                expanded = editContextWaistExpanded,
+                                onDismissRequest = { editContextWaistExpanded = false },
+                                modifier = Modifier
+                                    .widthIn(min = 180.dp, max = 280.dp)
+                                    .background(MaterialTheme.colorScheme.surface)
+                                    .border(1.dp, BrandCyan.copy(alpha = 0.2f), RoundedCornerShape(12.dp))
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("Inches (in)") },
+                                    onClick = {
+                                        editContext = "inches"
+                                        editContextWaistExpanded = false
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Centimeters (cm)") },
+                                    onClick = {
+                                        editContext = "cm"
+                                        editContextWaistExpanded = false
                                     }
                                 )
                             }
@@ -944,6 +1009,19 @@ fun VitalsLogSection(viewModel: TrackWiseViewModel, readings: List<VitalReadingE
             } else {
                 null
             }
+        }
+    }
+
+    val waistError = if (waistInput.isBlank()) {
+        "Waist measurement is required"
+    } else {
+        val w = waistInput.toDoubleOrNull()
+        if (w == null) {
+            "Must be a valid number"
+        } else if (w <= 0 || w > 300) {
+            "Must be a reasonable positive number"
+        } else {
+            null
         }
     }
 
@@ -1041,9 +1119,19 @@ fun VitalsLogSection(viewModel: TrackWiseViewModel, readings: List<VitalReadingE
                 ) {
                     Text("Blood Pressure", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (vitalType == "blood_pressure") Color.White else MaterialTheme.colorScheme.onBackground)
                 }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .background(if (vitalType == "waist") BrandCyan else Color.Transparent)
+                        .clickable { vitalType = "waist" }
+                        .padding(8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("Waist Size", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (vitalType == "waist") Color.White else MaterialTheme.colorScheme.onBackground)
+                }
             }
 
-            // Single input box for Sugar (mg/dL) OR standard BP box
+            // Input fields depending on vitalType
             if (vitalType == "blood_sugar") {
                 OutlinedTextField(
                     value = sugarInput,
@@ -1120,7 +1208,7 @@ fun VitalsLogSection(viewModel: TrackWiseViewModel, readings: List<VitalReadingE
                         )
                     }
                 }
-            } else {
+            } else if (vitalType == "blood_pressure") {
                 OutlinedTextField(
                     value = bpInput,
                     onValueChange = { 
@@ -1138,6 +1226,74 @@ fun VitalsLogSection(viewModel: TrackWiseViewModel, readings: List<VitalReadingE
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+            } else {
+                // Waist measurement input
+                OutlinedTextField(
+                    value = waistInput,
+                    onValueChange = { 
+                        waistInput = it 
+                        showVitalsErrors = false
+                    },
+                    label = { Text("Waist Measurement (${if (waistUnit == "cm") "cm" else "inches"}) *") },
+                    placeholder = { Text(if (waistUnit == "cm") "e.g. 82.5" else "e.g. 32.5") },
+                    isError = showVitalsErrors && waistError != null,
+                    supportingText = {
+                        if (showVitalsErrors && waistError != null) {
+                            Text(waistError, color = MaterialTheme.colorScheme.error)
+                        }
+                    },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Spacer(modifier = Modifier.height(2.dp))
+
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    OutlinedTextField(
+                        value = if (waistUnit == "cm") "Centimeters (cm)" else "Inches (in)",
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Measurement Unit") },
+                        trailingIcon = {
+                            Icon(Icons.Default.ArrowDropDown, contentDescription = "Toggle")
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = BrandCyan,
+                            focusedLabelColor = BrandCyan
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .clickable { waistUnitExpanded = !waistUnitExpanded }
+                    )
+                    DropdownMenu(
+                        expanded = waistUnitExpanded,
+                        onDismissRequest = { waistUnitExpanded = false },
+                        modifier = Modifier
+                            .widthIn(min = 180.dp, max = 280.dp)
+                            .background(MaterialTheme.colorScheme.surface)
+                            .border(1.dp, BrandCyan.copy(alpha = 0.2f), RoundedCornerShape(12.dp))
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Inches (in)") },
+                            onClick = {
+                                waistUnit = "inches"
+                                waistUnitExpanded = false
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Centimeters (cm)") },
+                            onClick = {
+                                waistUnit = "cm"
+                                waistUnitExpanded = false
+                            }
+                        )
+                    }
+                }
             }
 
             // Date and Time selectors (equal sizes)
@@ -1181,12 +1337,24 @@ fun VitalsLogSection(viewModel: TrackWiseViewModel, readings: List<VitalReadingE
             Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth()) {
                 Button(
                     onClick = {
-                        val hasError = if (vitalType == "blood_sugar") sugarError != null else bpError != null
+                        val hasError = when (vitalType) {
+                            "blood_sugar" -> sugarError != null
+                            "blood_pressure" -> bpError != null
+                            "waist" -> waistError != null
+                            else -> false
+                        }
                         if (!hasError) {
-                            val finalValue = if (vitalType == "blood_sugar") {
-                                sugarInput
-                            } else {
-                                bpInput
+                            val finalValue = when (vitalType) {
+                                "blood_sugar" -> sugarInput
+                                "blood_pressure" -> bpInput
+                                "waist" -> waistInput
+                                else -> ""
+                            }
+                            val finalContext = when (vitalType) {
+                                "blood_sugar" -> contextInput
+                                "blood_pressure" -> "resting"
+                                "waist" -> waistUnit
+                                else -> null
                             }
                             if (finalValue.isNotBlank()) {
                                 xpAmount = 5
@@ -1194,13 +1362,14 @@ fun VitalsLogSection(viewModel: TrackWiseViewModel, readings: List<VitalReadingE
                                 viewModel.logVital(
                                     type = vitalType,
                                     value = finalValue,
-                                    context = if (vitalType == "blood_sugar") contextInput else "resting",
+                                    context = finalContext,
                                     notes = null,
                                     date = selectedDate,
                                     time = selectedTime
                                 )
                                 sugarInput = ""
                                 bpInput = ""
+                                waistInput = ""
                                 showVitalsErrors = false
                             }
                         } else {
@@ -1226,7 +1395,11 @@ fun VitalsLogSection(viewModel: TrackWiseViewModel, readings: List<VitalReadingE
                 Divider(modifier = Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outline.copy(alpha = 0.15f))
                 filteredReadings.take(5).forEach { read ->
                     val isPinned = pinnedHealthLogIds.contains(read.id)
-                    val displayValue = if (read.type == "blood_sugar") "${read.value} mg/dL" else read.value
+                    val displayValue = when (read.type) {
+                        "blood_sugar" -> "${read.value} mg/dL"
+                        "waist" -> "${read.value} ${if (read.context?.contains("cm", ignoreCase = true) == true) "cm" else "in"}"
+                        else -> read.value
+                    }
                     Box(modifier = Modifier.fillMaxWidth()) {
                         Row(
                             modifier = Modifier
@@ -1251,7 +1424,11 @@ fun VitalsLogSection(viewModel: TrackWiseViewModel, readings: List<VitalReadingE
                         }
 
                         if (optionsReading?.id == read.id) {
-                            val displayVal = if (read.type == "blood_sugar") "${read.value} mg/dL" else read.value
+                            val displayVal = when (read.type) {
+                                "blood_sugar" -> "${read.value} mg/dL"
+                                "waist" -> "${read.value} ${if (read.context?.contains("cm", ignoreCase = true) == true) "cm" else "in"}"
+                                else -> read.value
+                            }
                             HealthLogItemOptionsDialog(
                                 title = "${read.date} ${read.time} · $displayVal",
                                 isPinned = isPinned,

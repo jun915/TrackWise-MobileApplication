@@ -1026,9 +1026,14 @@ private fun oldAnalyticsScreenStub(
                     ExerciseIntensityCard(exerciseLogs = exerciseLogs)
                 }
 
-                // --- 7. Vitals Charts (Blood Sugar and Blood Pressure Separated) ---
+                // --- 7. Vitals Charts (Blood Sugar, Blood Pressure, Waist Measurement) ---
                 item {
                     VitalsHistoryCard(vitals = vitals)
+                }
+
+                // --- 7.1 Standalone Waist Measurement Tracker Card ---
+                item {
+                    WaistMeasurementCard(vitals = vitals)
                 }
 
                 // --- 8. Sleep Quality Chart (Most / Least Toggle, Month/Year Toggle) ---
@@ -2183,6 +2188,12 @@ fun VitalsHistoryCard(vitals: List<VitalReadingEntity>) {
         }
     }
 
+    val waistReadings = remember(filteredVitals) {
+        filteredVitals.filter { it.type.lowercase().contains("waist") }.mapNotNull { log ->
+            log.value.toDoubleOrNull()?.let { log.date to it }
+        }
+    }
+
     val pressureReadings = remember(filteredVitals) {
         filteredVitals.filter { it.type == "blood_pressure" }.mapNotNull { log ->
             // Blood pressure is usually Systolic/Diastolic e.g. "120/80"
@@ -2293,6 +2304,121 @@ fun VitalsHistoryCard(vitals: List<VitalReadingEntity>) {
                         .fillMaxWidth()
                         .height(110.dp)
                 )
+            }
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            // 7.3 Waist Measurement Line Chart
+            Text("Waist Measurement (in / cm)", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFFEC4899))
+            Spacer(modifier = Modifier.height(8.dp))
+            if (waistReadings.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(90.dp)
+                        .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.1f), RoundedCornerShape(8.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("No waist measurement readings for this period.", fontSize = 11.sp, color = Color.Gray)
+                }
+            } else {
+                VitalsLineGraph(
+                    data = waistReadings,
+                    lineColor = Color(0xFFEC4899),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(100.dp)
+                )
+            }
+        }
+    }
+}
+
+// Standalone Waist Measurement Card for Health Analytics
+@Composable
+fun WaistMeasurementCard(vitals: List<VitalReadingEntity>) {
+    val waistLogs = remember(vitals) {
+        vitals.filter { it.type.lowercase().contains("waist") }.sortedBy { it.date }
+    }
+
+    val displayLogs = remember(waistLogs) {
+        waistLogs.mapNotNull { log ->
+            log.value.toDoubleOrNull()?.let { log.date to it }
+        }
+    }
+
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.15f), RoundedCornerShape(20.dp)),
+        shape = RoundedCornerShape(20.dp)
+    ) {
+        Column(modifier = Modifier.padding(18.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Straighten,
+                        contentDescription = null,
+                        tint = Color(0xFFEC4899),
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text("WAIST MEASUREMENT TRACKER", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFFEC4899))
+                }
+
+                if (displayLogs.isNotEmpty()) {
+                    val latest = displayLogs.last().second
+                    Text(
+                        text = "Latest: $latest in",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            if (displayLogs.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(100.dp)
+                        .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.1f), RoundedCornerShape(8.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("No waist logs recorded yet. Log waist in Health screen!", fontSize = 11.sp, color = Color.Gray)
+                }
+            } else {
+                VitalsLineGraph(
+                    data = displayLogs,
+                    lineColor = Color(0xFFEC4899),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(130.dp)
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    val minEntry = displayLogs.minOfOrNull { it.second } ?: 0.0
+                    val maxEntry = displayLogs.maxOfOrNull { it.second } ?: 0.0
+                    val avgEntry = if (displayLogs.isNotEmpty()) displayLogs.map { it.second }.average() else 0.0
+
+                    Text(String.format(Locale.US, "Min: %.1f", minEntry), fontSize = 10.sp, color = Color.Gray)
+                    Text(String.format(Locale.US, "Avg: %.1f", avgEntry), fontSize = 10.sp, color = Color.Gray)
+                    Text(String.format(Locale.US, "Max: %.1f", maxEntry), fontSize = 10.sp, color = Color.Gray)
+                }
             }
         }
     }
