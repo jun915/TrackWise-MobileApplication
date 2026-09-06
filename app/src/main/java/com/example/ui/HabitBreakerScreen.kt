@@ -28,6 +28,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -576,7 +577,7 @@ fun AvoidItemCard(
                 containerColor = MaterialTheme.colorScheme.surface
             ),
             shape = RoundedCornerShape(12.dp),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+            border = if (isPinned) BorderStroke(1.5.dp, BrandAmber.copy(alpha = 0.85f)) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
             elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
             modifier = Modifier
                 .fillMaxWidth()
@@ -623,15 +624,6 @@ fun AvoidItemCard(
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (isPinned) {
-                        Icon(
-                            imageVector = Icons.Default.PushPin,
-                            contentDescription = "Pinned",
-                            tint = BrandAmber,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                    }
                     Text(
                         text = item.name,
                         fontWeight = FontWeight.Bold,
@@ -766,6 +758,19 @@ fun AvoidItemCard(
                         )
                     }
                 }
+            }
+        }
+        if (isPinned) {
+            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.TopEnd) {
+                Icon(
+                    imageVector = Icons.Default.PushPin,
+                    contentDescription = "Pinned",
+                    tint = BrandAmber,
+                    modifier = Modifier
+                        .padding(top = 8.dp, end = 8.dp)
+                        .rotate(-35f)
+                        .size(13.dp)
+                )
             }
         }
 

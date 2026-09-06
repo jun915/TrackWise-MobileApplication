@@ -764,8 +764,8 @@ fun BuyStockTab(
     var selectedExchange by remember(editingTrade) { mutableStateOf(editingTrade?.exchange ?: "NSE") }
     var buyPriceStr by remember(editingTrade) { mutableStateOf(editingTrade?.buyPrice?.toString() ?: "") }
     var quantityStr by remember(editingTrade) { mutableStateOf(editingTrade?.quantity?.toString() ?: "") }
-    var targetGainPercentStr by remember(editingTrade) { mutableStateOf(editingTrade?.targetGainPercent?.toString() ?: "2.0") }
-    var stopLossPercentStr by remember(editingTrade) { mutableStateOf(editingTrade?.stopLossPercent?.toString() ?: "1.0") }
+    var targetGainPercentStr by remember(editingTrade) { mutableStateOf(editingTrade?.targetGainPercent?.toString() ?: "3.0") }
+    var stopLossPercentStr by remember(editingTrade) { mutableStateOf(editingTrade?.stopLossPercent?.toString() ?: "1.5") }
     
     var buyDateTime by remember(editingTrade) { 
         mutableStateOf(
@@ -784,8 +784,8 @@ fun BuyStockTab(
     
     val buyPrice = buyPriceStr.toDoubleOrNull() ?: 0.0
     val quantity = quantityStr.toIntOrNull() ?: 0
-    val targetGainPercent = targetGainPercentStr.toDoubleOrNull() ?: 2.0
-    val stopLossPercent = stopLossPercentStr.toDoubleOrNull() ?: 1.0
+    val targetGainPercent = targetGainPercentStr.toDoubleOrNull() ?: 3.0
+    val stopLossPercent = stopLossPercentStr.toDoubleOrNull() ?: 1.5
     
     val totalInvestment = buyPrice * quantity
     val targetPrice = buyPrice * (1.0 + (targetGainPercent / 100.0))
@@ -1771,93 +1771,163 @@ fun DailyLogsGroup(
                         }
 
                         // Daily Individual Items Rows
-                        dailyTrades.forEach { trade ->
-                            Row(
+                        dailyTrades.forEachIndexed { idx, trade ->
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(vertical = 6.dp, horizontal = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                                    .padding(vertical = 4.dp)
                             ) {
-                                Column(modifier = Modifier.weight(1.5f)) {
-                                    Text(
-                                        text = trade.stockName,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 13.sp
-                                    )
-                                    if (trade.trancheId != null) {
-                                        Text(
-                                            text = if (trade.isClosed) "Closed: ${trade.trancheId}" else "OPEN: ${trade.trancheId}",
-                                            fontSize = 9.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (trade.isClosed) Color.Gray else BrandOrange
-                                        )
-                                    }
-                                }
-                                Text(
-                                    text = "${trade.quantity}",
-                                    modifier = Modifier.weight(0.8f),
-                                    fontSize = 13.sp,
-                                    textAlign = TextAlign.Center
-                                )
-                                if (!trade.isClosed) {
-                                    Text(
-                                        text = "Buy: ₹${decimalFormat.format(trade.buyPrice)}",
-                                        modifier = Modifier.weight(1.5f),
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        textAlign = TextAlign.End
-                                    )
-                                } else {
-                                    val displayValue = trade.netProfit
-                                    Text(
-                                        text = if (displayValue >= 0) "+₹${decimalFormat.format(displayValue)}" else "-₹${decimalFormat.format(kotlin.math.abs(displayValue))}",
-                                        modifier = Modifier.weight(1.5f),
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (displayValue >= 0) BrandGreen else BrandRose,
-                                        textAlign = TextAlign.End
-                                    )
-                                }
-                                Text(
-                                    text = "₹${decimalFormat.format(trade.taxAmount)}",
-                                    modifier = Modifier.weight(0.9f),
-                                    fontSize = 13.sp,
-                                    textAlign = TextAlign.End
-                                )
                                 Row(
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.width(55.dp)
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 4.dp, horizontal = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    IconButton(
-                                        onClick = { 
-                                            if (trade.isClosed) {
-                                                onEditSell(trade)
-                                            } else {
-                                                onEditBuy(trade)
-                                            }
-                                        },
-                                        modifier = Modifier.size(24.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Edit,
-                                            contentDescription = "Edit",
-                                            tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
-                                            modifier = Modifier.size(16.dp)
+                                    Column(modifier = Modifier.weight(1.5f)) {
+                                        Text(
+                                            text = trade.stockName,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 13.sp
+                                        )
+                                        if (trade.trancheId != null) {
+                                            Text(
+                                                text = if (trade.isClosed) "Closed: ${trade.trancheId}" else "OPEN: ${trade.trancheId}",
+                                                fontSize = 9.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (trade.isClosed) Color.Gray else BrandOrange
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = "${trade.quantity}",
+                                        modifier = Modifier.weight(0.8f),
+                                        fontSize = 13.sp,
+                                        textAlign = TextAlign.Center
+                                    )
+                                    if (!trade.isClosed) {
+                                        Text(
+                                            text = "Buy: ₹${decimalFormat.format(trade.buyPrice)}",
+                                            modifier = Modifier.weight(1.5f),
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            textAlign = TextAlign.End
+                                        )
+                                    } else {
+                                        val displayValue = trade.netProfit
+                                        Text(
+                                            text = if (displayValue >= 0) "+₹${decimalFormat.format(displayValue)}" else "-₹${decimalFormat.format(kotlin.math.abs(displayValue))}",
+                                            modifier = Modifier.weight(1.5f),
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (displayValue >= 0) BrandGreen else BrandRose,
+                                            textAlign = TextAlign.End
                                         )
                                     }
-                                    IconButton(
-                                        onClick = { viewModel.deleteStockTrade(trade.id) },
-                                        modifier = Modifier.size(24.dp)
+                                    Text(
+                                        text = "₹${decimalFormat.format(trade.taxAmount)}",
+                                        modifier = Modifier.weight(0.9f),
+                                        fontSize = 13.sp,
+                                        textAlign = TextAlign.End
+                                    )
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.width(55.dp)
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Delete,
-                                            contentDescription = "Delete",
-                                            tint = MaterialTheme.colorScheme.error.copy(alpha = 0.6f),
-                                            modifier = Modifier.size(16.dp)
-                                        )
+                                        IconButton(
+                                            onClick = { 
+                                                if (trade.isClosed) {
+                                                    onEditSell(trade)
+                                                } else {
+                                                    onEditBuy(trade)
+                                                }
+                                            },
+                                            modifier = Modifier.size(24.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Edit,
+                                                contentDescription = "Edit",
+                                                tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = { viewModel.deleteStockTrade(trade.id) },
+                                            modifier = Modifier.size(24.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Delete,
+                                                contentDescription = "Delete",
+                                                tint = MaterialTheme.colorScheme.error.copy(alpha = 0.6f),
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
                                     }
+                                }
+
+                                // Target & SL parameters sub-box with expected profit & max loss risk
+                                val tgtPrice = trade.buyPrice * (1.0 + (trade.targetGainPercent / 100.0))
+                                val slPrice = trade.buyPrice * (1.0 - (trade.stopLossPercent / 100.0))
+                                val expPft = trade.buyPrice * trade.quantity * (trade.targetGainPercent / 100.0)
+                                val maxLoss = trade.buyPrice * trade.quantity * (trade.stopLossPercent / 100.0)
+
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 4.dp, end = 4.dp, bottom = 4.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f))
+                                        .border(
+                                            width = 1.dp,
+                                            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.05f),
+                                            shape = RoundedCornerShape(8.dp)
+                                        )
+                                        .padding(8.dp)
+                                ) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text(
+                                                text = "🎯 Target: ₹${decimalFormat.format(tgtPrice)} (+${trade.targetGainPercent}%)",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                color = BrandGreen
+                                            )
+                                            Text(
+                                                text = "🛡️ Stop Loss: ₹${decimalFormat.format(slPrice)} (-${trade.stopLossPercent}%)",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                color = BrandRose
+                                            )
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text(
+                                                text = "💰 Exp. Profit: ₹${decimalFormat.format(expPft)}",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                            Text(
+                                                text = "⚠️ Max Loss Risk: ₹${decimalFormat.format(maxLoss)}",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = BrandRose
+                                            )
+                                        }
+                                    }
+                                }
+
+                                if (idx < dailyTrades.size - 1) {
+                                    Divider(
+                                        modifier = Modifier.padding(vertical = 4.dp),
+                                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.06f)
+                                    )
                                 }
                             }
                         }

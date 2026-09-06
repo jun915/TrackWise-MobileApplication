@@ -29,6 +29,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -684,7 +685,15 @@ fun WeightLogSection(viewModel: TrackWiseViewModel, entries: List<WeightEntryEnt
                 Divider(modifier = Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outline.copy(alpha = 0.15f))
                 entries.take(5).forEach { entry ->
                     val isPinned = pinnedHealthLogIds.contains(entry.id)
-                    Box(modifier = Modifier.fillMaxWidth()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .then(
+                                if (isPinned) Modifier.border(1.5.dp, BrandAmber.copy(alpha = 0.85f), RoundedCornerShape(8.dp))
+                                else Modifier
+                            )
+                    ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -692,18 +701,23 @@ fun WeightLogSection(viewModel: TrackWiseViewModel, entries: List<WeightEntryEnt
                                     onClick = { editingWeightEntry = entry },
                                     onLongClick = { optionsEntry = entry }
                                 )
-                                .padding(vertical = 4.dp),
+                                .padding(vertical = 6.dp, horizontal = 8.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("${entry.date} · ${entry.weightKg} kg", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 if (isPinned) {
-                                    Icon(Icons.Default.PushPin, contentDescription = "Pinned", tint = BrandAmber, modifier = Modifier.size(12.dp))
+                                    Icon(
+                                        Icons.Default.PushPin,
+                                        contentDescription = "Pinned",
+                                        tint = BrandAmber,
+                                        modifier = Modifier.rotate(-35f).size(13.dp)
+                                    )
                                 }
-                                Text("${entry.date} · ${entry.weightKg} kg", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                            }
-                            IconButton(onClick = { optionsEntry = entry }, modifier = Modifier.size(24.dp)) {
-                                Icon(Icons.Default.MoreVert, contentDescription = "Options", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                                IconButton(onClick = { optionsEntry = entry }, modifier = Modifier.size(24.dp)) {
+                                    Icon(Icons.Default.MoreVert, contentDescription = "Options", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                                }
                             }
                         }
 
@@ -1400,7 +1414,15 @@ fun VitalsLogSection(viewModel: TrackWiseViewModel, readings: List<VitalReadingE
                         "waist" -> "${read.value} ${if (read.context?.contains("cm", ignoreCase = true) == true) "cm" else "in"}"
                         else -> read.value
                     }
-                    Box(modifier = Modifier.fillMaxWidth()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .then(
+                                if (isPinned) Modifier.border(1.5.dp, BrandAmber.copy(alpha = 0.85f), RoundedCornerShape(8.dp))
+                                else Modifier
+                            )
+                    ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1408,18 +1430,23 @@ fun VitalsLogSection(viewModel: TrackWiseViewModel, readings: List<VitalReadingE
                                     onClick = { editingVitalReading = read },
                                     onLongClick = { optionsReading = read }
                                 )
-                                .padding(vertical = 4.dp),
+                                .padding(vertical = 6.dp, horizontal = 8.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("${read.date} ${read.time} · $displayValue (${read.context?.uppercase()})", fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 if (isPinned) {
-                                    Icon(Icons.Default.PushPin, contentDescription = "Pinned", tint = BrandAmber, modifier = Modifier.size(12.dp))
+                                    Icon(
+                                        Icons.Default.PushPin,
+                                        contentDescription = "Pinned",
+                                        tint = BrandAmber,
+                                        modifier = Modifier.rotate(-35f).size(13.dp)
+                                    )
                                 }
-                                Text("${read.date} ${read.time} · $displayValue (${read.context?.uppercase()})", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                            }
-                            IconButton(onClick = { optionsReading = read }, modifier = Modifier.size(24.dp)) {
-                                Icon(Icons.Default.MoreVert, contentDescription = "Options", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                                IconButton(onClick = { optionsReading = read }, modifier = Modifier.size(24.dp)) {
+                                    Icon(Icons.Default.MoreVert, contentDescription = "Options", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                                }
                             }
                         }
 
@@ -1752,7 +1779,15 @@ fun ExerciseLogSection(viewModel: TrackWiseViewModel, logs: List<ExerciseLogEnti
                 Divider(modifier = Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outline.copy(alpha = 0.15f))
                 logs.take(5).forEach { log ->
                     val isPinned = pinnedHealthLogIds.contains(log.id)
-                    Box(modifier = Modifier.fillMaxWidth()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .then(
+                                if (isPinned) Modifier.border(1.5.dp, BrandAmber.copy(alpha = 0.85f), RoundedCornerShape(8.dp))
+                                else Modifier
+                            )
+                    ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1760,18 +1795,23 @@ fun ExerciseLogSection(viewModel: TrackWiseViewModel, logs: List<ExerciseLogEnti
                                     onClick = { editingExerciseLog = log },
                                     onLongClick = { optionsLog = log }
                                 )
-                                .padding(vertical = 4.dp),
+                                .padding(vertical = 6.dp, horizontal = 8.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("${log.date} · ${log.exerciseType} (${log.durationMinutes} mins)", fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 if (isPinned) {
-                                    Icon(Icons.Default.PushPin, contentDescription = "Pinned", tint = BrandAmber, modifier = Modifier.size(12.dp))
+                                    Icon(
+                                        Icons.Default.PushPin,
+                                        contentDescription = "Pinned",
+                                        tint = BrandAmber,
+                                        modifier = Modifier.rotate(-35f).size(13.dp)
+                                    )
                                 }
-                                Text("${log.date} · ${log.exerciseType} (${log.durationMinutes} mins)", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                            }
-                            IconButton(onClick = { optionsLog = log }, modifier = Modifier.size(24.dp)) {
-                                Icon(Icons.Default.MoreVert, contentDescription = "Options", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                                IconButton(onClick = { optionsLog = log }, modifier = Modifier.size(24.dp)) {
+                                    Icon(Icons.Default.MoreVert, contentDescription = "Options", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                                }
                             }
                         }
 
@@ -2004,7 +2044,15 @@ fun SymptomLogSection(viewModel: TrackWiseViewModel, logs: List<HealthIssueLogEn
                 Divider(modifier = Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outline.copy(alpha = 0.15f))
                 logs.take(5).forEach { log ->
                     val isPinned = pinnedHealthLogIds.contains(log.id)
-                    Box(modifier = Modifier.fillMaxWidth()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .then(
+                                if (isPinned) Modifier.border(1.5.dp, BrandAmber.copy(alpha = 0.85f), RoundedCornerShape(8.dp))
+                                else Modifier
+                            )
+                    ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -2012,18 +2060,23 @@ fun SymptomLogSection(viewModel: TrackWiseViewModel, logs: List<HealthIssueLogEn
                                     onClick = { editingHealthIssueLog = log },
                                     onLongClick = { optionsLog = log }
                                 )
-                                .padding(vertical = 4.dp),
+                                .padding(vertical = 6.dp, horizontal = 8.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("${log.date} · ${log.issueName} (${log.severity.uppercase()})", fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 if (isPinned) {
-                                    Icon(Icons.Default.PushPin, contentDescription = "Pinned", tint = BrandAmber, modifier = Modifier.size(12.dp))
+                                    Icon(
+                                        Icons.Default.PushPin,
+                                        contentDescription = "Pinned",
+                                        tint = BrandAmber,
+                                        modifier = Modifier.rotate(-35f).size(13.dp)
+                                    )
                                 }
-                                Text("${log.date} · ${log.issueName} (${log.severity.uppercase()})", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                            }
-                            IconButton(onClick = { optionsLog = log }, modifier = Modifier.size(24.dp)) {
-                                Icon(Icons.Default.MoreVert, contentDescription = "Options", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                                IconButton(onClick = { optionsLog = log }, modifier = Modifier.size(24.dp)) {
+                                    Icon(Icons.Default.MoreVert, contentDescription = "Options", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                                }
                             }
                         }
 
@@ -2321,6 +2374,10 @@ fun SleepLogSection(
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f))
+                                .then(
+                                    if (isPinned) Modifier.border(1.5.dp, BrandAmber.copy(alpha = 0.85f), RoundedCornerShape(10.dp))
+                                    else Modifier
+                                )
                                 .combinedClickable(
                                     onClick = { editingSleepLog = log },
                                     onLongClick = { optionsLog = log }
@@ -2336,9 +2393,6 @@ fun SleepLogSection(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    if (isPinned) {
-                                        Icon(Icons.Default.PushPin, contentDescription = "Pinned", tint = BrandAmber, modifier = Modifier.size(12.dp))
-                                    }
                                     Text(
                                         text = log.date,
                                         fontSize = 12.sp,
@@ -2366,8 +2420,18 @@ fun SleepLogSection(
                                 )
                             }
 
-                            IconButton(onClick = { optionsLog = log }, modifier = Modifier.size(24.dp)) {
-                                Icon(Icons.Default.MoreVert, contentDescription = "Options", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                if (isPinned) {
+                                    Icon(
+                                        Icons.Default.PushPin,
+                                        contentDescription = "Pinned",
+                                        tint = BrandAmber,
+                                        modifier = Modifier.rotate(-35f).size(13.dp)
+                                    )
+                                }
+                                IconButton(onClick = { optionsLog = log }, modifier = Modifier.size(24.dp)) {
+                                    Icon(Icons.Default.MoreVert, contentDescription = "Options", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                                }
                             }
                         }
 
@@ -2746,7 +2810,11 @@ fun TabletTrackerSection(viewModel: TrackWiseViewModel) {
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.2f), RoundedCornerShape(12.dp))
-                                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.1f), RoundedCornerShape(12.dp))
+                                    .border(
+                                        if (isPinned) 1.5.dp else 1.dp,
+                                        if (isPinned) BrandAmber.copy(alpha = 0.85f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.1f),
+                                        RoundedCornerShape(12.dp)
+                                    )
                                     .combinedClickable(
                                         onClick = { editingTabletReminder = reminder },
                                         onLongClick = { optionsReminder = reminder }
@@ -2764,9 +2832,6 @@ fun TabletTrackerSection(viewModel: TrackWiseViewModel) {
                                         modifier = Modifier.weight(1f)
                                     ) {
                                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            if (isPinned) {
-                                                Icon(Icons.Default.PushPin, contentDescription = "Pinned", tint = BrandAmber, modifier = Modifier.size(12.dp))
-                                            }
                                             Text(reminder.tabletName, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                                             Box(
                                                 modifier = Modifier
@@ -2792,11 +2857,21 @@ fun TabletTrackerSection(viewModel: TrackWiseViewModel) {
                                         }
                                     }
 
-                                    IconButton(
-                                        onClick = { optionsReminder = reminder },
-                                        modifier = Modifier.size(24.dp)
-                                    ) {
-                                        Icon(Icons.Default.MoreVert, contentDescription = "Options", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        if (isPinned) {
+                                            Icon(
+                                                Icons.Default.PushPin,
+                                                contentDescription = "Pinned",
+                                                tint = BrandAmber,
+                                                modifier = Modifier.rotate(-35f).size(13.dp)
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = { optionsReminder = reminder },
+                                            modifier = Modifier.size(24.dp)
+                                        ) {
+                                            Icon(Icons.Default.MoreVert, contentDescription = "Options", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                                        }
                                     }
                                 }
 
@@ -3238,7 +3313,11 @@ fun PeriodTrackerSection(viewModel: TrackWiseViewModel) {
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.2f), RoundedCornerShape(10.dp))
-                                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.1f), RoundedCornerShape(10.dp))
+                                    .border(
+                                        if (isPinned) 1.5.dp else 1.dp,
+                                        if (isPinned) BrandAmber.copy(alpha = 0.85f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.1f),
+                                        RoundedCornerShape(10.dp)
+                                    )
                                     .combinedClickable(
                                         onClick = {
                                             editingCycleId = cycle.id
@@ -3261,12 +3340,7 @@ fun PeriodTrackerSection(viewModel: TrackWiseViewModel) {
                                 Column(
                                     modifier = Modifier.weight(1f)
                                 ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        if (isPinned) {
-                                            Icon(Icons.Default.PushPin, contentDescription = "Pinned", tint = BrandAmber, modifier = Modifier.size(12.dp))
-                                        }
-                                        Text("Period Start: ${cycle.startDate}", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                                    }
+                                    Text("Period Start: ${cycle.startDate}", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                                     Text(
                                         text = "Bleeding: ${cycle.durationDays} days · Cycle: ${cycle.cycleLengthDays} days",
                                         fontSize = 11.sp,
@@ -3297,8 +3371,18 @@ fun PeriodTrackerSection(viewModel: TrackWiseViewModel) {
                                         )
                                     }
                                 }
-                                IconButton(onClick = { optionsCycle = cycle }, modifier = Modifier.size(28.dp)) {
-                                    Icon(Icons.Default.MoreVert, contentDescription = "Options", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    if (isPinned) {
+                                        Icon(
+                                            Icons.Default.PushPin,
+                                            contentDescription = "Pinned",
+                                            tint = BrandAmber,
+                                            modifier = Modifier.rotate(-35f).size(13.dp)
+                                        )
+                                    }
+                                    IconButton(onClick = { optionsCycle = cycle }, modifier = Modifier.size(28.dp)) {
+                                        Icon(Icons.Default.MoreVert, contentDescription = "Options", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                                    }
                                 }
                             }
                             if (optionsCycle?.id == cycle.id) {

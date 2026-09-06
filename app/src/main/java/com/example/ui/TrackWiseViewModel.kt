@@ -207,13 +207,32 @@ class TrackWiseViewModel(
                 actionFlags
             )
 
+            val swipeDismissIntent = android.content.Intent(context, com.example.receiver.ReminderReceiver::class.java).apply {
+                action = "com.example.action.NOTIFICATION_SWIPE_DISMISS"
+                putExtra("notification_id", notificationId)
+                putExtra("title", title)
+                putExtra("message", message)
+                putExtra("target_tab", targetTab)
+                putExtra("small_icon", smallIcon)
+                putExtra("task_id", taskId)
+                putExtra("tablet_id", tabletId)
+            }
+            val swipeDismissPendingIntent = android.app.PendingIntent.getBroadcast(
+                context,
+                notificationId + 5000,
+                swipeDismissIntent,
+                actionFlags
+            )
+
             val builder = androidx.core.app.NotificationCompat.Builder(context, "trackwise_notifications")
                 .setSmallIcon(smallIcon)
                 .setContentTitle(title)
                 .setContentText(message)
                 .setPriority(androidx.core.app.NotificationCompat.PRIORITY_HIGH)
                 .setVibrate(longArrayOf(0, 250, 100, 250))
+                .setOngoing(true)
                 .setAutoCancel(true)
+                .setDeleteIntent(swipeDismissPendingIntent)
                 .setContentIntent(pendingIntent)
 
             // Complete action
@@ -937,12 +956,47 @@ class TrackWiseViewModel(
             val iconId = context.resources.getIdentifier("ic_launcher", "mipmap", context.packageName)
             val smallIcon = if (iconId != 0) iconId else android.R.drawable.ic_dialog_info
 
+            val dismissIntent = android.content.Intent(context, com.example.receiver.ReminderReceiver::class.java).apply {
+                action = "com.example.action.NOTIFICATION_DISMISS"
+                putExtra("notification_id", BACKUP_NOTIF_ID + 1)
+            }
+            val dismissPendingIntent = android.app.PendingIntent.getBroadcast(
+                context,
+                BACKUP_NOTIF_ID + 1 + 4000,
+                dismissIntent,
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
+                    android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT
+                } else {
+                    android.app.PendingIntent.FLAG_UPDATE_CURRENT
+                }
+            )
+
+            val swipeDismissIntent = android.content.Intent(context, com.example.receiver.ReminderReceiver::class.java).apply {
+                action = "com.example.action.NOTIFICATION_SWIPE_DISMISS_BACKUP"
+                putExtra("notification_id", BACKUP_NOTIF_ID + 1)
+                putExtra("message", message)
+                putExtra("small_icon", smallIcon)
+            }
+            val swipeDismissPendingIntent = android.app.PendingIntent.getBroadcast(
+                context,
+                BACKUP_NOTIF_ID + 1 + 5000,
+                swipeDismissIntent,
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
+                    android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT
+                } else {
+                    android.app.PendingIntent.FLAG_UPDATE_CURRENT
+                }
+            )
+
             val builder = androidx.core.app.NotificationCompat.Builder(context, "trackwise_notifications")
                 .setSmallIcon(smallIcon)
                 .setContentTitle("Backup Completed")
                 .setContentText(message)
                 .setPriority(androidx.core.app.NotificationCompat.PRIORITY_HIGH)
+                .setOngoing(true)
                 .setAutoCancel(true)
+                .setDeleteIntent(swipeDismissPendingIntent)
+                .addAction(0, "Dismiss", dismissPendingIntent)
 
             notificationManager.notify(BACKUP_NOTIF_ID + 1, builder.build())
         } catch (e: Exception) {
@@ -2004,6 +2058,10 @@ class TrackWiseViewModel(
                 reminderDate = reminderDate ?: (if (reminderTime != null) deadline else null)
             )
             repository.insertTask(task)
+            val context = getApplication<Application>().applicationContext
+            if (task.remindMe && !task.completed) {
+                com.example.receiver.ReminderReceiver.scheduleTaskReminder(context, task)
+            }
             triggerFakeSync()
         }
     }
@@ -2054,9 +2112,13 @@ class TrackWiseViewModel(
                 completedAt = completedTimeStr
             )
             repository.insertTask(updated)
+            val context = getApplication<Application>().applicationContext
             if (updated.completed) {
                 playTaskCompletionSound()
                 autoDismissNotification(task.id, task.title)
+                com.example.receiver.ReminderReceiver.cancelTaskReminder(context, task.id)
+            } else if (updated.remindMe) {
+                com.example.receiver.ReminderReceiver.scheduleTaskReminder(context, updated)
             }
             val newState = UndoActionState(
                 type = "task",
@@ -2078,6 +2140,8 @@ class TrackWiseViewModel(
 
     fun deleteTask(taskId: String) {
         viewModelScope.launch(Dispatchers.IO) {
+            val context = getApplication<Application>().applicationContext
+            com.example.receiver.ReminderReceiver.cancelTaskReminder(context, taskId)
             repository.deleteTask(taskId)
             triggerFakeSync()
         }
@@ -3644,7 +3708,20 @@ class TrackWiseViewModel(
 
     fun updateTask(task: TaskEntity) {
         viewModelScope.launch(Dispatchers.IO) {
-            repository.insertTask(task)
+            val taskToSave = if (task.reminderTime != null && !task.remindMe) {
+                task.copy(remindMe = true)
+            } else if (task.reminderTime == null && task.remindMe) {
+                task.copy(remindMe = false)
+            } else {
+                task
+            }
+            repository.insertTask(taskToSave)
+            val context = getApplication<Application>().applicationContext
+            if (taskToSave.remindMe && !taskToSave.completed && !taskToSave.notes.contains("[ARCHIVED]")) {
+                com.example.receiver.ReminderReceiver.scheduleTaskReminder(context, taskToSave)
+            } else {
+                com.example.receiver.ReminderReceiver.cancelTaskReminder(context, taskToSave.id)
+            }
             triggerFakeSync()
         }
     }
@@ -5654,10 +5731,15 @@ class TrackWiseViewModel(
                     // Check Tasks
                     allTasks.value.forEach { task ->
                         if (task.remindMe && !task.completed && !task.notes.contains("[ARCHIVED]")) {
-                            val rDate = task.reminderDate?.take(10) ?: task.deadline.take(10)
+                            val rDate = if (!task.reminderDate.isNullOrBlank()) {
+                                Regex("\\d{4}-\\d{2}-\\d{2}").find(task.reminderDate!!)?.value ?: task.deadline.take(10)
+                            } else {
+                                task.deadline.take(10)
+                            }
                             val rTime = task.reminderTime?.trim()
-                            if (rDate == todayStr && rTime == currentTimeStr) {
-                                val key = "task-${task.id}-$rDate-$rTime"
+                            val rTime24 = com.example.receiver.ReminderReceiver.parseTo24HourTime(rTime)
+                            if (rDate == todayStr && (rTime24 == currentTimeStr || rTime == currentTimeStr)) {
+                                val key = "task-${task.id}-$rDate-${rTime24 ?: rTime}"
                                 if (!triggeredReminders.contains(key)) {
                                     triggeredReminders.add(key)
                                     addNotification(
@@ -5677,8 +5759,9 @@ class TrackWiseViewModel(
                         if (habit.remindMe) {
                             val rDate = habit.reminderDate?.take(10) ?: todayStr
                             val rTime = habit.reminderTime?.trim()
-                            if (rDate == todayStr && rTime == currentTimeStr) {
-                                val key = "habit-${habit.id}-$rDate-$rTime"
+                            val rTime24 = com.example.receiver.ReminderReceiver.parseTo24HourTime(rTime)
+                            if (rDate == todayStr && (rTime24 == currentTimeStr || rTime == currentTimeStr)) {
+                                val key = "habit-${habit.id}-$rDate-${rTime24 ?: rTime}"
                                 if (!triggeredReminders.contains(key)) {
                                     triggeredReminders.add(key)
                                     addNotification(

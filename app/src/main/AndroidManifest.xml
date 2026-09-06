@@ -78,6 +78,7 @@
                 <action android:name="com.example.action.NOTIFICATION_SNOOZE" />
                 <action android:name="com.example.action.NOTIFICATION_DISMISS" />
                 <action android:name="com.example.action.TRIGGER_SNOOZE" />
+                <action android:name="com.example.action.TASK_REMINDER" />
             </intent-filter>
         </receiver>
 

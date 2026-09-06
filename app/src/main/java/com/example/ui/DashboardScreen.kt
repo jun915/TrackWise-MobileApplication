@@ -19,6 +19,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -565,7 +566,8 @@ fun DashboardScreen(
                         viewModel.updateTask(task.copy(notes = newNotes))
                     },
                     onPostponeTask = { activePostponeTask = it },
-                    wishlistCount = allWishlist.size
+                    wishlistCount = allWishlist.size,
+                    onNavigate = onNavigate
                 )
             }
         }
@@ -1423,6 +1425,7 @@ fun PriorityItemsWidget(
     onPinTask: (TaskEntity) -> Unit,
     onPostponeTask: (TaskEntity) -> Unit,
     wishlistCount: Int,
+    onNavigate: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val today = TrackWiseUtils.getTodayString()
@@ -1455,7 +1458,7 @@ fun PriorityItemsWidget(
                     )
                 }
                 Text(
-                    text = "OVERVIEW RUNWAY",
+                    text = "Task Runways",
                     fontSize = 12.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = BrandRose,
@@ -1505,6 +1508,7 @@ fun PriorityItemsWidget(
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     tasks.forEach { task ->
+                        val isPinned = task.notes.contains("[PINNED]")
                         val isOverdue = task.deadline < today && !task.completed
                         var xpTrigger by remember(task.id) { mutableStateOf(0) }
                         var xpAmount by remember(task.id) { mutableStateOf(0) }
@@ -1558,18 +1562,15 @@ fun PriorityItemsWidget(
                                         .fillMaxWidth()
                                         .background(gradientBrush, RoundedCornerShape(16.dp))
                                         .border(
-                                            1.dp,
-                                            if (isOverdue) BrandRose.copy(alpha = 0.2f)
+                                            if (isPinned) 1.5.dp else 1.dp,
+                                            if (isPinned) BrandAmber.copy(alpha = 0.85f)
+                                            else if (isOverdue) BrandRose.copy(alpha = 0.2f)
                                             else if (task.completed) Color.Transparent
                                             else MaterialTheme.colorScheme.outline.copy(alpha = 0.12f),
                                             RoundedCornerShape(16.dp)
                                         )
                                         .clickable {
-                                            val nextCompleted = !task.completed
-                                            val todayStr = com.example.utils.TrackWiseUtils.getTodayString()
-                                            xpAmount = com.example.utils.TrackWiseUtils.calculateDynamicTaskXp(task, nextCompleted, todayStr, wishlistCount)
-                                            xpTrigger++
-                                            onToggleTask(task)
+                                            onNavigate("workspace")
                                         }
                                 ) {
                                     Column(modifier = Modifier.padding(14.dp)) {
@@ -1669,10 +1670,11 @@ fun PriorityItemsWidget(
                                             }
                                         }
 
-                                        if (task.notes.isNotBlank()) {
+                                        val cleanNotes = task.notes.replace(Regex("\\[PINNED.*?\\]"), "").replace("[ARCHIVED]", "").trim()
+                                        if (cleanNotes.isNotBlank()) {
                                             Spacer(modifier = Modifier.height(4.dp))
                                             Text(
-                                                text = "📝 ${task.notes}",
+                                                text = "📝 $cleanNotes",
                                                 fontSize = 11.sp,
                                                 fontWeight = FontWeight.Medium,
                                                 color = BrandViolet.copy(alpha = 0.8f),
@@ -1758,6 +1760,18 @@ fun PriorityItemsWidget(
                                         }
                                     }
                                 }
+                            }
+                            if (isPinned) {
+                                Icon(
+                                    imageVector = Icons.Default.PushPin,
+                                    contentDescription = "Pinned",
+                                    tint = BrandAmber,
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(top = 8.dp, end = 8.dp)
+                                        .rotate(-35f)
+                                        .size(13.dp)
+                                )
                             }
                         }
                     }

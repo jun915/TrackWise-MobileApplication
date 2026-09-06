@@ -34,6 +34,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.*
 import androidx.compose.ui.graphics.graphicsLayer
 import kotlinx.coroutines.launch
@@ -482,7 +483,14 @@ fun AnalyticsScreen(
                             }
                         }
 
-                        // Chart 2: Habit Category Distribution Card
+                        // Chart 2: Folder-Wise Habit Streaks Card
+                        item {
+                            AnimatedTileContainer {
+                                HabitFolderStreakCard(habits = habits)
+                            }
+                        }
+
+                        // Chart 3: Habit Category Distribution Card
                         item {
                             AnimatedTileContainer {
                                 HabitCategoryDistributionCard(habits = habits)
@@ -984,6 +992,11 @@ private fun oldAnalyticsScreenStub(
                     HabitStreakCard(habits = habits)
                 }
 
+                // --- 1.1 Folder-Wise Habit Streaks Chart ---
+                item {
+                    HabitFolderStreakCard(habits = habits)
+                }
+
                 // --- 2. Completed Tasks + Habits Day of Week / Month / Year Chart ---
                 item {
                     CompletionsTrackerCard(tasks = tasks, habits = habits)
@@ -1126,6 +1139,496 @@ fun HabitStreakCard(habits: List<HabitEntity>) {
                                         .clip(RoundedCornerShape(7.dp))
                                         .background(Brush.horizontalGradient(listOf(BrandViolet, BrandPink)))
                                 )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ==========================================
+// 1.1 Folder-Wise Habit Streaks Chart
+// ==========================================
+data class HabitFolderStreakInfo(
+    val folderName: String,
+    val habits: List<HabitEntity>,
+    val totalStreak: Int,
+    val bestStreak: Int,
+    val avgStreak: Float,
+    val activeHabitsCount: Int,
+    val bestHabitName: String,
+    val color: Color
+)
+
+private fun getFolderStreakColor(folderName: String): Color {
+    return when (folderName.lowercase().trim()) {
+        "work" -> Color(0xFF3B82F6) // Blue
+        "personal" -> Color(0xFF10B981) // Emerald
+        "fitness", "health", "workout" -> Color(0xFFFF8A3D) // Orange
+        "learning", "study", "education" -> Color(0xFFA855F7) // Purple
+        "wellness", "mindfulness", "mindset" -> Color(0xFF818CF8) // Indigo
+        "finance", "wealth", "money" -> Color(0xFF2DD4BF) // Teal
+        "productivity", "routine" -> Color(0xFFEC4899) // Pink
+        "inbox", "others", "general" -> Color(0xFF64748B) // Slate
+        else -> {
+            val palette = listOf(
+                Color(0xFFF59E0B), // Amber
+                Color(0xFF8B5CF6), // Violet
+                Color(0xFF06B6D4), // Cyan
+                Color(0xFF10B981), // Emerald
+                Color(0xFFF43F5E), // Rose
+                Color(0xFF3B82F6), // Blue
+                Color(0xFFD97706), // Orange
+                Color(0xFF84CC16)  // Lime
+            )
+            val index = kotlin.math.abs(folderName.hashCode()) % palette.size
+            palette[index]
+        }
+    }
+}
+
+@Composable
+fun HabitFolderStreakCard(habits: List<HabitEntity>) {
+    var metricMode by remember { mutableStateOf("TOTAL") } // "TOTAL", "BEST", "AVG"
+    var expandedFolder by remember { mutableStateOf<String?>(null) }
+
+    val folderStreakList = remember(habits) {
+        val folderMap = mutableMapOf<String, MutableList<HabitEntity>>()
+        habits.forEach { habit ->
+            val sections = habit.section.split(",")
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+            val folders = if (sections.isEmpty() || (sections.size == 1 && sections[0].equals("Others", ignoreCase = true))) {
+                if (habit.category.isNotBlank() && !habit.category.equals("Others", ignoreCase = true)) {
+                    listOf(habit.category.trim())
+                } else if (sections.isNotEmpty()) {
+                    sections
+                } else {
+                    listOf("General")
+                }
+            } else {
+                sections
+            }
+
+            folders.forEach { folder ->
+                val formatted = folder.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.ROOT) else it.toString() }
+                folderMap.getOrPut(formatted) { mutableListOf() }.add(habit)
+            }
+        }
+
+        folderMap.map { (folderName, folderHabits) ->
+            val total = folderHabits.sumOf { it.streak }
+            val best = folderHabits.maxOfOrNull { it.streak } ?: 0
+            val avg = if (folderHabits.isNotEmpty()) folderHabits.map { it.streak }.average().toFloat() else 0f
+            val topHabit = folderHabits.maxByOrNull { it.streak }?.name ?: "None"
+            val color = getFolderStreakColor(folderName)
+
+            HabitFolderStreakInfo(
+                folderName = folderName,
+                habits = folderHabits.sortedByDescending { it.streak },
+                totalStreak = total,
+                bestStreak = best,
+                avgStreak = avg,
+                activeHabitsCount = folderHabits.size,
+                bestHabitName = topHabit,
+                color = color
+            )
+        }
+    }
+
+    val sortedFolders = remember(folderStreakList, metricMode) {
+        when (metricMode) {
+            "TOTAL" -> folderStreakList.sortedByDescending { it.totalStreak }
+            "BEST" -> folderStreakList.sortedByDescending { it.bestStreak }
+            "AVG" -> folderStreakList.sortedByDescending { it.avgStreak }
+            else -> folderStreakList.sortedByDescending { it.totalStreak }
+        }
+    }
+
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.15f), RoundedCornerShape(20.dp)),
+        shape = RoundedCornerShape(20.dp)
+    ) {
+        Column(modifier = Modifier.padding(18.dp)) {
+            // Header Row
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 12.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Folder,
+                        contentDescription = null,
+                        tint = BrandOrange,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = "FOLDER-WISE HABIT STREAKS",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = BrandOrange
+                    )
+                }
+
+                if (sortedFolders.isNotEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(BrandOrange.copy(alpha = 0.12f))
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = "${sortedFolders.size} Folders",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = BrandOrange
+                        )
+                    }
+                }
+            }
+
+            if (sortedFolders.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(110.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "No habits found. Create habits and assign them to folders to see streaks!",
+                        fontSize = 12.sp,
+                        color = Color.Gray,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            } else {
+                // Top KPI Summary Cards
+                val totalCumulativeStreak = remember(folderStreakList) { folderStreakList.sumOf { it.totalStreak } }
+                val leadingFolder = remember(sortedFolders) { sortedFolders.firstOrNull() }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    // Top Folder Badge
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                            Text(
+                                text = "TOP FOLDER",
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = leadingFolder?.folderName ?: "N/A",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                color = leadingFolder?.color ?: BrandOrange
+                            )
+                            Text(
+                                text = "🔥 ${leadingFolder?.totalStreak ?: 0}d total",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                            )
+                        }
+                    }
+
+                    // Combined Streaks
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                            Text(
+                                text = "TOTAL STREAKS",
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "🔥 $totalCumulativeStreak days",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = BrandAmber
+                            )
+                            Text(
+                                text = "across all folders",
+                                fontSize = 10.sp,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                            )
+                        }
+                    }
+                }
+
+                // Metric Toggle Chips (Total vs Peak vs Average)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(
+                        "TOTAL" to "Total Streak",
+                        "BEST" to "Peak Streak",
+                        "AVG" to "Avg Streak"
+                    ).forEach { (mode, label) ->
+                        val isSelected = metricMode == mode
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    if (isSelected) BrandOrange.copy(alpha = 0.15f)
+                                    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+                                )
+                                .clickable { metricMode = mode }
+                                .padding(vertical = 6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label,
+                                fontSize = 10.sp,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (isSelected) BrandOrange else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                            )
+                        }
+                    }
+                }
+
+                // Dynamic Bar Chart with Max Value Scaling
+                val maxMetricValue = remember(sortedFolders, metricMode) {
+                    max(
+                        1f,
+                        when (metricMode) {
+                            "TOTAL" -> sortedFolders.maxOfOrNull { it.totalStreak.toFloat() } ?: 1f
+                            "BEST" -> sortedFolders.maxOfOrNull { it.bestStreak.toFloat() } ?: 1f
+                            "AVG" -> sortedFolders.maxOfOrNull { it.avgStreak } ?: 1f
+                            else -> 1f
+                        }
+                    )
+                }
+
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.animateContentSize()
+                ) {
+                    sortedFolders.forEach { item ->
+                        val metricValue = when (metricMode) {
+                            "TOTAL" -> item.totalStreak.toFloat()
+                            "BEST" -> item.bestStreak.toFloat()
+                            "AVG" -> item.avgStreak
+                            else -> item.totalStreak.toFloat()
+                        }
+                        val ratio = (metricValue / maxMetricValue).coerceIn(0.04f, 1f)
+                        val isExpanded = expandedFolder == item.folderName
+
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (isExpanded) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f) else Color.Transparent)
+                                .clickable {
+                                    expandedFolder = if (isExpanded) null else item.folderName
+                                }
+                                .padding(vertical = 4.dp, horizontal = if (isExpanded) 8.dp else 0.dp),
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            // Row with Folder Info & Value
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(22.dp)
+                                            .clip(CircleShape)
+                                            .background(item.color.copy(alpha = 0.15f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Folder,
+                                            contentDescription = null,
+                                            tint = item.color,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                    }
+
+                                    Text(
+                                        text = item.folderName,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+
+                                    Text(
+                                        text = "· ${item.activeHabitsCount} habit${if (item.activeHabitsCount > 1) "s" else ""}",
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+                                    )
+                                }
+
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    val valueStr = when (metricMode) {
+                                        "TOTAL" -> "🔥 ${item.totalStreak}d"
+                                        "BEST" -> "🔥 ${item.bestStreak}d peak"
+                                        "AVG" -> "🔥 ${String.format(Locale.ROOT, "%.1f", item.avgStreak)}d avg"
+                                        else -> "${item.totalStreak}d"
+                                    }
+                                    Text(
+                                        text = valueStr,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = item.color
+                                    )
+                                    Icon(
+                                        imageVector = if (isExpanded) Icons.Default.ArrowDropUp else Icons.Default.ArrowDropDown,
+                                        contentDescription = "Expand habits",
+                                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+
+                            // Horizontal Animated Bar Graph
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(12.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(ratio)
+                                        .fillMaxHeight()
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(
+                                            Brush.horizontalGradient(
+                                                colors = listOf(
+                                                    item.color,
+                                                    item.color.copy(alpha = 0.75f)
+                                                )
+                                            )
+                                        )
+                                )
+                            }
+
+                            // Subtitle with Best Habit info
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Best: ${item.bestHabitName} (${item.bestStreak}d)",
+                                    fontSize = 10.sp,
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+
+                                Text(
+                                    text = if (isExpanded) "Tap to collapse" else "Tap to inspect",
+                                    fontSize = 9.sp,
+                                    color = item.color.copy(alpha = 0.8f),
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+
+                            // Expandable Breakdown of Habits inside this Folder
+                            if (isExpanded) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 4.dp, bottom = 4.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(MaterialTheme.colorScheme.surface)
+                                        .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.1f), RoundedCornerShape(8.dp))
+                                        .padding(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    item.habits.forEach { habit ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                modifier = Modifier.weight(1f)
+                                            ) {
+                                                Text(
+                                                    text = habit.icon.ifBlank { "⭐" },
+                                                    fontSize = 13.sp
+                                                )
+                                                Text(
+                                                    text = habit.name,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .clip(RoundedCornerShape(4.dp))
+                                                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                                                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                                                ) {
+                                                    Text(
+                                                        text = habit.frequency.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.ROOT) else it.toString() },
+                                                        fontSize = 9.sp,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+
+                                                Text(
+                                                    text = "🔥 ${habit.streak}d",
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = BrandOrange
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -7712,7 +8215,7 @@ fun StockInvestmentPieChart(trades: List<StockTradeEntity>) {
             ) {
                 Column {
                     Text(
-                        text = "Stock Asset Allocation 🍕",
+                        text = "Asset Allocation 🍕",
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary

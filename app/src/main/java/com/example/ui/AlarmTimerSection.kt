@@ -1210,11 +1210,34 @@ fun StopwatchSubSection() {
 
 @Composable
 fun TasbihSubSection() {
+    val context = LocalContext.current
     var count by rememberSaveable { mutableStateOf(0) }
     var cycles by rememberSaveable { mutableStateOf(0) }
     var targetLimitText by rememberSaveable { mutableStateOf("33") }
     
     val targetLimit = targetLimitText.toIntOrNull() ?: 0
+    
+    val triggerVibration = { duration: Long ->
+        try {
+            val vibrator = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                val vm = context.getSystemService(android.content.Context.VIBRATOR_MANAGER_SERVICE) as android.os.VibratorManager
+                vm.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                context.getSystemService(android.content.Context.VIBRATOR_SERVICE) as android.os.Vibrator
+            }
+            if (vibrator.hasVibrator()) {
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                    vibrator.vibrate(android.os.VibrationEffect.createOneShot(duration, android.os.VibrationEffect.DEFAULT_AMPLITUDE))
+                } else {
+                    @Suppress("DEPRECATION")
+                    vibrator.vibrate(duration)
+                }
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
     
     Column(
         modifier = Modifier
@@ -1300,6 +1323,11 @@ fun TasbihSubSection() {
                         if (targetLimit > 0 && count >= targetLimit) {
                             cycles++
                             count = 0
+                            // Distinct, longer vibration (150ms) indicating set is completed
+                            triggerVibration(150L)
+                        } else {
+                            // Subtly click (20ms) on each standard tap so they know they tapped
+                            triggerVibration(20L)
                         }
                     },
                 shape = CircleShape,

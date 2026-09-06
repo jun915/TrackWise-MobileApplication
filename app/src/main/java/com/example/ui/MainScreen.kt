@@ -610,6 +610,7 @@ fun MainScreen(
                             navigateTo(tab)
                             viewModel.setWorkspaceSubTab(subTab)
                         },
+                        onSearchClick = { showGlobalSearchDialog = true },
                         showMenuIcon = !isTablet
                     )
                 }
@@ -2169,7 +2170,8 @@ fun MainScreen(
                     repeatType = repeatTypeVal,
                     reminderDate = reminderDateVal,
                     notes = notesVal,
-                    subtasksJson = subtasksJsonVal
+                    subtasksJson = subtasksJsonVal,
+                    remindMe = !reminderTimeVal.isNullOrBlank()
                 )
                 viewModel.updateTask(updatedTask)
             } else {
@@ -2221,6 +2223,7 @@ fun HeaderToolbar(
     onMenuClick: () -> Unit,
     onNavigateToDashboard: () -> Unit,
     onNavigateToSubTab: (String, Int) -> Unit,
+    onSearchClick: () -> Unit,
     showMenuIcon: Boolean = true
 ) {
     val activeSubTab by viewModel.workspaceSubTab.collectAsState()
@@ -2298,6 +2301,20 @@ fun HeaderToolbar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
+            IconButton(
+                onClick = onSearchClick,
+                modifier = Modifier
+                    .size(40.dp)
+                    .testTag("top_search_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Search,
+                    contentDescription = "Search",
+                    tint = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+
             IconButton(
                 onClick = {
                     onNavigateToSubTab("health", -1)
@@ -2908,22 +2925,6 @@ fun LeftDrawerPane(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Search icon
-                    IconButton(
-                        onClick = {
-                            onSearchClick()
-                            onClose()
-                        },
-                        modifier = Modifier.size(36.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Search,
-                            contentDescription = "Search",
-                            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-
                     // Notification Bell Icon with Badge
                     val notifications by viewModel.notifications.collectAsState()
                     BadgedBox(
@@ -4291,41 +4292,28 @@ fun ModernLoadingTilesEffect(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
-    key(key) {
-        var visible by remember { mutableStateOf(false) }
-        LaunchedEffect(Unit) {
-            visible = true
-        }
-        val alpha by animateFloatAsState(
-            targetValue = if (visible) 1f else 0f,
-            animationSpec = tween(durationMillis = 300, easing = LinearOutSlowInEasing)
-        )
-        val scale by animateFloatAsState(
-            targetValue = if (visible) 1f else 0.96f,
-            animationSpec = spring(
-                dampingRatio = Spring.DampingRatioLowBouncy,
-                stiffness = Spring.StiffnessMediumLow
-            )
-        )
-        val translationY by animateFloatAsState(
-            targetValue = if (visible) 0f else 24f,
-            animationSpec = spring(
-                dampingRatio = Spring.DampingRatioLowBouncy,
-                stiffness = Spring.StiffnessMediumLow
-            )
-        )
-        Box(
-            modifier = modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    this.alpha = alpha
-                    this.scaleX = scale
-                    this.scaleY = scale
-                    this.translationY = translationY
-                }
-        ) {
-            content()
-        }
+    var visible by remember(key) { mutableStateOf(false) }
+    LaunchedEffect(key) {
+        visible = true
+    }
+    val alpha by animateFloatAsState(
+        targetValue = if (visible) 1f else 0f,
+        animationSpec = tween(durationMillis = 150, easing = LinearOutSlowInEasing)
+    )
+    val scale by animateFloatAsState(
+        targetValue = if (visible) 1f else 0.98f,
+        animationSpec = tween(durationMillis = 150, easing = LinearOutSlowInEasing)
+    )
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                this.alpha = alpha
+                this.scaleX = scale
+                this.scaleY = scale
+            }
+    ) {
+        content()
     }
 }
 

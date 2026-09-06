@@ -15,6 +15,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -765,7 +766,7 @@ fun ArchivedItemRow(
                 width = if (isSelected || isPinned) 1.5.dp else 1.dp,
                 color = when {
                     isSelected -> BrandViolet
-                    isPinned -> BrandAmber.copy(alpha = 0.5f)
+                    isPinned -> BrandAmber.copy(alpha = 0.85f)
                     else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.1f)
                 },
                 shape = RoundedCornerShape(16.dp)
@@ -775,101 +776,103 @@ fun ArchivedItemRow(
                 onLongClick = onLongClick
             )
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            // Checkbox in selection mode or checkmark indicator
-            if (isSelectionMode || isSelected) {
-                Checkbox(
-                    checked = isSelected,
-                    onCheckedChange = { onClick() },
-                    colors = CheckboxDefaults.colors(
-                        checkedColor = BrandViolet,
-                        uncheckedColor = MaterialTheme.colorScheme.outline
-                    ),
-                    modifier = Modifier.size(24.dp)
-                )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .size(24.dp)
-                        .background(categoryColor.copy(alpha = 0.12f), CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Check,
-                        contentDescription = "Completed icon",
-                        tint = categoryColor,
-                        modifier = Modifier.size(14.dp)
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                // Checkbox in selection mode or checkmark indicator
+                if (isSelectionMode || isSelected) {
+                    Checkbox(
+                        checked = isSelected,
+                        onCheckedChange = { onClick() },
+                        colors = CheckboxDefaults.colors(
+                            checkedColor = BrandViolet,
+                            uncheckedColor = MaterialTheme.colorScheme.outline
+                        ),
+                        modifier = Modifier.size(24.dp)
                     )
-                }
-            }
-
-            // Info Column
-            Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    if (isPinned) {
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(24.dp)
+                            .background(categoryColor.copy(alpha = 0.12f), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
                         Icon(
-                            imageVector = Icons.Default.PushPin,
-                            contentDescription = "Pinned",
-                            tint = BrandAmber,
+                            imageVector = Icons.Default.Check,
+                            contentDescription = "Completed icon",
+                            tint = categoryColor,
                             modifier = Modifier.size(14.dp)
                         )
                     }
+                }
+
+                // Info Column
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = item.title,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
-                }
-                Spacer(modifier = Modifier.height(2.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .background(categoryColor.copy(alpha = 0.1f), RoundedCornerShape(4.dp))
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Text(
-                            text = item.category.uppercase(),
-                            fontSize = 8.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = categoryColor
-                        )
+                        Box(
+                            modifier = Modifier
+                                .background(categoryColor.copy(alpha = 0.1f), RoundedCornerShape(4.dp))
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = item.category.uppercase(),
+                                fontSize = 8.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = categoryColor
+                            )
+                        }
+                        if (item.details.isNotEmpty()) {
+                            Text(
+                                text = "• ${item.details}",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+                            )
+                        }
                     }
-                    if (item.details.isNotEmpty()) {
-                        Text(
-                            text = "• ${item.details}",
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
-                        )
-                    }
+                }
+
+                // Date of Completion
+                Column(horizontalAlignment = Alignment.End) {
+                    Icon(
+                        imageVector = Icons.Default.DateRange,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f),
+                        modifier = Modifier.size(12.dp)
+                    )
+                    Text(
+                        text = item.dateCompleted,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                    )
                 }
             }
 
-            // Date of Completion
-            Column(horizontalAlignment = Alignment.End) {
+            if (isPinned) {
                 Icon(
-                    imageVector = Icons.Default.DateRange,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f),
-                    modifier = Modifier.size(12.dp)
-                )
-                Text(
-                    text = item.dateCompleted,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                    imageVector = Icons.Default.PushPin,
+                    contentDescription = "Pinned",
+                    tint = BrandAmber,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 8.dp, end = 8.dp)
+                        .rotate(-35f)
+                        .size(13.dp)
                 )
             }
         }

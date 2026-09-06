@@ -3,6 +3,7 @@ package com.example.ui
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -29,6 +30,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -865,68 +867,76 @@ fun NoteStickyCard(
     Card(
         shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(containerColor = cardColor),
+        border = if (note.isPinned) BorderStroke(1.5.dp, BrandAmber.copy(alpha = 0.9f)) else null,
         elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
         modifier = Modifier
             .fillMaxWidth()
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
     ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Text(
-                    text = if (note.title.isBlank()) "Untitled" else note.title,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.Black.copy(alpha = 0.85f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                if (note.isPinned) {
-                    Icon(
-                        Icons.Default.PushPin,
-                        contentDescription = "Pinned",
-                        modifier = Modifier.size(16.dp),
-                        tint = Color.Black.copy(alpha = 0.6f)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (note.title.isBlank()) "Untitled" else note.title,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.Black.copy(alpha = 0.85f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
+                }
+
+                if (note.content.isNotBlank()) {
+                    Text(
+                        text = parseMarkdownToAnnotatedString(note.content),
+                        fontSize = 13.sp,
+                        color = Color.Black.copy(alpha = 0.75f),
+                        maxLines = 4,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = note.updatedAt.take(10),
+                        fontSize = 11.sp,
+                        color = Color.Black.copy(alpha = 0.5f)
+                    )
+                    if (note.reminderDate != null) {
+                        Icon(
+                            Icons.Default.Alarm,
+                            contentDescription = "Reminder",
+                            modifier = Modifier.size(14.dp),
+                            tint = Color.Black.copy(alpha = 0.6f)
+                        )
+                    }
                 }
             }
 
-            if (note.content.isNotBlank()) {
-                Text(
-                    text = parseMarkdownToAnnotatedString(note.content),
-                    fontSize = 13.sp,
-                    color = Color.Black.copy(alpha = 0.75f),
-                    maxLines = 4,
-                    overflow = TextOverflow.Ellipsis
+            if (note.isPinned) {
+                Icon(
+                    imageVector = Icons.Default.PushPin,
+                    contentDescription = "Pinned",
+                    tint = BrandAmber,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 8.dp, end = 8.dp)
+                        .rotate(-35f)
+                        .size(13.dp)
                 )
-            }
-
-            Spacer(modifier = Modifier.height(4.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = note.updatedAt.take(10),
-                    fontSize = 11.sp,
-                    color = Color.Black.copy(alpha = 0.5f)
-                )
-                if (note.reminderDate != null) {
-                    Icon(
-                        Icons.Default.Alarm,
-                        contentDescription = "Reminder",
-                        modifier = Modifier.size(14.dp),
-                        tint = Color.Black.copy(alpha = 0.6f)
-                    )
-                }
             }
         }
     }

@@ -39,6 +39,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -916,13 +917,18 @@ fun TaskCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(gradientBrush, RoundedCornerShape(16.dp))
-                .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.12f), RoundedCornerShape(16.dp))
+                .border(
+                    width = if (isPinned) 1.5.dp else 1.dp,
+                    color = if (isPinned) BrandAmber.copy(alpha = 0.85f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.12f),
+                    shape = RoundedCornerShape(16.dp)
+                )
                 .combinedClickable(
                     onClick = { viewModel.openEditTaskSheet(task) },
                     onLongClick = { showLongPressMenu = true }
                 )
         ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+            Box(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.Top
@@ -1009,10 +1015,11 @@ fun TaskCard(
                     }
                     
                     // Task Notes
-                    if (task.notes.isNotBlank() && !task.notes.contains("[PINNED]")) {
+                    val cleanNotes = task.notes.replace(Regex("\\[PINNED.*?\\]"), "").replace("[ARCHIVED]", "").trim()
+                    if (cleanNotes.isNotBlank()) {
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "📝 ${task.notes.replace("[PINNED]", "")}",
+                            text = "📝 $cleanNotes",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium,
                             color = if (task.completed) tileTextColor.copy(alpha = 0.5f) else adaptiveBrandViolet
@@ -1268,6 +1275,19 @@ fun TaskCard(
                 }
             }
         }
+        if (isPinned) {
+            Icon(
+                imageVector = Icons.Default.PushPin,
+                contentDescription = "Pinned",
+                tint = BrandAmber,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 8.dp, end = 8.dp)
+                    .rotate(-35f)
+                    .size(13.dp)
+            )
+        }
+        }
     }
 
         DropdownMenu(
@@ -1330,6 +1350,7 @@ fun HabitSection(
     val focusManager = LocalFocusManager.current
     val habits by viewModel.allHabits.collectAsState()
     val badHabits by viewModel.badHabits.collectAsState()
+    val pinnedHabitIds by viewModel.pinnedHabitIds.collectAsState()
     var showForm by remember { mutableStateOf(false) }
     var habitModeTab by remember { mutableStateOf(0) } // 0 = Good Habits, 1 = Bad Habits (Break)
     var badHabitNameInput by remember { mutableStateOf("") }
@@ -1744,18 +1765,28 @@ fun HabitSection(
                 }
             }
         } else {
-            val groupedHabitEntries = remember(filteredHabits, selectedFolder) {
+            val groupedHabitEntries = remember(filteredHabits, selectedFolder, pinnedHabitIds) {
                 if (selectedFolder != null) {
-                    listOf(selectedFolder!! to filteredHabits.sortedBy { habit ->
-                        com.example.receiver.ReminderReceiver.parseTo24HourTime(habit.reminderTime) ?: "23:59"
-                    })
+                    listOf(selectedFolder!! to filteredHabits.sortedWith(
+                        compareBy<HabitEntity> { habit ->
+                            val isPinned = pinnedHabitIds.contains(habit.id) || habit.notes.contains("[PINNED]")
+                            !isPinned
+                        }.thenBy { habit ->
+                            com.example.receiver.ReminderReceiver.parseTo24HourTime(habit.reminderTime) ?: "23:59"
+                        }
+                    ))
                 } else {
                     filteredHabits.groupBy { habit ->
                         habit.section.split(",").firstOrNull { it.isNotBlank() } ?: "Inbox"
                     }.entries.sortedByDescending { it.value.size }.map { entry ->
-                        entry.key to entry.value.sortedBy { habit ->
-                            com.example.receiver.ReminderReceiver.parseTo24HourTime(habit.reminderTime) ?: "23:59"
-                        }
+                        entry.key to entry.value.sortedWith(
+                            compareBy<HabitEntity> { habit ->
+                                val isPinned = pinnedHabitIds.contains(habit.id) || habit.notes.contains("[PINNED]")
+                                !isPinned
+                            }.thenBy { habit ->
+                                com.example.receiver.ReminderReceiver.parseTo24HourTime(habit.reminderTime) ?: "23:59"
+                            }
+                        )
                     }
                 }
             }
@@ -2206,7 +2237,11 @@ fun HabitCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(gradientBrush, RoundedCornerShape(16.dp))
-                .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.12f), RoundedCornerShape(16.dp))
+                .border(
+                    width = if (isPinned) 1.5.dp else 1.dp,
+                    color = if (isPinned) BrandAmber.copy(alpha = 0.85f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.12f),
+                    shape = RoundedCornerShape(16.dp)
+                )
                 .combinedClickable(
                     onClick = { onHabitClick(habit) },
                     onLongClick = { showLongPressMenu = true }
@@ -2368,6 +2403,18 @@ fun HabitCard(
                     }
                 }
             }
+        }
+        if (isPinned) {
+            Icon(
+                imageVector = Icons.Default.PushPin,
+                contentDescription = "Pinned",
+                tint = BrandAmber,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 8.dp, end = 8.dp)
+                    .rotate(-35f)
+                    .size(13.dp)
+            )
         }
 
         DropdownMenu(
@@ -2870,7 +2917,7 @@ fun WishlistSection(viewModel: TrackWiseViewModel) {
                             .fillMaxWidth()
                             .border(
                                 width = if (isPinned) 1.5.dp else 1.dp,
-                                color = if (isPinned) BrandAmber.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.15f),
+                                color = if (isPinned) BrandAmber.copy(alpha = 0.85f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.15f),
                                 shape = RoundedCornerShape(16.dp)
                             )
                             .combinedClickable(
@@ -2878,45 +2925,36 @@ fun WishlistSection(viewModel: TrackWiseViewModel) {
                                 onLongClick = { showLongPressMenuForWish = item }
                             )
                     ) {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(24.dp)
-                                .border(
-                                    2.dp,
-                                    if (item.purchased) BrandGreen else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.4f),
-                                    CircleShape
-                                )
-                                .background(
-                                    if (item.purchased) BrandGreen.copy(alpha = 0.2f) else Color.Transparent,
-                                    CircleShape
-                                )
-                                .clickable { viewModel.toggleWishPurchased(item) },
-                            contentAlignment = Alignment.Center
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier.padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            if (item.purchased) {
-                                Icon(Icons.Default.Check, contentDescription = null, tint = BrandGreen, modifier = Modifier.size(16.dp))
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.width(12.dp))
-
-                        Column(
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (isPinned) {
-                                    Icon(
-                                        imageVector = Icons.Default.PushPin,
-                                        contentDescription = "Pinned",
-                                        tint = BrandAmber,
-                                        modifier = Modifier.size(14.dp)
+                            Box(
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .border(
+                                        2.dp,
+                                        if (item.purchased) BrandGreen else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.4f),
+                                        CircleShape
                                     )
-                                    Spacer(modifier = Modifier.width(4.dp))
+                                    .background(
+                                        if (item.purchased) BrandGreen.copy(alpha = 0.2f) else Color.Transparent,
+                                        CircleShape
+                                    )
+                                    .clickable { viewModel.toggleWishPurchased(item) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (item.purchased) {
+                                    Icon(Icons.Default.Check, contentDescription = null, tint = BrandGreen, modifier = Modifier.size(16.dp))
                                 }
+                            }
+
+                            Spacer(modifier = Modifier.width(12.dp))
+
+                            Column(
+                                modifier = Modifier.weight(1f)
+                            ) {
                                 Text(
                                     text = item.title,
                                     fontSize = 15.sp,
@@ -2924,16 +2962,29 @@ fun WishlistSection(viewModel: TrackWiseViewModel) {
                                     textDecoration = if (item.purchased) TextDecoration.LineThrough else TextDecoration.None,
                                     color = if (item.purchased) MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f) else MaterialTheme.colorScheme.onBackground
                                 )
+                                Text(
+                                    text = "₹${item.price} · ${item.priority.uppercase()} Priority",
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
+                                )
                             }
-                            Text(
-                                text = "₹${item.price} · ${item.priority.uppercase()} Priority",
-                                fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
+                        }
+
+                        if (isPinned) {
+                            Icon(
+                                imageVector = Icons.Default.PushPin,
+                                contentDescription = "Pinned",
+                                tint = BrandAmber,
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(top = 8.dp, end = 8.dp)
+                                    .rotate(-35f)
+                                    .size(13.dp)
                             )
                         }
                     }
+                    }
                 }
-            }
 
             DropdownMenu(
                 expanded = showLongPressMenuForWish?.id == item.id,
@@ -4120,7 +4171,7 @@ fun BirthdaySection(viewModel: TrackWiseViewModel) {
                                     .fillMaxWidth()
                                     .border(
                                         width = if (daysLeft == 0) 2.dp else if (bday.isPinned) 1.5.dp else 1.dp,
-                                        color = if (daysLeft == 0) BrandAmber else if (bday.isPinned) BrandAmber.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.15f),
+                                        color = if (daysLeft == 0) BrandAmber else if (bday.isPinned) BrandAmber.copy(alpha = 0.85f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.15f),
                                         shape = RoundedCornerShape(16.dp)
                                     )
                                     .combinedClickable(
@@ -4143,15 +4194,6 @@ fun BirthdaySection(viewModel: TrackWiseViewModel) {
                                             verticalAlignment = Alignment.CenterVertically,
                                             modifier = Modifier.fillMaxWidth()
                                         ) {
-                                            if (bday.isPinned) {
-                                                Icon(
-                                                    imageVector = Icons.Default.PushPin,
-                                                    contentDescription = "Pinned",
-                                                    tint = BrandAmber,
-                                                    modifier = Modifier.size(14.dp)
-                                                )
-                                                Spacer(modifier = Modifier.width(6.dp))
-                                            }
                                             Text(
                                                 text = bday.name,
                                                 fontSize = 18.sp,
@@ -4244,6 +4286,19 @@ fun BirthdaySection(viewModel: TrackWiseViewModel) {
                                             letterSpacing = 0.5.sp
                                         )
                                     }
+                                }
+                            }
+                            if (bday.isPinned) {
+                                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.TopEnd) {
+                                    Icon(
+                                        imageVector = Icons.Default.PushPin,
+                                        contentDescription = "Pinned",
+                                        tint = BrandAmber,
+                                        modifier = Modifier
+                                            .padding(top = 8.dp, end = 8.dp)
+                                            .rotate(-35f)
+                                            .size(13.dp)
+                                    )
                                 }
                             }
                         }
@@ -5378,66 +5433,56 @@ fun GrocerySection(viewModel: TrackWiseViewModel) {
                     val isPinned = pinnedGroceryIds.contains(item.id)
                     Box(modifier = Modifier.fillMaxWidth()) {
                         Card(
-                        colors = CardDefaults.cardColors(
-                            containerColor = if (item.completed) {
-                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.2f)
-                            } else {
-                                MaterialTheme.colorScheme.surface
-                            }
-                        ),
-                        border = BorderStroke(
-                            1.dp,
-                            if (item.completed) Color.Transparent else MaterialTheme.colorScheme.outline.copy(alpha = 0.1f)
-                        ),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .combinedClickable(
-                                onClick = { editingGroceryItem = item },
-                                onLongClick = { showLongPressMenuForGrocery = item }
-                            )
-                    ) {
-                        Row(
+                            colors = CardDefaults.cardColors(
+                                containerColor = if (item.completed) {
+                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.2f)
+                                } else {
+                                    MaterialTheme.colorScheme.surface
+                                }
+                            ),
+                            border = BorderStroke(
+                                if (isPinned) 1.5.dp else 1.dp,
+                                if (isPinned) BrandAmber.copy(alpha = 0.85f) else if (item.completed) Color.Transparent else MaterialTheme.colorScheme.outline.copy(alpha = 0.1f)
+                            ),
+                            shape = RoundedCornerShape(12.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                                .combinedClickable(
+                                    onClick = { editingGroceryItem = item },
+                                    onLongClick = { showLongPressMenuForGrocery = item }
+                                )
                         ) {
                             Row(
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                // Checkbox Circle Button
-                                Box(
-                                    modifier = Modifier
-                                        .size(28.dp)
-                                        .clip(CircleShape)
-                                        .clickable { viewModel.toggleGroceryItem(item) },
-                                    contentAlignment = Alignment.Center
+                                Row(
+                                    modifier = Modifier.weight(1f),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    Icon(
-                                        imageVector = if (item.completed) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
-                                        contentDescription = "Toggle completion",
-                                        tint = if (item.completed) BrandGreen else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.3f),
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                }
+                                    // Checkbox Circle Button
+                                    Box(
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .clip(CircleShape)
+                                            .clickable { viewModel.toggleGroceryItem(item) },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = if (item.completed) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
+                                            contentDescription = "Toggle completion",
+                                            tint = if (item.completed) BrandGreen else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.3f),
+                                            modifier = Modifier.size(24.dp)
+                                        )
+                                    }
 
-                                Column(
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        if (isPinned) {
-                                            Icon(
-                                                imageVector = Icons.Default.PushPin,
-                                                contentDescription = "Pinned",
-                                                tint = BrandAmber,
-                                                modifier = Modifier.size(14.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(4.dp))
-                                        }
+                                    Column(
+                                        modifier = Modifier.weight(1f)
+                                    ) {
                                         Text(
                                             text = item.name,
                                             fontSize = 14.sp,
@@ -5449,63 +5494,76 @@ fun GrocerySection(viewModel: TrackWiseViewModel) {
                                                 MaterialTheme.colorScheme.onBackground
                                             }
                                         )
-                                    }
 
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        modifier = Modifier.padding(top = 2.dp)
-                                    ) {
-                                        // Quantity tag
-                                        Text(
-                                            text = "Qty: ${item.quantity}",
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f)
-                                        )
-
-                                        // Pricing info tag
-                                        if (item.price != null && item.price > 0) {
-                                            val qtyVal = item.numericQuantity ?: 1.0
-                                            val subTotal = item.price * qtyVal
-                                            val displayUnit = when (item.priceUnit) {
-                                                "single item" -> "item"
-                                                "single kg" -> "kg"
-                                                "single gram" -> "g"
-                                                "single set" -> "set"
-                                                else -> item.priceUnit ?: "item"
-                                            }
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            modifier = Modifier.padding(top = 2.dp)
+                                        ) {
+                                            // Quantity tag
                                             Text(
-                                                text = String.format("· ₹%.2f/%s", item.price, displayUnit),
+                                                text = "Qty: ${item.quantity}",
                                                 fontSize = 11.sp,
                                                 fontWeight = FontWeight.Medium,
-                                                color = BrandViolet
+                                                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f)
                                             )
-                                            Text(
-                                                text = String.format("(Total: ₹%.2f)", subTotal),
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f)
-                                            )
-                                        }
 
-                                        // Category bubble
-                                        Box(
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(6.dp))
-                                                .background(MaterialTheme.colorScheme.surfaceVariant)
-                                                .padding(horizontal = 6.dp, vertical = 2.dp)
-                                        ) {
-                                            Text(
-                                                text = item.category,
-                                                fontSize = 9.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
+                                            // Pricing info tag
+                                            if (item.price != null && item.price > 0) {
+                                                val qtyVal = item.numericQuantity ?: 1.0
+                                                val subTotal = item.price * qtyVal
+                                                val displayUnit = when (item.priceUnit) {
+                                                    "single item" -> "item"
+                                                    "single kg" -> "kg"
+                                                    "single gram" -> "g"
+                                                    "single set" -> "set"
+                                                    else -> item.priceUnit ?: "item"
+                                                }
+                                                Text(
+                                                    text = String.format("· ₹%.2f/%s", item.price, displayUnit),
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    color = BrandViolet
+                                                )
+                                                Text(
+                                                    text = String.format("(Total: ₹%.2f)", subTotal),
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f)
+                                                )
+                                            }
+
+                                            // Category bubble
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                            ) {
+                                                Text(
+                                                    text = item.category,
+                                                    fontSize = 9.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
                                         }
                                     }
                                 }
                             }
+                        }
+
+                        if (isPinned) {
+                            Icon(
+                                imageVector = Icons.Default.PushPin,
+                                contentDescription = "Pinned",
+                                tint = BrandAmber,
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(top = 8.dp, end = 8.dp)
+                                    .rotate(-35f)
+                                    .size(13.dp)
+                            )
                         }
 
                         DropdownMenu(
@@ -5538,7 +5596,6 @@ fun GrocerySection(viewModel: TrackWiseViewModel) {
                             )
                         }
                     }
-                }
                 }
             }
         }

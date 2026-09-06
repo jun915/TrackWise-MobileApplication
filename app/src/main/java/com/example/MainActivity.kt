@@ -77,8 +77,9 @@ class MainActivity : ComponentActivity() {
         handleIntentExtras(intent)
         handleOAuthRedirect(intent)
 
-        // Schedule persistent background reminder receiver
+        // Schedule persistent background reminder receiver and active reminders
         com.example.receiver.ReminderReceiver.scheduleBackgroundReminderAlarm(applicationContext)
+        com.example.receiver.ReminderReceiver.rescheduleAllActiveReminders(applicationContext)
 
         setContent {
             val themeMode by viewModel.themeMode.collectAsState()

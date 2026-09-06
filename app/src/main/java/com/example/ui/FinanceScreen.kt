@@ -854,77 +854,81 @@ fun FinanceItemRow(
     Surface(
         color = MaterialTheme.colorScheme.surfaceVariant,
         shape = RoundedCornerShape(12.dp),
-        border = if (isPinned) BorderStroke(1.5.dp, Color(0xFFF59E0B).copy(alpha = 0.6f)) else null,
+        border = if (isPinned) BorderStroke(1.5.dp, BrandAmber.copy(alpha = 0.85f)) else null,
         modifier = Modifier
             .fillMaxWidth()
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
     ) {
-        Row(
-            modifier = Modifier
-                .padding(12.dp)
-                .fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
+        Box(modifier = Modifier.fillMaxWidth()) {
             Row(
+                modifier = Modifier
+                    .padding(12.dp)
+                    .fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.weight(1f)
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(42.dp)
-                        .background(Color(0xFFF59E0B), CircleShape),
-                    contentAlignment = Alignment.Center
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
-                    Icon(
-                        FinanceCategoryDefaults.getCategoryIcon(log.category),
-                        contentDescription = log.category,
-                        tint = Color.Black,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
+                    Box(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .background(Color(0xFFF59E0B), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            FinanceCategoryDefaults.getCategoryIcon(log.category),
+                            contentDescription = log.category,
+                            tint = Color.Black,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
 
-                Column {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (isPinned) {
-                            Icon(
-                                imageVector = Icons.Default.PushPin,
-                                contentDescription = "Pinned",
-                                tint = Color(0xFFF59E0B),
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                        }
+                    Column {
                         Text(
                             log.category,
                             color = MaterialTheme.colorScheme.onSurface,
                             fontWeight = FontWeight.Bold,
                             fontSize = 15.sp
                         )
+                        if (!log.notes.isNullOrBlank()) {
+                            Text(
+                                log.notes,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
-                    if (!log.notes.isNullOrBlank()) {
-                        Text(
-                            log.notes,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 12.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                }
+
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val isExpense = log.type == "expense"
+                    val sign = if (isExpense) "-" else "+"
+                    val amountColor = if (isExpense) Color(0xFFEF4444) else Color(0xFF10B981)
+
+                    Text(
+                        "$sign₹${String.format("%,.0f", log.amount)}",
+                        color = amountColor,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp
+                    )
                 }
             }
 
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val isExpense = log.type == "expense"
-                val sign = if (isExpense) "-" else "+"
-                val amountColor = if (isExpense) Color(0xFFEF4444) else Color(0xFF10B981)
-
-                Text(
-                    "$sign₹${String.format("%,.0f", log.amount)}",
-                    color = amountColor,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp
+            if (isPinned) {
+                Icon(
+                    imageVector = Icons.Default.PushPin,
+                    contentDescription = "Pinned",
+                    tint = BrandAmber,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 8.dp, end = 8.dp)
+                        .rotate(-35f)
+                        .size(13.dp)
                 )
             }
         }
@@ -3104,9 +3108,10 @@ fun NetWorthItemRow(
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
         ),
+        border = if (isPinned) BorderStroke(1.5.dp, BrandAmber.copy(alpha = 0.85f)) else null,
         shape = RoundedCornerShape(12.dp)
     ) {
-        Box {
+        Box(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -3137,23 +3142,12 @@ fun NetWorthItemRow(
                         )
                     }
                     Column(modifier = Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (isPinned) {
-                                Icon(
-                                    imageVector = Icons.Default.PushPin,
-                                    contentDescription = "Pinned",
-                                    tint = BrandAmber,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                            }
-                            Text(
-                                item.name,
-                                fontWeight = FontWeight.Medium,
-                                fontSize = 14.sp,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
+                        Text(
+                            item.name,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 14.sp,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
                         Text(
                             item.type.uppercase(),
                             fontSize = 9.sp,
@@ -3167,6 +3161,19 @@ fun NetWorthItemRow(
                     fontWeight = FontWeight.Bold,
                     fontSize = 15.sp,
                     color = if (item.type == "asset") Color(0xFF10B981) else Color(0xFFEF4444)
+                )
+            }
+
+            if (isPinned) {
+                Icon(
+                    imageVector = Icons.Default.PushPin,
+                    contentDescription = "Pinned",
+                    tint = BrandAmber,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 8.dp, end = 8.dp)
+                        .rotate(-35f)
+                        .size(13.dp)
                 )
             }
 
