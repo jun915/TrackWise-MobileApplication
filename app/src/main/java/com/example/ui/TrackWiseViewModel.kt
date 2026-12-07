@@ -4,9 +4,15 @@ import android.app.Application
 import android.content.Context
 import android.media.AudioManager
 import android.media.ToneGenerator
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.*
+import com.example.ui.theme.BrandAmber
+import com.example.ui.theme.BrandOrange
+import com.example.ui.theme.BrandRose
+import com.example.ui.theme.BrandViolet
 import com.example.repository.TrackWiseRepository
 import com.example.utils.TrackWiseUtils
 import com.example.utils.SecurityUtils
@@ -43,6 +49,493 @@ class TrackWiseViewModel(
     private val _notificationNavigateTab = MutableStateFlow<String?>(null)
     val notificationNavigateTab: StateFlow<String?> = _notificationNavigateTab.asStateFlow()
 
+    // --- Achievement & Streak Milestone Celebration Queue + Unified Mastery Board ---
+    private val _celebrationQueue = MutableStateFlow<List<CelebrationEvent>>(emptyList())
+    val celebrationQueue: StateFlow<List<CelebrationEvent>> = _celebrationQueue.asStateFlow()
+
+    private val _allAchievements = MutableStateFlow<List<AchievementItemSpec>>(emptyList())
+    val allAchievements: StateFlow<List<AchievementItemSpec>> = _allAchievements.asStateFlow()
+
+    private val _achievementSignalVersion = MutableStateFlow(0L)
+
+    @Volatile
+    private var suppressCelebrationsUntilMs: Long = 0L
+
+    private val celebrationLock = Any()
+
+    private fun getCelebrationPrefs() =
+        getApplication<Application>().getSharedPreferences("trackwise_celebrations", Context.MODE_PRIVATE)
+
+    private fun getSignalPrefs() =
+        getApplication<Application>().getSharedPreferences("trackwise_achievement_signals", Context.MODE_PRIVATE)
+
+    private fun bumpAchievementSignals() {
+        _achievementSignalVersion.value = _achievementSignalVersion.value + 1L
+    }
+
+    private fun readAchievementTelemetry(
+        userId: String,
+        tasbihZikars: List<TasbihZikarItem>
+    ): AchievementTelemetry {
+        val prefs = getSignalPrefs()
+        val persistedTargets = prefs.getInt("tasbih_targets_$userId", 0)
+        val completedHistoryTargets = tasbihZikars.sumOf { it.completedPeriodKeys.size }
+        val customZikars = tasbihZikars.count { !it.isPreset }
+        val persistedTaps = prefs.getInt("tasbih_taps_$userId", 0)
+        val currentSessionTaps = tasbihZikars.sumOf { it.currentCount }
+        return AchievementTelemetry(
+            earlyBirdCount = prefs.getInt("early_bird_$userId", 0),
+            nightOwlCount = prefs.getInt("night_owl_$userId", 0),
+            midnightCount = prefs.getInt("midnight_$userId", 0),
+            dawnDevoteeCount = prefs.getInt("dawn_devotee_$userId", 0),
+            comeback3Count = prefs.getInt("comeback_3_$userId", 0),
+            comeback7Count = prefs.getInt("comeback_7_$userId", 0),
+            mindfulResumeCount = prefs.getInt("mindful_resume_$userId", 0),
+            focusSessionsCompleted = prefs.getInt("focus_sessions_$userId", 0),
+            focusMinutesCompleted = prefs.getInt("focus_minutes_$userId", 0),
+            lateNightNotesCount = prefs.getInt("late_night_notes_$userId", 0),
+            tasbihLifetimeTaps = maxOf(persistedTaps, currentSessionTaps),
+            tasbihTargetsCompleted = maxOf(persistedTargets, completedHistoryTargets),
+            tasbihCustomCount = customZikars,
+            bestDailyPillarsCount = prefs.getInt("best_daily_pillars_$userId", 0),
+            sameDayIncomeAndSavingsCount = prefs.getInt("same_day_income_savings_$userId", 0)
+        )
+    }
+
+    private fun recordDailyPillar(userId: String, pillar: String) {
+        if (userId.isBlank()) return
+        val prefs = getSignalPrefs()
+        val today = TrackWiseUtils.getTodayString()
+        val dateKey = "pillars_date_$userId"
+        val setKey = "pillars_set_$userId"
+        val storedDate = prefs.getString(dateKey, "")
+        val currentSet = if (storedDate == today) {
+            (prefs.getStringSet(setKey, emptySet()) ?: emptySet()).toMutableSet()
+        } else {
+            mutableSetOf()
+        }
+        val added = currentSet.add(pillar)
+        val prevBest = prefs.getInt("best_daily_pillars_$userId", 0)
+        val newBest = maxOf(prevBest, currentSet.size)
+        if (added || storedDate != today || newBest != prevBest) {
+            prefs.edit()
+                .putString(dateKey, today)
+                .putStringSet(setKey, currentSet.toSet())
+                .putInt("best_daily_pillars_$userId", newBest)
+                .apply()
+            bumpAchievementSignals()
+        }
+    }
+
+    private fun recordTimeOfDayCompletion(userId: String, includeDawnDevotee: Boolean = true) {
+        if (userId.isBlank()) return
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        val today = TrackWiseUtils.getTodayString()
+        val prefs = getSignalPrefs()
+        val editor = prefs.edit()
+        var changed = false
+
+        if (includeDawnDevotee && hour in 4..5) {
+            val lastKey = "dawn_devotee_last_$userId"
+            if (prefs.getString(lastKey, "") != today) {
+                editor.putString(lastKey, today)
+                    .putInt("dawn_devotee_$userId", prefs.getInt("dawn_devotee_$userId", 0) + 1)
+                changed = true
+            }
+        }
+        if (hour < 7) {
+            val lastKey = "early_bird_last_$userId"
+            if (prefs.getString(lastKey, "") != today) {
+                editor.putString(lastKey, today)
+                    .putInt("early_bird_$userId", prefs.getInt("early_bird_$userId", 0) + 1)
+                changed = true
+            }
+        }
+        if (hour >= 22) {
+            val lastKey = "night_owl_last_$userId"
+            if (prefs.getString(lastKey, "") != today) {
+                editor.putString(lastKey, today)
+                    .putInt("night_owl_$userId", prefs.getInt("night_owl_$userId", 0) + 1)
+                changed = true
+            }
+        }
+        if (hour == 23) {
+            val lastKey = "midnight_last_$userId"
+            if (prefs.getString(lastKey, "") != today) {
+                editor.putString(lastKey, today)
+                    .putInt("midnight_$userId", prefs.getInt("midnight_$userId", 0) + 1)
+                changed = true
+            }
+        }
+
+        if (changed) {
+            editor.apply()
+            bumpAchievementSignals()
+        }
+    }
+
+    private fun recordStreakComeback(
+        userId: String,
+        previousStreak: Int,
+        previousMaxStreak: Int,
+        newStreak: Int
+    ) {
+        if (userId.isBlank() || previousMaxStreak <= previousStreak) return
+        val prefs = getSignalPrefs()
+        val editor = prefs.edit()
+        var changed = false
+        if (previousStreak < 3 && newStreak >= 3) {
+            editor.putInt("comeback_3_$userId", prefs.getInt("comeback_3_$userId", 0) + 1)
+            changed = true
+        }
+        if (previousStreak < 7 && newStreak >= 7) {
+            editor.putInt("comeback_7_$userId", prefs.getInt("comeback_7_$userId", 0) + 1)
+            changed = true
+        }
+        if (changed) {
+            editor.apply()
+            bumpAchievementSignals()
+        }
+    }
+
+    private fun recordMindfulResume(userId: String) {
+        if (userId.isBlank()) return
+        val prefs = getSignalPrefs()
+        prefs.edit()
+            .putInt("mindful_resume_$userId", prefs.getInt("mindful_resume_$userId", 0) + 1)
+            .apply()
+        bumpAchievementSignals()
+    }
+
+    private fun recordLateNightNote(userId: String) {
+        if (userId.isBlank()) return
+        val prefs = getSignalPrefs()
+        prefs.edit()
+            .putInt("late_night_notes_$userId", prefs.getInt("late_night_notes_$userId", 0) + 1)
+            .apply()
+        bumpAchievementSignals()
+    }
+
+    private fun recordTasbihTap(userId: String, reachedTarget: Boolean) {
+        if (userId.isBlank()) return
+        val prefs = getSignalPrefs()
+        val editor = prefs.edit()
+            .putInt("tasbih_taps_$userId", prefs.getInt("tasbih_taps_$userId", 0) + 1)
+        if (reachedTarget) {
+            editor.putInt("tasbih_targets_$userId", prefs.getInt("tasbih_targets_$userId", 0) + 1)
+        }
+        editor.apply()
+        bumpAchievementSignals()
+    }
+
+    fun recordFocusSessionCompleted(durationSeconds: Long) {
+        val userId = _sessionUser.value?.id ?: return
+        if (durationSeconds <= 0L) return
+        val minutes = maxOf(1, (durationSeconds / 60L).toInt())
+        val prefs = getSignalPrefs()
+        prefs.edit()
+            .putInt("focus_sessions_$userId", prefs.getInt("focus_sessions_$userId", 0) + 1)
+            .putInt("focus_minutes_$userId", prefs.getInt("focus_minutes_$userId", 0) + minutes)
+            .apply()
+        recordDailyPillar(userId, "focus")
+        bumpAchievementSignals()
+    }
+
+    private fun getSeenCelebrationIds(userId: String): MutableSet<String> {
+        val stored = getCelebrationPrefs().getStringSet("seen_ids_$userId", emptySet()) ?: emptySet()
+        return stored.toMutableSet()
+    }
+
+    private fun saveSeenCelebrationIds(userId: String, ids: Set<String>) {
+        getCelebrationPrefs().edit()
+            .putStringSet("seen_ids_$userId", ids.toSet())
+            .putBoolean("baseline_v2_seeded_$userId", true)
+            .apply()
+    }
+
+    private fun isCelebrationBaselineSeeded(userId: String): Boolean {
+        return getCelebrationPrefs().getBoolean("baseline_v2_seeded_$userId", false)
+    }
+
+    fun dismissCurrentCelebration() {
+        synchronized(celebrationLock) {
+            val current = _celebrationQueue.value
+            if (current.isNotEmpty()) {
+                _celebrationQueue.value = current.drop(1)
+            }
+        }
+    }
+
+    private fun enqueueCelebrations(userId: String, events: List<CelebrationEvent>) {
+        if (events.isEmpty()) return
+        if (System.currentTimeMillis() < suppressCelebrationsUntilMs) {
+            synchronized(celebrationLock) {
+                val seen = getSeenCelebrationIds(userId)
+                seen.addAll(events.map { it.id })
+                saveSeenCelebrationIds(userId, seen)
+            }
+            return
+        }
+        synchronized(celebrationLock) {
+            val seen = getSeenCelebrationIds(userId)
+            val queuedIds = _celebrationQueue.value.map { it.id }.toSet()
+            val fresh = events.filter { it.id !in seen && it.id !in queuedIds }
+            if (fresh.isEmpty()) return
+            seen.addAll(fresh.map { it.id })
+            saveSeenCelebrationIds(userId, seen)
+            _celebrationQueue.value = _celebrationQueue.value + fresh
+        }
+    }
+
+    private fun emitHabitStreakMilestones(
+        userId: String,
+        habitName: String,
+        habitId: String,
+        newMilestones: List<Int>
+    ) {
+        if (newMilestones.isEmpty()) return
+        val events = newMilestones.sorted().map { days ->
+            val spec = ALL_STANDARD_HABIT_BADGES.find { it.days == days }
+            val tierLabel = (spec?.tier ?: "Milestone").uppercase(Locale.US)
+            val accent = when {
+                days >= 180 -> BrandRose
+                days >= 60 -> BrandAmber
+                days >= 14 -> BrandViolet
+                else -> BrandOrange
+            }
+            CelebrationEvent(
+                id = "streak:$habitId:$days",
+                title = spec?.name ?: "$days-Day Streak",
+                subtitle = "$days-day streak on $habitName${if (spec != null) " • ${spec.desc}" else ""}",
+                tier = tierLabel,
+                icon = Icons.Default.EmojiEvents,
+                accentColor = accent,
+                badgeMedal = spec?.medal,
+                isStreakMilestone = true
+            )
+        }
+        enqueueCelebrations(userId, events)
+    }
+
+    private data class CoreAchievementBatch(
+        val tasks: List<TaskEntity>,
+        val habits: List<HabitEntity>,
+        val financeLogs: List<FinanceLogEntity>,
+        val wishlist: List<WishItemEntity>,
+        val birthdays: List<BirthdayEntity>
+    )
+
+    private data class AuxiliaryAchievementBatch(
+        val friends: List<FriendConnectionEntity>,
+        val alarms: List<AlarmEntity>,
+        val waterLogs: List<WaterLogEntity>,
+        val streakHistory: List<StreakHistoryEntity>,
+        val weightEntries: List<WeightEntryEntity>
+    )
+
+    private data class WellnessAchievementBatch(
+        val exerciseLogs: List<ExerciseLogEntity>,
+        val sleepLogs: List<SleepLogEntity>,
+        val vitalReadings: List<VitalReadingEntity>,
+        val tabletReminders: List<TabletReminderEntity>
+    )
+
+    private data class LifeAchievementBatch(
+        val stockTrades: List<StockTradeEntity>,
+        val groceryItems: List<GroceryItemEntity>,
+        val notebooks: List<NotebookEntity>,
+        val notes: List<NoteEntity>,
+        val netWorthItems: List<NetWorthItemEntity>
+    )
+
+    private data class RuntimeAchievementBatch(
+        val badHabits: List<BadHabitSpec>,
+        val tasbihZikars: List<TasbihZikarItem>,
+        val todayScore: Int,
+        val signalVersion: Long
+    )
+
+    private data class AchievementEvaluationSnapshot(
+        val userId: String,
+        val core: CoreAchievementBatch,
+        val aux: AuxiliaryAchievementBatch,
+        val wellness: WellnessAchievementBatch,
+        val life: LifeAchievementBatch,
+        val runtime: RuntimeAchievementBatch
+    )
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class, kotlinx.coroutines.FlowPreview::class)
+    private fun startAchievementCelebrationObserver() {
+        viewModelScope.launch(Dispatchers.IO) {
+            _sessionUser.flatMapLatest { user ->
+                if (user == null) {
+                    _celebrationQueue.value = emptyList()
+                    _allAchievements.value = emptyList()
+                    flowOf<AchievementEvaluationSnapshot?>(null)
+                } else {
+                    val coreFlow = combine(
+                        repository.getTasksFlow(user.id),
+                        repository.getHabitsFlow(user.id),
+                        repository.getFinanceLogsFlow(user.id),
+                        repository.getWishlistFlow(user.id),
+                        repository.getBirthdaysFlow(user.id)
+                    ) { tasks, habits, financeLogs, wishlist, birthdays ->
+                        CoreAchievementBatch(tasks, habits, financeLogs, wishlist, birthdays)
+                    }
+                    val auxFlow = combine(
+                        repository.getFriendsFlow(user.id),
+                        repository.getAlarmsFlow(user.id),
+                        repository.getWaterLogsFlow(user.id),
+                        repository.getStreakHistoryFlow(user.id),
+                        repository.getWeightEntriesFlow(user.id)
+                    ) { friends, alarms, waterLogs, streakHistory, weightEntries ->
+                        AuxiliaryAchievementBatch(friends, alarms, waterLogs, streakHistory, weightEntries)
+                    }
+                    val wellnessFlow = combine(
+                        repository.getExerciseLogsFlow(user.id),
+                        repository.getSleepLogsFlow(user.id),
+                        repository.getVitalsFlow(user.id),
+                        repository.getTabletRemindersFlow(user.id)
+                    ) { exerciseLogs, sleepLogs, vitalReadings, tabletReminders ->
+                        WellnessAchievementBatch(exerciseLogs, sleepLogs, vitalReadings, tabletReminders)
+                    }
+                    val lifeFlow = combine(
+                        repository.getStockTradesFlow(user.id),
+                        repository.getGroceryItemsFlow(user.id),
+                        repository.getNotebooksFlow(user.id),
+                        repository.getAllNotesFlow(user.id),
+                        repository.getNetWorthItemsFlow(user.id)
+                    ) { stockTrades, groceryItems, notebooks, notes, netWorthItems ->
+                        LifeAchievementBatch(stockTrades, groceryItems, notebooks, notes, netWorthItems)
+                    }
+                    val runtimeFlow = combine(
+                        _badHabits,
+                        _tasbihZikars,
+                        todayScore,
+                        _achievementSignalVersion
+                    ) { badHabitsList, tasbihList, score, signalVer ->
+                        RuntimeAchievementBatch(badHabitsList, tasbihList, score, signalVer)
+                    }
+                    combine(coreFlow, auxFlow, wellnessFlow, lifeFlow, runtimeFlow) { core, aux, wellness, life, runtime ->
+                        AchievementEvaluationSnapshot(
+                            userId = user.id,
+                            core = core,
+                            aux = aux,
+                            wellness = wellness,
+                            life = life,
+                            runtime = runtime
+                        )
+                    }.distinctUntilChanged().debounce(750L)
+                }
+            }.collect { snapshot ->
+                if (snapshot == null) return@collect
+                evaluateAchievementsForCelebration(snapshot)
+            }
+        }
+    }
+
+    private val hydratedCelebrationUserIds = mutableSetOf<String>()
+
+    private fun evaluateAchievementsForCelebration(snapshot: AchievementEvaluationSnapshot) {
+        val userId = snapshot.userId
+        val core = snapshot.core
+        val aux = snapshot.aux
+        val wellness = snapshot.wellness
+        val life = snapshot.life
+        val runtime = snapshot.runtime
+
+        val seerahBookmarksCount = try {
+            val seerahPrefs = getApplication<Application>().getSharedPreferences("seerah_preferences", Context.MODE_PRIVATE)
+            (seerahPrefs.getStringSet("seerah_bookmarks", emptySet()) ?: emptySet()).size
+        } catch (_: Exception) {
+            0
+        }
+
+        val totalXP = aux.streakHistory.sumOf { it.score } + runtime.todayScore
+        val userLevel = totalXP / 1000 + 1
+        val financeNetWorth = core.financeLogs.filter { it.type == "income" || it.type == "savings" }.sumOf { it.amount } -
+            core.financeLogs.filter { it.type == "expense" }.sumOf { it.amount }
+        val itemsNetWorth = if (life.netWorthItems.isNotEmpty()) {
+            life.netWorthItems.filter { it.type.equals("asset", ignoreCase = true) }.sumOf { it.amount } -
+                life.netWorthItems.filter { it.type.equals("liability", ignoreCase = true) }.sumOf { it.amount }
+        } else {
+            Double.NEGATIVE_INFINITY
+        }
+        val netWorth = maxOf(financeNetWorth, itemsNetWorth)
+        val telemetry = readAchievementTelemetry(userId, runtime.tasbihZikars)
+
+        val systemAchievements = getAllSystemAchievements(
+            allTasks = core.tasks,
+            allHabits = core.habits,
+            allFinanceLogs = core.financeLogs,
+            allWishlist = core.wishlist,
+            allBirthdays = core.birthdays,
+            badHabits = runtime.badHabits,
+            socialCircleSize = aux.friends.size,
+            hasActiveAlarm = aux.alarms.any { it.isEnabled },
+            alarmsCount = aux.alarms.size,
+            waterLogs = aux.waterLogs,
+            streakHistory = aux.streakHistory,
+            userLevel = userLevel,
+            totalXP = totalXP,
+            bookmarkedSeerahCount = seerahBookmarksCount,
+            weightEntriesCount = aux.weightEntries.size,
+            netWorth = netWorth,
+            exerciseLogs = wellness.exerciseLogs,
+            sleepLogs = wellness.sleepLogs,
+            vitalReadings = wellness.vitalReadings,
+            tabletReminders = wellness.tabletReminders,
+            stockTrades = life.stockTrades,
+            groceryItems = life.groceryItems,
+            notebooks = life.notebooks,
+            notes = life.notes,
+            netWorthItems = life.netWorthItems,
+            telemetry = telemetry
+        )
+
+        // Publish unified Mastery Board (21 streak milestones + all system & secret achievements)
+        _allAchievements.value = getAllMasteryBoardItems(core.habits, systemAchievements)
+
+        val unlockedNow = systemAchievements.filter { it.progress >= it.target }
+
+        // First hydrated snapshot for this user in this session (or first run on v2 taxonomy):
+        // Silently baseline already-unlocked achievements and habit badges so existing users aren't flooded.
+        val isFirstSessionHydration = synchronized(celebrationLock) {
+            hydratedCelebrationUserIds.add(userId)
+        }
+        val shouldSilentlyBaseline = isFirstSessionHydration ||
+            !isCelebrationBaselineSeeded(userId) ||
+            System.currentTimeMillis() < suppressCelebrationsUntilMs
+
+        if (shouldSilentlyBaseline) {
+            synchronized(celebrationLock) {
+                val seen = getSeenCelebrationIds(userId)
+                unlockedNow.forEach { spec -> seen.add("ach:${spec.title}") }
+                core.habits.forEach { habit ->
+                    TrackWiseUtils.deserializeIntList(habit.badgesEarnedJson).forEach { milestone ->
+                        seen.add("streak:${habit.id}:$milestone")
+                    }
+                }
+                saveSeenCelebrationIds(userId, seen)
+            }
+            return
+        }
+
+        val newEvents = unlockedNow.map { spec ->
+            CelebrationEvent(
+                id = "ach:${spec.title}",
+                title = spec.title,
+                subtitle = spec.desc,
+                tier = if (spec.isSecret) "SECRET • ${spec.tier}" else spec.tier,
+                icon = spec.icon,
+                accentColor = spec.iconColor,
+                badgeMedal = spec.medal,
+                isStreakMilestone = false
+            )
+        }
+        enqueueCelebrations(userId, newEvents)
+    }
+
     data class UndoActionState(
         val type: String, // "task" or "habit"
         val id: String,
@@ -78,6 +571,172 @@ class TrackWiseViewModel(
         _notificationNavigateTab.value = tab
     }
 
+    // --- Tasbih Quick Select Zikar State ---
+    private val _tasbihZikars = MutableStateFlow<List<TasbihZikarItem>>(emptyList())
+    val tasbihZikars: StateFlow<List<TasbihZikarItem>> = _tasbihZikars.asStateFlow()
+
+    private val _selectedTasbihZikarId = MutableStateFlow<String?>(null)
+    val selectedTasbihZikarId: StateFlow<String?> = _selectedTasbihZikarId.asStateFlow()
+
+    private val _pendingUtilitySubTab = MutableStateFlow<Int?>(null)
+    val pendingUtilitySubTab: StateFlow<Int?> = _pendingUtilitySubTab.asStateFlow()
+
+    fun setPendingUtilitySubTab(subTab: Int?) {
+        _pendingUtilitySubTab.value = subTab
+    }
+
+    fun refreshTasbihZikarsForCurrentPeriod() {
+        val ctx = getApplication<Application>().applicationContext
+        val todayStr = TrackWiseUtils.getTodayString()
+        val loaded = TasbihZikarStore.loadZikars(ctx, todayStr)
+        _tasbihZikars.value = loaded
+        val currentSel = _selectedTasbihZikarId.value ?: TasbihZikarStore.loadSelectedZikarId(ctx)
+        if (currentSel != null && loaded.any { it.id == currentSel }) {
+            _selectedTasbihZikarId.value = currentSel
+        } else if (currentSel != null) {
+            _selectedTasbihZikarId.value = null
+        }
+    }
+
+    fun selectTasbihZikar(id: String?) {
+        _selectedTasbihZikarId.value = id
+        TasbihZikarStore.saveSelectedZikarId(getApplication<Application>().applicationContext, id)
+    }
+
+    fun addOrUpdateTasbihZikar(item: TasbihZikarItem) {
+        val ctx = getApplication<Application>().applicationContext
+        val todayStr = TrackWiseUtils.getTodayString()
+        val normalized = TasbihZikarStore.normalizeForDate(item, todayStr)
+        val current = _tasbihZikars.value.toMutableList()
+        val idx = current.indexOfFirst { it.id == normalized.id }
+        if (idx >= 0) {
+            current[idx] = normalized
+        } else {
+            current.add(0, normalized)
+        }
+        _tasbihZikars.value = current
+        TasbihZikarStore.saveZikars(ctx, current)
+        selectTasbihZikar(normalized.id)
+    }
+
+    fun deleteTasbihZikar(id: String) {
+        val ctx = getApplication<Application>().applicationContext
+        val updated = _tasbihZikars.value.filterNot { it.id == id }
+        _tasbihZikars.value = updated
+        TasbihZikarStore.saveZikars(ctx, updated)
+        if (_selectedTasbihZikarId.value == id) {
+            selectTasbihZikar(null)
+        }
+    }
+
+    fun incrementTasbihZikar(id: String) {
+        val ctx = getApplication<Application>().applicationContext
+        val todayStr = TrackWiseUtils.getTodayString()
+        var didIncrement = false
+        var newlyReachedTarget = false
+        val updated = _tasbihZikars.value.map { rawItem ->
+            val item = TasbihZikarStore.normalizeForDate(rawItem, todayStr)
+            if (item.id == id) {
+                val safeTarget = item.targetCount.coerceAtLeast(1)
+                val nextCount = (item.currentCount + 1).coerceAtMost(safeTarget)
+                if (nextCount > item.currentCount) {
+                    didIncrement = true
+                }
+                val periodKey = TasbihZikarStore.getCurrentPeriodKey(item, todayStr)
+                val completedKeys = if (nextCount >= safeTarget && !item.completedPeriodKeys.contains(periodKey)) {
+                    newlyReachedTarget = true
+                    item.completedPeriodKeys + periodKey
+                } else {
+                    item.completedPeriodKeys
+                }
+                if (nextCount >= safeTarget) {
+                    autoDismissZikarNotification(item.id)
+                }
+                item.copy(
+                    currentCount = nextCount,
+                    lastPeriodKey = periodKey,
+                    completedPeriodKeys = completedKeys
+                )
+            } else {
+                item
+            }
+        }
+        _tasbihZikars.value = updated
+        TasbihZikarStore.saveZikars(ctx, updated)
+        val userId = _sessionUser.value?.id
+        if (didIncrement && userId != null) {
+            recordTasbihTap(userId, newlyReachedTarget)
+            if (newlyReachedTarget) {
+                recordDailyPillar(userId, "spiritual")
+                recordTimeOfDayCompletion(userId, includeDawnDevotee = true)
+            }
+        }
+    }
+
+    fun decrementTasbihZikar(id: String) {
+        val ctx = getApplication<Application>().applicationContext
+        val todayStr = TrackWiseUtils.getTodayString()
+        val updated = _tasbihZikars.value.map { rawItem ->
+            val item = TasbihZikarStore.normalizeForDate(rawItem, todayStr)
+            if (item.id == id && item.currentCount > 0) {
+                val nextCount = item.currentCount - 1
+                val periodKey = TasbihZikarStore.getCurrentPeriodKey(item, todayStr)
+                val safeTarget = item.targetCount.coerceAtLeast(1)
+                val completedKeys = if (nextCount < safeTarget) {
+                    item.completedPeriodKeys.filterNot { it == periodKey }
+                } else {
+                    item.completedPeriodKeys
+                }
+                item.copy(
+                    currentCount = nextCount,
+                    lastPeriodKey = periodKey,
+                    completedPeriodKeys = completedKeys
+                )
+            } else {
+                item
+            }
+        }
+        _tasbihZikars.value = updated
+        TasbihZikarStore.saveZikars(ctx, updated)
+    }
+
+    fun resetTasbihZikar(id: String) {
+        val ctx = getApplication<Application>().applicationContext
+        val todayStr = TrackWiseUtils.getTodayString()
+        val updated = _tasbihZikars.value.map { rawItem ->
+            val item = TasbihZikarStore.normalizeForDate(rawItem, todayStr)
+            if (item.id == id) {
+                val periodKey = TasbihZikarStore.getCurrentPeriodKey(item, todayStr)
+                item.copy(
+                    currentCount = 0,
+                    lastPeriodKey = periodKey,
+                    completedPeriodKeys = item.completedPeriodKeys.filterNot { it == periodKey }
+                )
+            } else {
+                item
+            }
+        }
+        _tasbihZikars.value = updated
+        TasbihZikarStore.saveZikars(ctx, updated)
+    }
+
+    private fun autoDismissZikarNotification(zikarId: String) {
+        try {
+            val context = getApplication<Application>().applicationContext
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
+                nm.activeNotifications.forEach { sbn ->
+                    val notifZikarId = sbn.notification.extras.getString("zikar_id")
+                    if (notifZikarId == zikarId) {
+                        nm.cancel(sbn.id)
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
     fun addNotification(
         title: String,
         message: String,
@@ -110,154 +769,47 @@ class TrackWiseViewModel(
     ) {
         try {
             val context = getApplication<Application>().applicationContext
-            val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
-            
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-                val channelId = "trackwise_notifications"
-                val channelName = "TrackWise Notifications"
-                val importance = android.app.NotificationManager.IMPORTANCE_HIGH
-                val channel = android.app.NotificationChannel(channelId, channelName, importance).apply {
-                    description = "System notifications for TrackWise app events"
-                }
-                notificationManager.createNotificationChannel(channel)
-            }
-            
-            val iconId = context.resources.getIdentifier("ic_launcher", "mipmap", context.packageName)
-            val smallIcon = if (iconId != 0) iconId else android.R.drawable.ic_dialog_info
-
             val targetTab = when {
-                title.contains("Budget", ignoreCase = true) || 
-                title.contains("Finance", ignoreCase = true) ||
-                title.contains("Transaction", ignoreCase = true) ||
-                title.contains("Spent", ignoreCase = true) ||
-                title.contains("Savings", ignoreCase = true) ||
-                title.contains("Income", ignoreCase = true) -> "finance"
-                
-                title.contains("Alarm", ignoreCase = true) ||
-                title.contains("Timer", ignoreCase = true) -> "dashboard"
-                
-                title.contains("Habit", ignoreCase = true) ||
-                title.contains("Daily", ignoreCase = true) -> "dashboard"
-                
-                title.contains("Health", ignoreCase = true) ||
-                title.contains("Weight", ignoreCase = true) ||
-                title.contains("Water", ignoreCase = true) ||
-                title.contains("Steps", ignoreCase = true) ||
-                title.contains("Calorie", ignoreCase = true) -> "health"
-                
+                title.contains("Budget", ignoreCase = true) ||
+                    title.contains("Finance", ignoreCase = true) ||
+                    title.contains("Transaction", ignoreCase = true) ||
+                    title.contains("Spent", ignoreCase = true) ||
+                    title.contains("Savings", ignoreCase = true) ||
+                    title.contains("Income", ignoreCase = true) -> "finance"
+                title.contains("Task", ignoreCase = true) ||
+                    title.contains("Habit", ignoreCase = true) -> "workspace"
+                title.contains("Medication", ignoreCase = true) ||
+                    title.contains("Tablet", ignoreCase = true) ||
+                    title.contains("Health", ignoreCase = true) ||
+                    title.contains("Weight", ignoreCase = true) ||
+                    title.contains("Water", ignoreCase = true) ||
+                    title.contains("Sleep", ignoreCase = true) -> "health"
                 title.contains("Imported", ignoreCase = true) ||
-                title.contains("Exported", ignoreCase = true) ||
-                title.contains("Profile", ignoreCase = true) ||
-                title.contains("Session", ignoreCase = true) ||
-                title.contains("Backup", ignoreCase = true) -> "profile"
-                
+                    title.contains("Exported", ignoreCase = true) ||
+                    title.contains("Profile", ignoreCase = true) ||
+                    title.contains("Session", ignoreCase = true) ||
+                    title.contains("Backup", ignoreCase = true) -> "profile"
                 title.contains("Help", ignoreCase = true) ||
-                title.contains("Guide", ignoreCase = true) -> "help"
-                
+                    title.contains("Guide", ignoreCase = true) -> "help"
                 else -> "dashboard"
             }
-
-            val intent = android.content.Intent(context, com.example.MainActivity::class.java).apply {
-                flags = android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP or android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP
-                putExtra("target_tab", targetTab)
+            val targetSubTab = when {
+                tabletId != null -> 4
+                title.contains("Habit", ignoreCase = true) -> 1
+                else -> 0
             }
-            val pendingIntentFlags = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
-                android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
-            } else {
-                android.app.PendingIntent.FLAG_UPDATE_CURRENT
-            }
-            val pendingIntent = android.app.PendingIntent.getActivity(
-                context,
-                System.currentTimeMillis().toInt(),
-                intent,
-                pendingIntentFlags
+            com.example.receiver.ReminderReceiver.showUserFriendlyNotification(
+                context = context,
+                title = title,
+                message = message,
+                targetTab = targetTab,
+                targetSubTab = targetSubTab,
+                passedNotificationId = System.currentTimeMillis().toInt(),
+                channelCategory = com.example.receiver.ReminderReceiver.inferCategoryFromTitle(title),
+                taskId = taskId,
+                tabletId = tabletId,
+                canSnooze = canSnooze
             )
-
-            val notificationId = System.currentTimeMillis().toInt()
-
-            val actionFlags = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
-                android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
-            } else {
-                android.app.PendingIntent.FLAG_UPDATE_CURRENT
-            }
-
-            // Snooze action
-            val snoozeIntent = android.content.Intent(context, com.example.receiver.ReminderReceiver::class.java).apply {
-                action = "com.example.action.NOTIFICATION_SNOOZE"
-                putExtra("notification_id", notificationId)
-                putExtra("title", title)
-                putExtra("message", message)
-            }
-            val snoozePendingIntent = android.app.PendingIntent.getBroadcast(
-                context,
-                notificationId + 3000,
-                snoozeIntent,
-                actionFlags
-            )
-
-            // Dismiss action
-            val dismissIntent = android.content.Intent(context, com.example.receiver.ReminderReceiver::class.java).apply {
-                action = "com.example.action.NOTIFICATION_DISMISS"
-                putExtra("notification_id", notificationId)
-            }
-            val dismissPendingIntent = android.app.PendingIntent.getBroadcast(
-                context,
-                notificationId + 4000,
-                dismissIntent,
-                actionFlags
-            )
-
-            val swipeDismissIntent = android.content.Intent(context, com.example.receiver.ReminderReceiver::class.java).apply {
-                action = "com.example.action.NOTIFICATION_SWIPE_DISMISS"
-                putExtra("notification_id", notificationId)
-                putExtra("title", title)
-                putExtra("message", message)
-                putExtra("target_tab", targetTab)
-                putExtra("small_icon", smallIcon)
-                putExtra("task_id", taskId)
-                putExtra("tablet_id", tabletId)
-            }
-            val swipeDismissPendingIntent = android.app.PendingIntent.getBroadcast(
-                context,
-                notificationId + 5000,
-                swipeDismissIntent,
-                actionFlags
-            )
-
-            val builder = androidx.core.app.NotificationCompat.Builder(context, "trackwise_notifications")
-                .setSmallIcon(smallIcon)
-                .setContentTitle(title)
-                .setContentText(message)
-                .setPriority(androidx.core.app.NotificationCompat.PRIORITY_HIGH)
-                .setVibrate(longArrayOf(0, 250, 100, 250))
-                .setOngoing(true)
-                .setAutoCancel(true)
-                .setDeleteIntent(swipeDismissPendingIntent)
-                .setContentIntent(pendingIntent)
-
-            // Complete action
-            if (taskId != null || tabletId != null) {
-                val completeIntent = android.content.Intent(context, com.example.receiver.ReminderReceiver::class.java).apply {
-                    action = "com.example.action.NOTIFICATION_COMPLETE"
-                    putExtra("notification_id", notificationId)
-                    putExtra("task_id", taskId)
-                    putExtra("tablet_id", tabletId)
-                }
-                val completePendingIntent = android.app.PendingIntent.getBroadcast(
-                    context,
-                    notificationId + 2000,
-                    completeIntent,
-                    actionFlags
-                )
-                builder.addAction(0, "Complete", completePendingIntent)
-            }
-
-            if (canSnooze) {
-                builder.addAction(0, "Snooze (5 min)", snoozePendingIntent)
-            }
-            builder.addAction(0, "Dismiss", dismissPendingIntent)
-                
-            notificationManager.notify(notificationId, builder.build())
         } catch (e: Exception) {
             e.printStackTrace()
         }
@@ -267,32 +819,41 @@ class TrackWiseViewModel(
         _notifications.value = emptyList()
     }
 
+    private var widgetUpdateJob: kotlinx.coroutines.Job? = null
+
     fun updateAppWidget() {
-        try {
-            val context = getApplication<Application>().applicationContext
-            val appWidgetManager = android.appwidget.AppWidgetManager.getInstance(context)
+        widgetUpdateJob?.cancel()
+        widgetUpdateJob = viewModelScope.launch(Dispatchers.IO) {
+            delay(500L)
+            try {
+                val context = getApplication<Application>().applicationContext
+                val appWidgetManager = android.appwidget.AppWidgetManager.getInstance(context)
 
-            // Update Summary Widget
-            val summaryIntent = android.content.Intent(context, com.example.widget.TrackWiseWidgetProvider::class.java).apply {
-                action = android.appwidget.AppWidgetManager.ACTION_APPWIDGET_UPDATE
-            }
-            val summaryIds = appWidgetManager.getAppWidgetIds(
-                android.content.ComponentName(context, com.example.widget.TrackWiseWidgetProvider::class.java)
-            )
-            summaryIntent.putExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_IDS, summaryIds)
-            context.sendBroadcast(summaryIntent)
+                // Only broadcast when widgets are actually placed on the home screen
+                val summaryIds = appWidgetManager.getAppWidgetIds(
+                    android.content.ComponentName(context, com.example.widget.TrackWiseWidgetProvider::class.java)
+                )
+                if (summaryIds.isNotEmpty()) {
+                    val summaryIntent = android.content.Intent(context, com.example.widget.TrackWiseWidgetProvider::class.java).apply {
+                        action = android.appwidget.AppWidgetManager.ACTION_APPWIDGET_UPDATE
+                        putExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_IDS, summaryIds)
+                    }
+                    context.sendBroadcast(summaryIntent)
+                }
 
-            // Update Analytics Chart Widget
-            val analyticsIntent = android.content.Intent(context, com.example.widget.TrackWiseAnalyticsWidgetProvider::class.java).apply {
-                action = android.appwidget.AppWidgetManager.ACTION_APPWIDGET_UPDATE
+                val analyticsIds = appWidgetManager.getAppWidgetIds(
+                    android.content.ComponentName(context, com.example.widget.TrackWiseAnalyticsWidgetProvider::class.java)
+                )
+                if (analyticsIds.isNotEmpty()) {
+                    val analyticsIntent = android.content.Intent(context, com.example.widget.TrackWiseAnalyticsWidgetProvider::class.java).apply {
+                        action = android.appwidget.AppWidgetManager.ACTION_APPWIDGET_UPDATE
+                        putExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_IDS, analyticsIds)
+                    }
+                    context.sendBroadcast(analyticsIntent)
+                }
+            } catch (e: Exception) {
+                e.printStackTrace()
             }
-            val analyticsIds = appWidgetManager.getAppWidgetIds(
-                android.content.ComponentName(context, com.example.widget.TrackWiseAnalyticsWidgetProvider::class.java)
-            )
-            analyticsIntent.putExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_IDS, analyticsIds)
-            context.sendBroadcast(analyticsIntent)
-        } catch (e: Exception) {
-            e.printStackTrace()
         }
     }
 
@@ -346,6 +907,35 @@ class TrackWiseViewModel(
 
     private val _vibrateOnNotification = MutableStateFlow(true)
     val vibrateOnNotification: StateFlow<Boolean> = _vibrateOnNotification.asStateFlow()
+
+    private val _quietHoursEnabled = MutableStateFlow(false)
+    val quietHoursEnabled: StateFlow<Boolean> = _quietHoursEnabled.asStateFlow()
+
+    private val _quietHoursStart = MutableStateFlow("22:00")
+    val quietHoursStart: StateFlow<String> = _quietHoursStart.asStateFlow()
+
+    private val _quietHoursEnd = MutableStateFlow("07:00")
+    val quietHoursEnd: StateFlow<String> = _quietHoursEnd.asStateFlow()
+
+    private val _quietHoursAllowMeds = MutableStateFlow(true)
+    val quietHoursAllowMeds: StateFlow<Boolean> = _quietHoursAllowMeds.asStateFlow()
+
+    private val _notificationSnoozeMinutes = MutableStateFlow(10)
+    val notificationSnoozeMinutes: StateFlow<Int> = _notificationSnoozeMinutes.asStateFlow()
+
+    private val _pendingImportPreview = MutableStateFlow<BackupImportPreview?>(null)
+    val pendingImportPreview: StateFlow<BackupImportPreview?> = _pendingImportPreview.asStateFlow()
+
+    private val _importSummaryResult = MutableStateFlow<BackupImportSummary?>(null)
+    val importSummaryResult: StateFlow<BackupImportSummary?> = _importSummaryResult.asStateFlow()
+
+    fun dismissImportPreview() {
+        _pendingImportPreview.value = null
+    }
+
+    fun dismissImportSummary() {
+        _importSummaryResult.value = null
+    }
 
     private val _appThemeSelection = MutableStateFlow("Default Violet")
     val appThemeSelection: StateFlow<String> = _appThemeSelection.asStateFlow()
@@ -915,25 +1505,18 @@ class TrackWiseViewModel(
         try {
             val context = getApplication<Application>().applicationContext
             val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
-            
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-                val channelId = "trackwise_notifications"
-                val channelName = "TrackWise Notifications"
-                val importance = android.app.NotificationManager.IMPORTANCE_HIGH
-                val channel = android.app.NotificationChannel(channelId, channelName, importance).apply {
-                    description = "System notifications for TrackWise app events"
-                }
-                notificationManager.createNotificationChannel(channel)
-            }
-            
+            val channelId = com.example.receiver.ReminderReceiver.ensureNotificationChannel(
+                context,
+                com.example.receiver.ReminderReceiver.CATEGORY_GENERAL
+            )
             val iconId = context.resources.getIdentifier("ic_launcher", "mipmap", context.packageName)
             val smallIcon = if (iconId != 0) iconId else android.R.drawable.ic_dialog_info
 
-            val builder = androidx.core.app.NotificationCompat.Builder(context, "trackwise_notifications")
+            val builder = androidx.core.app.NotificationCompat.Builder(context, channelId)
                 .setSmallIcon(smallIcon)
                 .setContentTitle("Backing up...")
                 .setContentText("Saving your TrackWise data securely...")
-                .setPriority(androidx.core.app.NotificationCompat.PRIORITY_HIGH)
+                .setPriority(androidx.core.app.NotificationCompat.PRIORITY_LOW)
                 .setOngoing(true)
                 .setProgress(0, 0, true)
                 .setAutoCancel(false)
@@ -948,57 +1531,19 @@ class TrackWiseViewModel(
         try {
             val context = getApplication<Application>().applicationContext
             val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
-            
-            // Dismiss ongoing notification
             notificationManager.cancel(BACKUP_NOTIF_ID)
 
-            // Show completed notification
-            val iconId = context.resources.getIdentifier("ic_launcher", "mipmap", context.packageName)
-            val smallIcon = if (iconId != 0) iconId else android.R.drawable.ic_dialog_info
-
-            val dismissIntent = android.content.Intent(context, com.example.receiver.ReminderReceiver::class.java).apply {
-                action = "com.example.action.NOTIFICATION_DISMISS"
-                putExtra("notification_id", BACKUP_NOTIF_ID + 1)
-            }
-            val dismissPendingIntent = android.app.PendingIntent.getBroadcast(
-                context,
-                BACKUP_NOTIF_ID + 1 + 4000,
-                dismissIntent,
-                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
-                    android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT
-                } else {
-                    android.app.PendingIntent.FLAG_UPDATE_CURRENT
-                }
+            com.example.receiver.ReminderReceiver.showUserFriendlyNotification(
+                context = context,
+                title = "Backup Completed",
+                message = message,
+                targetTab = "profile",
+                targetSubTab = 0,
+                passedNotificationId = BACKUP_NOTIF_ID + 1,
+                channelCategory = com.example.receiver.ReminderReceiver.CATEGORY_GENERAL,
+                canSnooze = false,
+                bypassQuietHours = true
             )
-
-            val swipeDismissIntent = android.content.Intent(context, com.example.receiver.ReminderReceiver::class.java).apply {
-                action = "com.example.action.NOTIFICATION_SWIPE_DISMISS_BACKUP"
-                putExtra("notification_id", BACKUP_NOTIF_ID + 1)
-                putExtra("message", message)
-                putExtra("small_icon", smallIcon)
-            }
-            val swipeDismissPendingIntent = android.app.PendingIntent.getBroadcast(
-                context,
-                BACKUP_NOTIF_ID + 1 + 5000,
-                swipeDismissIntent,
-                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
-                    android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT
-                } else {
-                    android.app.PendingIntent.FLAG_UPDATE_CURRENT
-                }
-            )
-
-            val builder = androidx.core.app.NotificationCompat.Builder(context, "trackwise_notifications")
-                .setSmallIcon(smallIcon)
-                .setContentTitle("Backup Completed")
-                .setContentText(message)
-                .setPriority(androidx.core.app.NotificationCompat.PRIORITY_HIGH)
-                .setOngoing(true)
-                .setAutoCancel(true)
-                .setDeleteIntent(swipeDismissPendingIntent)
-                .addAction(0, "Dismiss", dismissPendingIntent)
-
-            notificationManager.notify(BACKUP_NOTIF_ID + 1, builder.build())
         } catch (e: Exception) {
             e.printStackTrace()
         }
@@ -1097,6 +1642,31 @@ class TrackWiseViewModel(
             if (user != null) repository.getStockTradesFlow(user.id) else flowOf(emptyList())
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _trancheBaseCapitals = MutableStateFlow(loadTrancheBaseCapitals())
+    val trancheBaseCapitals: StateFlow<Map<String, Double>> = _trancheBaseCapitals.asStateFlow()
+
+    private fun loadTrancheBaseCapitals(): Map<String, Double> {
+        val prefs = getApplication<Application>().getSharedPreferences("trackwise_session", android.content.Context.MODE_PRIVATE)
+        return DEFAULT_TRANCHE_IDS.associateWith { trancheId ->
+            val raw = prefs.getString("stock_tranche_capital_$trancheId", null)?.toDoubleOrNull()
+            if (raw != null && raw >= 1000.0) raw else DEFAULT_TRANCHE_CAPITAL
+        }
+    }
+
+    fun updateTrancheBaseCapitals(newCapitals: Map<String, Double>) {
+        val sanitized = DEFAULT_TRANCHE_IDS.associateWith { trancheId ->
+            val candidate = newCapitals[trancheId] ?: _trancheBaseCapitals.value[trancheId] ?: DEFAULT_TRANCHE_CAPITAL
+            candidate.coerceAtLeast(1000.0)
+        }
+        val prefs = getApplication<Application>().getSharedPreferences("trackwise_session", android.content.Context.MODE_PRIVATE)
+        val editor = prefs.edit()
+        sanitized.forEach { (trancheId, amount) ->
+            editor.putString("stock_tranche_capital_$trancheId", amount.toString())
+        }
+        editor.apply()
+        _trancheBaseCapitals.value = sanitized
+    }
 
     // --- Workspace Navigation & Grocery Check List State ---
     private val _workspaceSubTab = MutableStateFlow(0)
@@ -1286,6 +1856,13 @@ class TrackWiseViewModel(
         _showCreateNotebookDialog.value = show
     }
 
+    private val _showNoteTemplatePicker = MutableStateFlow(false)
+    val showNoteTemplatePicker: StateFlow<Boolean> = _showNoteTemplatePicker.asStateFlow()
+
+    fun setShowNoteTemplatePicker(show: Boolean) {
+        _showNoteTemplatePicker.value = show
+    }
+
     private val _isNotesSpeedDialOpen = MutableStateFlow(false)
     val isNotesSpeedDialOpen: StateFlow<Boolean> = _isNotesSpeedDialOpen.asStateFlow()
 
@@ -1319,20 +1896,62 @@ class TrackWiseViewModel(
         _isNoteSearchActive.value = !_isNoteSearchActive.value
     }
 
-    fun createAndOpenNewNote() {
-        val currentNotebook = _selectedNotebook.value ?: return
-        openNoteToEdit(
-            NoteEntity(
-                id = UUID.randomUUID().toString(),
-                notebookId = currentNotebook.id,
-                userId = currentNotebook.userId,
-                title = "",
-                content = "",
-                cardColor = "#FFF59D",
-                createdAt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date()),
-                updatedAt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date())
+    fun quickCreateNote(
+        notebookId: String? = null,
+        initialTitle: String = "",
+        initialContent: String = "",
+        cardColor: String = "#FFF59D"
+    ) {
+        val user = _sessionUser.value ?: return
+        val now = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date())
+        val targetNotebookId = notebookId
+            ?: _selectedNotebook.value?.id
+            ?: allNotebooks.value.firstOrNull()?.id
+
+        if (targetNotebookId != null) {
+            openNoteToEdit(
+                NoteEntity(
+                    id = UUID.randomUUID().toString(),
+                    notebookId = targetNotebookId,
+                    userId = user.id,
+                    title = initialTitle,
+                    content = initialContent,
+                    cardColor = cardColor,
+                    createdAt = now,
+                    updatedAt = now
+                )
             )
-        )
+        } else {
+            // Auto-create a default notebook if user has none yet
+            val defaultNb = NotebookEntity(
+                id = "nb-default-${System.currentTimeMillis()}",
+                userId = user.id,
+                title = "My Notebook",
+                coverPreset = "preset_1",
+                coverColor = "#FF9800",
+                createdAt = now,
+                updatedAt = now
+            )
+            viewModelScope.launch(Dispatchers.IO) {
+                repository.insertNotebook(defaultNb)
+                openNoteToEdit(
+                    NoteEntity(
+                        id = UUID.randomUUID().toString(),
+                        notebookId = defaultNb.id,
+                        userId = user.id,
+                        title = initialTitle,
+                        content = initialContent,
+                        cardColor = cardColor,
+                        createdAt = now,
+                        updatedAt = now
+                    )
+                )
+            }
+        }
+    }
+
+    fun createAndOpenNewNote() {
+        quickCreateNote()
     }
 
     fun onMainFabClickInNotes() {
@@ -1395,14 +2014,73 @@ class TrackWiseViewModel(
         )
         viewModelScope.launch(Dispatchers.IO) {
             repository.insertNote(note)
+            recordDailyPillar(user.id, "notes")
+            if (Calendar.getInstance().get(Calendar.HOUR_OF_DAY) >= 22) {
+                recordLateNightNote(user.id)
+            }
             triggerFakeSync()
         }
     }
 
     fun updateNote(note: NoteEntity) {
         val now = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date())
+        val saved = note.copy(updatedAt = now)
         viewModelScope.launch(Dispatchers.IO) {
-            repository.insertNote(note.copy(updatedAt = now))
+            repository.insertNote(saved)
+            recordDailyPillar(note.userId, "notes")
+            if (Calendar.getInstance().get(Calendar.HOUR_OF_DAY) >= 22) {
+                recordLateNightNote(note.userId)
+            }
+            triggerFakeSync()
+        }
+    }
+
+    fun saveNoteSilently(note: NoteEntity) {
+        if (note.title.isBlank() && note.content.isBlank() && note.reminderDate == null) return
+        val now = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date())
+        val saved = note.copy(updatedAt = now)
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.insertNote(saved)
+            recordDailyPillar(note.userId, "notes")
+            if (Calendar.getInstance().get(Calendar.HOUR_OF_DAY) >= 22) {
+                recordLateNightNote(note.userId)
+            }
+        }
+    }
+
+    fun moveNoteToNotebook(note: NoteEntity, targetNotebookId: String) {
+        if (note.notebookId == targetNotebookId) return
+        val now = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date())
+        val moved = note.copy(notebookId = targetNotebookId, updatedAt = now)
+        val targetName = allNotebooks.value.firstOrNull { it.id == targetNotebookId }?.title ?: "notebook"
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.insertNote(moved)
+            if (_activeNoteToEdit.value?.id == moved.id) {
+                _activeNoteToEdit.value = moved
+            }
+            _successMessage.value = "Moved note to \"$targetName\""
+            triggerFakeSync()
+        }
+    }
+
+    fun duplicateNote(note: NoteEntity, targetNotebookId: String = note.notebookId) {
+        val now = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date())
+        val baseTitle = note.title.ifBlank { "Untitled" }
+        val copyTitle = if (baseTitle.endsWith("(Copy)")) baseTitle else "$baseTitle (Copy)"
+        val duplicated = note.copy(
+            id = UUID.randomUUID().toString(),
+            notebookId = targetNotebookId,
+            title = copyTitle,
+            isPinned = false,
+            reminderDate = null,
+            reminderTime = null,
+            createdAt = now,
+            updatedAt = now
+        )
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.insertNote(duplicated)
+            recordDailyPillar(note.userId, "notes")
+            _successMessage.value = "Duplicated \"$baseTitle\""
             triggerFakeSync()
         }
     }
@@ -2117,6 +2795,8 @@ class TrackWiseViewModel(
                 playTaskCompletionSound()
                 autoDismissNotification(task.id, task.title)
                 com.example.receiver.ReminderReceiver.cancelTaskReminder(context, task.id)
+                recordDailyPillar(task.userId, "tasks")
+                recordTimeOfDayCompletion(task.userId, includeDawnDevotee = false)
             } else if (updated.remindMe) {
                 com.example.receiver.ReminderReceiver.scheduleTaskReminder(context, updated)
             }
@@ -2285,6 +2965,7 @@ class TrackWiseViewModel(
                         }
                     }
                     editor.apply()
+                    com.example.receiver.ReminderReceiver.scheduleHabitReminder(context, habit)
                 } catch (e: Exception) {
                     e.printStackTrace()
                 }
@@ -2325,12 +3006,13 @@ class TrackWiseViewModel(
             
             val maxStreak = max(habit.maxStreak, currentStreak)
             
-            // Check & sync milestone badges
+            // Check & sync milestone badges (21-step ladder up to 1,000 days)
             val currentBadges = TrackWiseUtils.deserializeIntList(habit.badgesEarnedJson).toMutableList()
-            val milestones = listOf(1, 3, 5, 7, 14, 21, 30, 45, 60, 90, 100, 365)
-            milestones.forEach { milestone ->
+            val newlyEarnedMilestones = mutableListOf<Int>()
+            HABIT_STREAK_MILESTONE_DAYS.forEach { milestone ->
                 if (maxStreak >= milestone && !currentBadges.contains(milestone)) {
                     currentBadges.add(milestone)
+                    newlyEarnedMilestones.add(milestone)
                 }
             }
             
@@ -2342,6 +3024,19 @@ class TrackWiseViewModel(
             )
             
             repository.insertHabit(updated)
+            if (days.contains(todayStr)) {
+                recordDailyPillar(habit.userId, "habits")
+                recordTimeOfDayCompletion(habit.userId, includeDawnDevotee = true)
+                recordStreakComeback(habit.userId, habit.streak, habit.maxStreak, currentStreak)
+            }
+            if (newlyEarnedMilestones.isNotEmpty()) {
+                emitHabitStreakMilestones(
+                    userId = habit.userId,
+                    habitName = habit.name,
+                    habitId = habit.id,
+                    newMilestones = newlyEarnedMilestones
+                )
+            }
             val newState = UndoActionState(
                 type = "habit",
                 id = habit.id,
@@ -2362,18 +3057,70 @@ class TrackWiseViewModel(
 
     fun toggleHabitForPastDate(habit: HabitEntity, dateStr: String) {
         viewModelScope.launch(Dispatchers.IO) {
-            val days = TrackWiseUtils.deserializeStringList(habit.daysCompletedJson).toMutableList()
+            val todayStr = TrackWiseUtils.getTodayString()
+            val originalDays = TrackWiseUtils.deserializeStringList(habit.daysCompletedJson)
+            val preservedStreak = minOf(
+                habit.streak,
+                TrackWiseUtils.calculateHabitStreak(habit, originalDays, todayStr)
+            )
+            val days = originalDays.toMutableList()
             if (days.contains(dateStr)) {
                 days.remove(dateStr)
             } else {
                 days.add(dateStr)
                 playTaskCompletionSound()
             }
-            // streak in habit will be lost if that habit is missed for the day.
-            // when I mark that habit as done in this folder dont continue/restore streek.
+            // Streak in habit is lost if that habit is missed for the day;
+            // marking a missed habit done in Missed Items does not restore a broken streak.
             val updated = habit.copy(
                 daysCompletedJson = TrackWiseUtils.serializeStringList(days),
-                streak = 0
+                streak = preservedStreak
+            )
+            repository.insertHabit(updated)
+            triggerFakeSync()
+        }
+    }
+
+    fun incrementHabitForPastDate(habit: HabitEntity, dateStr: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val todayStr = TrackWiseUtils.getTodayString()
+            val originalDays = TrackWiseUtils.deserializeStringList(habit.daysCompletedJson)
+            val target = if (habit.isMultipleTimesPerDay) habit.multipleTimesTarget.coerceAtLeast(1) else 1
+            if (originalDays.count { it == dateStr } >= target) return@launch
+
+            val preservedStreak = minOf(
+                habit.streak,
+                TrackWiseUtils.calculateHabitStreak(habit, originalDays, todayStr)
+            )
+            val days = originalDays.toMutableList()
+            days.add(dateStr)
+            if (days.count { it == dateStr } >= target) {
+                playTaskCompletionSound()
+            }
+            val updated = habit.copy(
+                daysCompletedJson = TrackWiseUtils.serializeStringList(days),
+                streak = preservedStreak
+            )
+            repository.insertHabit(updated)
+            triggerFakeSync()
+        }
+    }
+
+    fun decrementHabitForPastDate(habit: HabitEntity, dateStr: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val todayStr = TrackWiseUtils.getTodayString()
+            val originalDays = TrackWiseUtils.deserializeStringList(habit.daysCompletedJson)
+            if (!originalDays.contains(dateStr)) return@launch
+
+            val preservedStreak = minOf(
+                habit.streak,
+                TrackWiseUtils.calculateHabitStreak(habit, originalDays, todayStr)
+            )
+            val days = originalDays.toMutableList()
+            days.remove(dateStr)
+            val updated = habit.copy(
+                daysCompletedJson = TrackWiseUtils.serializeStringList(days),
+                streak = preservedStreak
             )
             repository.insertHabit(updated)
             triggerFakeSync()
@@ -2386,30 +3133,39 @@ class TrackWiseViewModel(
             if (todayStr < TrackWiseUtils.APP_LAUNCH_DATE) return@launch
             
             val days = TrackWiseUtils.deserializeStringList(habit.daysCompletedJson).toMutableList()
+            val target = if (habit.isMultipleTimesPerDay) habit.multipleTimesTarget.coerceAtLeast(1) else 1
+            if (days.count { it == todayStr } >= target) return@launch
+
             days.add(todayStr)
-            if (habit.name.equals("Early to rise", ignoreCase = true)) {
-                _showEarlyToRiseSleepDialog.value = true
-            }
-            val cat = habit.category.lowercase()
-            val name = habit.name.lowercase()
-            val sec = habit.section.lowercase()
-            if (cat.contains("sport") || cat.contains("fitness") || cat.contains("workout") || cat.contains("exercise") ||
-                sec.contains("sport") || sec.contains("fitness") ||
-                name.contains("workout") || name.contains("step") || name.contains("stretch") || name.contains("cycl") ||
-                name.contains("run") || name.contains("gym") || name.contains("sport") || name.contains("exercise")) {
-                _sportHabitCompletedName.value = habit.name
-                _showSportExerciseDialog.value = true
+            val goalReachedNow = TrackWiseUtils.isHabitCompletedOnDate(habit, days, todayStr)
+            if (goalReachedNow) {
+                playTaskCompletionSound()
+                autoDismissNotification(habit.id, habit.name)
+                if (habit.name.equals("Early to rise", ignoreCase = true)) {
+                    _showEarlyToRiseSleepDialog.value = true
+                }
+                val cat = habit.category.lowercase()
+                val name = habit.name.lowercase()
+                val sec = habit.section.lowercase()
+                if (cat.contains("sport") || cat.contains("fitness") || cat.contains("workout") || cat.contains("exercise") ||
+                    sec.contains("sport") || sec.contains("fitness") ||
+                    name.contains("workout") || name.contains("step") || name.contains("stretch") || name.contains("cycl") ||
+                    name.contains("run") || name.contains("gym") || name.contains("sport") || name.contains("exercise")) {
+                    _sportHabitCompletedName.value = habit.name
+                    _showSportExerciseDialog.value = true
+                }
             }
             
-            // Recalculate streak
+            // Recalculate streak (increases only when full goal is reached; starts from 0 if missed)
             val currentStreak = TrackWiseUtils.calculateHabitStreak(habit, days, todayStr)
             
             val maxStreak = max(habit.maxStreak, currentStreak)
             val currentBadges = TrackWiseUtils.deserializeIntList(habit.badgesEarnedJson).toMutableList()
-            val milestones = listOf(1, 3, 5, 7, 14, 21, 30, 45, 60, 90, 100, 365)
-            milestones.forEach { milestone ->
+            val newlyEarnedMilestones = mutableListOf<Int>()
+            HABIT_STREAK_MILESTONE_DAYS.forEach { milestone ->
                 if (maxStreak >= milestone && !currentBadges.contains(milestone)) {
                     currentBadges.add(milestone)
+                    newlyEarnedMilestones.add(milestone)
                 }
             }
             
@@ -2420,6 +3176,19 @@ class TrackWiseViewModel(
                 badgesEarnedJson = TrackWiseUtils.serializeIntList(currentBadges)
             )
             repository.insertHabit(updated)
+            if (goalReachedNow) {
+                recordDailyPillar(habit.userId, "habits")
+                recordTimeOfDayCompletion(habit.userId, includeDawnDevotee = true)
+                recordStreakComeback(habit.userId, habit.streak, habit.maxStreak, currentStreak)
+            }
+            if (newlyEarnedMilestones.isNotEmpty()) {
+                emitHabitStreakMilestones(
+                    userId = habit.userId,
+                    habitName = habit.name,
+                    habitId = habit.id,
+                    newMilestones = newlyEarnedMilestones
+                )
+            }
             triggerFakeSync()
         }
     }
@@ -2439,8 +3208,7 @@ class TrackWiseViewModel(
             
             val maxStreak = max(habit.maxStreak, currentStreak)
             val currentBadges = TrackWiseUtils.deserializeIntList(habit.badgesEarnedJson).toMutableList()
-            val milestones = listOf(1, 3, 5, 7, 14, 21, 30, 45, 60, 90, 100, 365)
-            milestones.forEach { milestone ->
+            HABIT_STREAK_MILESTONE_DAYS.forEach { milestone ->
                 if (maxStreak >= milestone && !currentBadges.contains(milestone)) {
                     currentBadges.add(milestone)
                 }
@@ -2460,6 +3228,10 @@ class TrackWiseViewModel(
     fun deleteHabit(habitId: String) {
         viewModelScope.launch(Dispatchers.IO) {
             repository.deleteHabit(habitId)
+            com.example.receiver.ReminderReceiver.cancelHabitReminder(
+                getApplication<Application>().applicationContext,
+                habitId
+            )
             triggerFakeSync()
         }
     }
@@ -2749,6 +3521,10 @@ class TrackWiseViewModel(
                 notes = notes
             )
             repository.insertTabletReminder(reminder)
+            com.example.receiver.ReminderReceiver.scheduleMedicineReminder(
+                getApplication<Application>().applicationContext,
+                reminder
+            )
             triggerFakeSync()
         }
     }
@@ -2781,6 +3557,13 @@ class TrackWiseViewModel(
 
             val updated = reminder.copy(completedDatesJson = jsonArray.toString())
             repository.insertTabletReminder(updated)
+            com.example.receiver.ReminderReceiver.scheduleMedicineReminder(
+                getApplication<Application>().applicationContext,
+                updated
+            )
+            if (list.contains(dateStr)) {
+                recordDailyPillar(reminder.userId, "health")
+            }
             triggerFakeSync()
         }
     }
@@ -2788,6 +3571,10 @@ class TrackWiseViewModel(
     fun deleteTabletReminder(id: String) {
         viewModelScope.launch(Dispatchers.IO) {
             repository.deleteTabletReminder(id)
+            com.example.receiver.ReminderReceiver.cancelMedicineReminder(
+                getApplication<Application>().applicationContext,
+                id
+            )
             triggerFakeSync()
         }
     }
@@ -2864,6 +3651,7 @@ class TrackWiseViewModel(
                 spendSource = spendSource
             )
             repository.insertFinanceLog(log)
+            recordDailyPillar(user.id, "finance")
 
             // If it's a savings log, it automatically goes to Net Worth assets!
             if (type == "savings") {
@@ -3047,7 +3835,9 @@ class TrackWiseViewModel(
     private val _pinnedHealthLogIds = MutableStateFlow<List<String>>(emptyList())
     val pinnedHealthLogIds: StateFlow<List<String>> = _pinnedHealthLogIds.asStateFlow()
     fun togglePinHealthLog(id: String) {
-        _pinnedHealthLogIds.value = if (_pinnedHealthLogIds.value.contains(id)) _pinnedHealthLogIds.value - id else _pinnedHealthLogIds.value + id
+        val updated = if (_pinnedHealthLogIds.value.contains(id)) _pinnedHealthLogIds.value - id else _pinnedHealthLogIds.value + id
+        _pinnedHealthLogIds.value = updated
+        getSharedPrefs().edit().putString("pinned_health_log_ids", updated.joinToString(",")).apply()
     }
 
     private val _dismissedHabitIdsToday = MutableStateFlow<Set<String>>(emptySet())
@@ -3141,6 +3931,37 @@ class TrackWiseViewModel(
                 val newGlasses = max(0, currentLog.glasses + glassesDelta)
                 repository.insertWaterLog(currentLog.copy(glasses = newGlasses))
             }
+            if (glassesDelta > 0) {
+                recordDailyPillar(userId, "health")
+            }
+            triggerFakeSync()
+        }
+    }
+
+    fun updateHealthGoals(heightCm: Double?, waterGoalGlasses: Int?) {
+        val user = _sessionUser.value ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            val safeWaterGoal = waterGoalGlasses?.coerceIn(1, 30) ?: user.waterGoalGlasses
+            val safeHeight = heightCm?.takeIf { it in 50.0..260.0 } ?: user.heightCm
+            val updatedUser = user.copy(
+                heightCm = safeHeight,
+                waterGoalGlasses = safeWaterGoal
+            )
+            repository.updateUserProfile(updatedUser)
+            _sessionUser.value = updatedUser
+
+            if (safeHeight != null) {
+                val existingProfile = repository.getUserProfile(user.id) ?: UserProfileEntity(userId = user.id)
+                val formattedHeight = if (safeHeight % 1.0 == 0.0) "${safeHeight.toInt()} cm" else String.format(Locale.US, "%.1f cm", safeHeight)
+                repository.insertUserProfile(existingProfile.copy(height = formattedHeight))
+            }
+
+            val today = TrackWiseUtils.getTodayString()
+            val todayWater = repository.getWaterLogForDate(user.id, today)
+            if (todayWater != null && todayWater.goal != safeWaterGoal) {
+                repository.insertWaterLog(todayWater.copy(goal = safeWaterGoal))
+            }
+            _successMessage.value = "Health goals updated."
             triggerFakeSync()
         }
     }
@@ -3168,6 +3989,7 @@ class TrackWiseViewModel(
                 notes = notes
             )
             repository.insertWeightEntry(entry)
+            recordDailyPillar(user.id, "health")
             triggerFakeSync()
         }
     }
@@ -3196,6 +4018,7 @@ class TrackWiseViewModel(
                 notes = notes
             )
             repository.insertVitalReading(entry)
+            recordDailyPillar(user.id, "health")
             triggerFakeSync()
         }
     }
@@ -3224,6 +4047,7 @@ class TrackWiseViewModel(
                 notes = notes
             )
             repository.insertExerciseLog(entry)
+            recordDailyPillar(user.id, "health")
             triggerFakeSync()
         }
     }
@@ -3396,6 +4220,7 @@ class TrackWiseViewModel(
                 repository.insertSleepLog(log)
                 _successMessage.value = "Sleep logged successfully."
             }
+            recordDailyPillar(userId, "health")
             triggerFakeSync()
         }
     }
@@ -3610,11 +4435,51 @@ class TrackWiseViewModel(
 
     fun setAlarmSound(sound: String) {
         _alarmSound.value = sound
-        val prefs = getApplication<Application>().getSharedPreferences("trackwise_session", android.content.Context.MODE_PRIVATE)
+        val context = getApplication<Application>().applicationContext
+        val prefs = context.getSharedPreferences("trackwise_session", android.content.Context.MODE_PRIVATE)
         prefs.edit().putString("alarm_sound", sound).apply()
+        com.example.receiver.ReminderReceiver.ensureAllNotificationChannels(context)
         val resId = getSoundResourceId(sound)
         if (resId != null) {
             playRawSound(resId)
+        }
+    }
+
+    fun setQuietHoursEnabled(enabled: Boolean) {
+        _quietHoursEnabled.value = enabled
+        getSharedPrefs().edit().putBoolean(com.example.receiver.ReminderReceiver.PREF_QUIET_HOURS_ENABLED, enabled).apply()
+    }
+
+    fun setQuietHoursStart(time24: String) {
+        val normalized = com.example.receiver.ReminderReceiver.parseTo24HourTime(time24) ?: return
+        _quietHoursStart.value = normalized
+        getSharedPrefs().edit().putString(com.example.receiver.ReminderReceiver.PREF_QUIET_HOURS_START, normalized).apply()
+    }
+
+    fun setQuietHoursEnd(time24: String) {
+        val normalized = com.example.receiver.ReminderReceiver.parseTo24HourTime(time24) ?: return
+        _quietHoursEnd.value = normalized
+        getSharedPrefs().edit().putString(com.example.receiver.ReminderReceiver.PREF_QUIET_HOURS_END, normalized).apply()
+    }
+
+    fun setQuietHoursAllowMeds(allow: Boolean) {
+        _quietHoursAllowMeds.value = allow
+        getSharedPrefs().edit().putBoolean(com.example.receiver.ReminderReceiver.PREF_QUIET_HOURS_ALLOW_MEDS, allow).apply()
+    }
+
+    fun setNotificationSnoozeMinutes(minutes: Int) {
+        val safe = minutes.coerceIn(5, 60)
+        _notificationSnoozeMinutes.value = safe
+        getSharedPrefs().edit().putInt(com.example.receiver.ReminderReceiver.PREF_SNOOZE_MINUTES, safe).apply()
+    }
+
+    fun sendTestNotification() {
+        val context = getApplication<Application>().applicationContext
+        val posted = com.example.receiver.ReminderReceiver.sendTestNotification(context)
+        if (posted) {
+            _successMessage.value = "Test notification sent! Check your notification shade."
+        } else {
+            _authError.value = "Unable to post notification. Please enable Notification permission in system settings."
         }
     }
 
@@ -3729,6 +4594,9 @@ class TrackWiseViewModel(
     fun updateHabit(habit: HabitEntity) {
         viewModelScope.launch(Dispatchers.IO) {
             repository.insertHabit(habit)
+            if (_activeDetailHabit.value?.id == habit.id) {
+                _activeDetailHabit.value = habit
+            }
             if (habit.remindMe && !habit.reminderTime.isNullOrBlank()) {
                 try {
                     val context = getApplication<android.app.Application>().applicationContext
@@ -3742,6 +4610,99 @@ class TrackWiseViewModel(
                         val rTime24 = com.example.receiver.ReminderReceiver.parseTo24HourTime(timeItem)
                         if (rDate == todayStr && rTime24 != null && rTime24 <= currentTimeStr) {
                             val key = "habit-${habit.id}-$rDate-$rTime24"
+                            editor.putBoolean(key, true)
+                        }
+                    }
+                    editor.apply()
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                }
+            }
+            com.example.receiver.ReminderReceiver.scheduleHabitReminder(
+                getApplication<Application>().applicationContext,
+                habit
+            )
+            triggerFakeSync()
+        }
+    }
+
+    fun pauseHabit(habit: HabitEntity, startDate: String, durationDays: Int) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val todayStr = TrackWiseUtils.getTodayString()
+            val updatedNotes = TrackWiseUtils.withHabitPaused(
+                notes = habit.notes,
+                startDate = startDate,
+                durationDays = durationDays,
+                todayStr = todayStr
+            )
+            val days = TrackWiseUtils.deserializeStringList(habit.daysCompletedJson)
+            val draftHabit = habit.copy(notes = updatedNotes)
+            val protectedStreak = TrackWiseUtils.calculateHabitStreak(draftHabit, days, todayStr)
+            val updatedHabit = draftHabit.copy(
+                streak = protectedStreak,
+                maxStreak = maxOf(habit.maxStreak, protectedStreak)
+            )
+            repository.insertHabit(updatedHabit)
+            if (_activeDetailHabit.value?.id == updatedHabit.id) {
+                _activeDetailHabit.value = updatedHabit
+            }
+
+            // Dismiss any active mobile reminder notifications for this habit today if paused today
+            if (TrackWiseUtils.isHabitPausedOnDate(updatedHabit, todayStr) && !updatedHabit.reminderTime.isNullOrBlank()) {
+                try {
+                    val context = getApplication<android.app.Application>().applicationContext
+                    val notifManager = context.getSystemService(android.content.Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+                    val timesList = updatedHabit.reminderTime.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+                    timesList.forEach { timeItem ->
+                        val rTime24 = com.example.receiver.ReminderReceiver.parseTo24HourTime(timeItem)
+                        if (rTime24 != null) {
+                            val key = "habit-${updatedHabit.id}-$todayStr-$rTime24"
+                            notifManager.cancel(key.hashCode())
+                        }
+                    }
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                }
+            }
+            triggerFakeSync()
+        }
+    }
+
+    fun resumeHabit(habit: HabitEntity) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val todayStr = TrackWiseUtils.getTodayString()
+            val wasPaused = TrackWiseUtils.isHabitPausedOnDate(habit, todayStr)
+            val updatedNotes = TrackWiseUtils.withHabitResumed(
+                notes = habit.notes,
+                todayStr = todayStr
+            )
+            val days = TrackWiseUtils.deserializeStringList(habit.daysCompletedJson)
+            val draftHabit = habit.copy(notes = updatedNotes)
+            val recalculatedStreak = TrackWiseUtils.calculateHabitStreak(draftHabit, days, todayStr)
+            val updatedHabit = draftHabit.copy(
+                streak = recalculatedStreak,
+                maxStreak = maxOf(habit.maxStreak, recalculatedStreak)
+            )
+            repository.insertHabit(updatedHabit)
+            if (wasPaused) {
+                recordMindfulResume(habit.userId)
+            }
+            if (_activeDetailHabit.value?.id == updatedHabit.id) {
+                _activeDetailHabit.value = updatedHabit
+            }
+
+            // Prevent stale reminders from earlier today from bursting on early resume, while allowing future ones today
+            if (updatedHabit.remindMe && !updatedHabit.reminderTime.isNullOrBlank()) {
+                try {
+                    val context = getApplication<android.app.Application>().applicationContext
+                    val notifiedPrefs = context.getSharedPreferences("notified_reminders", android.content.Context.MODE_PRIVATE)
+                    val currentTimeStr = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date())
+                    val timesList = updatedHabit.reminderTime.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+                    val editor = notifiedPrefs.edit()
+                    timesList.forEach { timeItem ->
+                        val rTime24 = com.example.receiver.ReminderReceiver.parseTo24HourTime(timeItem)
+                        if (rTime24 != null && rTime24 <= currentTimeStr) {
+                            val key = "habit-${updatedHabit.id}-$todayStr-$rTime24"
                             editor.putBoolean(key, true)
                         }
                     }
@@ -3764,6 +4725,7 @@ class TrackWiseViewModel(
     fun insertStockTrade(trade: com.example.data.StockTradeEntity) {
         viewModelScope.launch(Dispatchers.IO) {
             repository.insertStockTrade(trade)
+            recordDailyPillar(trade.userId, "finance")
             triggerFakeSync()
         }
     }
@@ -3896,7 +4858,7 @@ class TrackWiseViewModel(
     // --- Settings Panels Actions ---
     suspend fun generateBackupJsonString(user: UserEntity): String {
         val rootJson = org.json.JSONObject()
-        rootJson.put("version", 1)
+        rootJson.put("version", 2)
         
         // App Preferences & Customizations
         val prefsJson = org.json.JSONObject()
@@ -3922,9 +4884,15 @@ class TrackWiseViewModel(
         prefsJson.put("vibrate_on_task_completion", _vibrateOnTaskCompletion.value)
         prefsJson.put("vibrate_on_swipe", _vibrateOnSwipe.value)
         prefsJson.put("vibrate_on_notification", _vibrateOnNotification.value)
+        prefsJson.put("quiet_hours_enabled", _quietHoursEnabled.value)
+        prefsJson.put("quiet_hours_start", _quietHoursStart.value)
+        prefsJson.put("quiet_hours_end", _quietHoursEnd.value)
+        prefsJson.put("quiet_hours_allow_meds", _quietHoursAllowMeds.value)
+        prefsJson.put("notification_snooze_minutes", _notificationSnoozeMinutes.value)
         val sessionPrefs = getApplication<Application>().getSharedPreferences("trackwise_session", android.content.Context.MODE_PRIVATE)
         prefsJson.put("bad_habits_json_v2", sessionPrefs.getString("bad_habits_json_v2", "") ?: "")
         prefsJson.put("pinned_finance_log_ids", _pinnedFinanceLogIds.value.joinToString(","))
+        prefsJson.put("pinned_health_log_ids", _pinnedHealthLogIds.value.joinToString(","))
         rootJson.put("appPreferences", prefsJson)
 
         // User info
@@ -4420,6 +5388,46 @@ class TrackWiseViewModel(
             e.printStackTrace()
         }
 
+        // Tasbih Zikars & Progress (v2)
+        try {
+            val appCtx = getApplication<Application>().applicationContext
+            rootJson.put("tasbihZikars", com.example.data.TasbihZikarStore.exportToJsonObject(appCtx))
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+
+        // Custom Finance Categories (v2)
+        try {
+            val appCtx = getApplication<Application>().applicationContext
+            rootJson.put("financeCategories", com.example.data.FinanceCategoryDefaults.exportToJsonObject(appCtx))
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+
+        // Achievement Telemetry (v2)
+        try {
+            val sigPrefs = getSignalPrefs()
+            val telJson = org.json.JSONObject().apply {
+                put("early_bird", sigPrefs.getInt("early_bird_${user.id}", 0))
+                put("night_owl", sigPrefs.getInt("night_owl_${user.id}", 0))
+                put("midnight", sigPrefs.getInt("midnight_${user.id}", 0))
+                put("dawn_devotee", sigPrefs.getInt("dawn_devotee_${user.id}", 0))
+                put("comeback_3", sigPrefs.getInt("comeback_3_${user.id}", 0))
+                put("comeback_7", sigPrefs.getInt("comeback_7_${user.id}", 0))
+                put("mindful_resume", sigPrefs.getInt("mindful_resume_${user.id}", 0))
+                put("focus_sessions", sigPrefs.getInt("focus_sessions_${user.id}", 0))
+                put("focus_minutes", sigPrefs.getInt("focus_minutes_${user.id}", 0))
+                put("late_night_notes", sigPrefs.getInt("late_night_notes_${user.id}", 0))
+                put("tasbih_taps", sigPrefs.getInt("tasbih_taps_${user.id}", 0))
+                put("tasbih_targets", sigPrefs.getInt("tasbih_targets_${user.id}", 0))
+                put("best_daily_pillars", sigPrefs.getInt("best_daily_pillars_${user.id}", 0))
+                put("same_day_income_savings", sigPrefs.getInt("same_day_income_savings_${user.id}", 0))
+            }
+            rootJson.put("achievementTelemetry", telJson)
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+
         return rootJson.toString(2)
     }
 
@@ -4891,6 +5899,87 @@ class TrackWiseViewModel(
         }
     }
 
+    fun prepareBackupImport(jsonContent: String, sourceLabel: String = "Pasted JSON") {
+        val user = _sessionUser.value
+        if (user == null) {
+            _authError.value = "You must be logged in to import data."
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val result = parseBackupPreview(jsonContent, sourceLabel)
+            result.onSuccess { preview ->
+                _pendingImportPreview.value = preview
+            }.onFailure { err ->
+                _authError.value = err.message ?: "Unable to read backup file."
+            }
+        }
+    }
+
+    fun prepareLocalBackupImport() {
+        val user = _sessionUser.value
+        if (user == null) {
+            _authError.value = "You must be logged in to import data."
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val cacheFile = java.io.File(getApplication<Application>().cacheDir, "trackwise_backup.json")
+                val downloadsDir = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS)
+                val pubFile = java.io.File(downloadsDir, "trackwise_backup.json")
+                val chosen = when {
+                    cacheFile.exists() -> cacheFile to "Cached Auto-Backup"
+                    pubFile.exists() -> pubFile to "Downloads Backup"
+                    else -> null
+                }
+                if (chosen == null) {
+                    _authError.value = "No backup file found in Cache or Downloads."
+                    return@launch
+                }
+                val content = chosen.first.readText()
+                val result = parseBackupPreview(content, chosen.second)
+                result.onSuccess { preview ->
+                    _pendingImportPreview.value = preview
+                }.onFailure { err ->
+                    _authError.value = err.message ?: "Local backup file is invalid."
+                }
+            } catch (e: Exception) {
+                _authError.value = "Local import failed: ${e.message}"
+            }
+        }
+    }
+
+    fun prepareBackupImportFromUri(uri: android.net.Uri) {
+        val user = _sessionUser.value
+        if (user == null) {
+            _authError.value = "You must be logged in to import data."
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val contentResolver = getApplication<Application>().contentResolver
+                val jsonContent = contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                if (jsonContent.isNullOrBlank()) {
+                    _authError.value = "Could not read empty or invalid backup file."
+                    return@launch
+                }
+                val result = parseBackupPreview(jsonContent, "Selected JSON File")
+                result.onSuccess { preview ->
+                    _pendingImportPreview.value = preview
+                }.onFailure { err ->
+                    _authError.value = err.message ?: "Invalid backup file."
+                }
+            } catch (e: Exception) {
+                _authError.value = "Failed to load backup: ${e.message}"
+            }
+        }
+    }
+
+    fun confirmPendingImport() {
+        val preview = _pendingImportPreview.value ?: return
+        _pendingImportPreview.value = null
+        importData(preview.rawJson)
+    }
+
     fun importData(jsonContent: String) {
         val user = _sessionUser.value
         if (user == null) {
@@ -4899,605 +5988,725 @@ class TrackWiseViewModel(
         }
         viewModelScope.launch(Dispatchers.IO) {
             try {
+                val appContext = getApplication<Application>().applicationContext
                 _isSyncing.value = true
-                _syncMessage.value = "Importing backup..."
-                
+                _syncMessage.value = "Validating and restoring backup..."
+                // Suppress celebration popups while bulk backup data is being restored
+                suppressCelebrationsUntilMs = System.currentTimeMillis() + 8000L
+
                 val rootJson = org.json.JSONObject(jsonContent)
-                
-                // Clear old database data first to avoid residual data merging
+                val backupVersion = rootJson.optSafeInt("version", 1)
+                val isLegacyV1 = backupVersion <= 1
+                val todayStr = TrackWiseUtils.getTodayString()
+
+                // Validate JSON root before wiping local database
+                val previewCheck = parseBackupPreview(jsonContent)
+                if (previewCheck.isFailure) {
+                    _isSyncing.value = false
+                    _authError.value = previewCheck.exceptionOrNull()?.message ?: "Invalid backup JSON."
+                    return@launch
+                }
+
+                // Clear old database data first so restored backup replaces cleanly
                 repository.clearUserData(user.id)
-                
-                // Restore App Preferences
-                if (rootJson.has("appPreferences")) {
-                    val prefsObj = rootJson.getJSONObject("appPreferences")
-                    if (prefsObj.has("saved_theme_mode")) setThemeMode(prefsObj.getString("saved_theme_mode"))
-                    if (prefsObj.has("saved_theme_accent")) setAppThemeSelection(prefsObj.getString("saved_theme_accent"))
-                    if (prefsObj.has("app_font_size")) setAppFontSize(prefsObj.getString("app_font_size"))
-                    if (prefsObj.has("app_font_style")) setAppFontStyle(prefsObj.getString("app_font_style"))
-                    if (prefsObj.has("app_bg_type")) setAppBgType(prefsObj.getString("app_bg_type"))
-                    if (prefsObj.has("app_bg_color")) setAppBgColor(prefsObj.getString("app_bg_color"))
-                    if (prefsObj.has("app_bg_gradient")) setAppBgGradient(prefsObj.getString("app_bg_gradient"))
-                    if (prefsObj.has("app_bg_image")) setAppBgImage(prefsObj.getString("app_bg_image"))
-                    if (prefsObj.has("app_bg_custom_uri")) setAppBgCustomUri(decodeBase64ToImageFileIfNeeded(prefsObj.getString("app_bg_custom_uri")) ?: "")
-                    if (prefsObj.has("profile_image_uri")) setProfileImageUri(decodeBase64ToImageFileIfNeeded(prefsObj.optString("profile_image_uri"))?.ifBlank { null })
-                    if (prefsObj.has("auto_backup_frequency")) updateAutoBackupFrequency(prefsObj.getString("auto_backup_frequency"))
-                    if (prefsObj.has("custom_folders_list")) {
-                        val folders = prefsObj.getString("custom_folders_list").split(",").map { it.trim() }.filter { it.isNotEmpty() }
-                        folders.forEach { addCustomFolder(it) }
+
+                val sharedPrefs = appContext.getSharedPreferences("trackwise_session", android.content.Context.MODE_PRIVATE)
+
+                // 1. Restore App Preferences (without triggering auto-backup mid-import!)
+                rootJson.optJSONObject("appPreferences")?.let { prefsObj ->
+                    prefsObj.optNullableString("saved_theme_mode")?.let { setThemeMode(it) }
+                    prefsObj.optNullableString("saved_theme_accent")?.let { setAppThemeSelection(it) }
+                    prefsObj.optNullableString("app_font_size")?.let { setAppFontSize(it) }
+                    prefsObj.optNullableString("app_font_style")?.let { setAppFontStyle(it) }
+                    prefsObj.optNullableString("app_bg_type")?.let { setAppBgType(it) }
+                    prefsObj.optNullableString("app_bg_color")?.let { setAppBgColor(it) }
+                    prefsObj.optNullableString("app_bg_gradient")?.let { setAppBgGradient(it) }
+                    prefsObj.optNullableString("app_bg_image")?.let { setAppBgImage(it) }
+                    prefsObj.optNullableString("app_bg_custom_uri")?.let {
+                        setAppBgCustomUri(decodeBase64ToImageFileIfNeeded(it) ?: "")
                     }
-                    if (prefsObj.has("custom_tags_list")) {
-                        val tags = prefsObj.getString("custom_tags_list").split(",").map { it.trim() }.filter { it.isNotEmpty() }
-                        tags.forEach { addCustomTag(it) }
+                    prefsObj.optNullableString("profile_image_uri")?.let {
+                        setProfileImageUri(decodeBase64ToImageFileIfNeeded(it)?.ifBlank { null })
                     }
-                    if (prefsObj.has("task_sound")) setTaskSound(prefsObj.getString("task_sound"))
-                    if (prefsObj.has("alarm_sound")) setAlarmSound(prefsObj.getString("alarm_sound"))
-                    if (prefsObj.has("vibration_enabled")) setVibrationEnabled(prefsObj.getBoolean("vibration_enabled"))
-                    if (prefsObj.has("vibrate_on_task_completion")) setVibrateOnTaskCompletion(prefsObj.getBoolean("vibrate_on_task_completion"))
-                    if (prefsObj.has("vibrate_on_swipe")) setVibrateOnSwipe(prefsObj.getBoolean("vibrate_on_swipe"))
-                    if (prefsObj.has("vibrate_on_notification")) setVibrateOnNotification(prefsObj.getBoolean("vibrate_on_notification"))
-                    
-                    val sharedPrefs = getApplication<Application>().getSharedPreferences("trackwise_session", android.content.Context.MODE_PRIVATE)
+                    // Save auto_backup_frequency directly without firing checkAndPerformAutoBackup() mid-import
+                    prefsObj.optNullableString("auto_backup_frequency")?.let { freq ->
+                        sharedPrefs.edit().putString("auto_backup_frequency", freq).apply()
+                        _autoBackupFrequency.value = freq
+                    }
+                    prefsObj.optNullableString("custom_folders_list")?.let { raw ->
+                        val folders = raw.split(",").map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+                        _customFolders.value = folders
+                        sharedPrefs.edit().putString("custom_folders_list", folders.joinToString(",")).apply()
+                    }
+                    prefsObj.optNullableString("custom_tags_list")?.let { raw ->
+                        val tags = raw.split(",").map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+                        _customTags.value = tags
+                        sharedPrefs.edit().putString("custom_tags_list", tags.joinToString(",")).apply()
+                    }
+                    prefsObj.optNullableString("bottom_bar_tab_ids")?.let { raw ->
+                        val tabs = raw.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+                        if (tabs.size in 2..4) {
+                            setBottomBarTabs(tabs)
+                        }
+                    }
+                    prefsObj.optNullableString("task_sound")?.let { sound ->
+                        _taskSound.value = sound
+                        sharedPrefs.edit().putString("task_sound", sound).apply()
+                    }
+                    prefsObj.optNullableString("alarm_sound")?.let { sound ->
+                        _alarmSound.value = sound
+                        sharedPrefs.edit().putString("alarm_sound", sound).apply()
+                    }
+                    if (prefsObj.has("vibration_enabled") && !prefsObj.isNull("vibration_enabled")) {
+                        setVibrationEnabled(prefsObj.optBoolean("vibration_enabled", true))
+                    }
+                    if (prefsObj.has("vibrate_on_task_completion") && !prefsObj.isNull("vibrate_on_task_completion")) {
+                        setVibrateOnTaskCompletion(prefsObj.optBoolean("vibrate_on_task_completion", true))
+                    }
+                    if (prefsObj.has("vibrate_on_swipe") && !prefsObj.isNull("vibrate_on_swipe")) {
+                        setVibrateOnSwipe(prefsObj.optBoolean("vibrate_on_swipe", true))
+                    }
+                    if (prefsObj.has("vibrate_on_notification") && !prefsObj.isNull("vibrate_on_notification")) {
+                        setVibrateOnNotification(prefsObj.optBoolean("vibrate_on_notification", true))
+                    }
+                    if (prefsObj.has("quiet_hours_enabled") && !prefsObj.isNull("quiet_hours_enabled")) {
+                        setQuietHoursEnabled(prefsObj.optBoolean("quiet_hours_enabled", false))
+                    }
+                    prefsObj.optNullableString("quiet_hours_start")?.let { setQuietHoursStart(it) }
+                    prefsObj.optNullableString("quiet_hours_end")?.let { setQuietHoursEnd(it) }
+                    if (prefsObj.has("quiet_hours_allow_meds") && !prefsObj.isNull("quiet_hours_allow_meds")) {
+                        setQuietHoursAllowMeds(prefsObj.optBoolean("quiet_hours_allow_meds", true))
+                    }
+                    if (prefsObj.has("notification_snooze_minutes") && !prefsObj.isNull("notification_snooze_minutes")) {
+                        setNotificationSnoozeMinutes(prefsObj.optSafeInt("notification_snooze_minutes", 10))
+                    }
+
                     val editor = sharedPrefs.edit()
-                    if (prefsObj.has("deleted_folders_set")) {
-                        val folders = prefsObj.getString("deleted_folders_set")
+                    prefsObj.optNullableString("deleted_folders_set")?.let { folders ->
                         _deletedFolders.value = folders.split(",").map { it.trim() }.filter { it.isNotEmpty() }
                         editor.putString("deleted_folders_list", folders)
                     }
-                    if (prefsObj.has("deleted_tags_list")) {
-                        val tags = prefsObj.getString("deleted_tags_list")
+                    prefsObj.optNullableString("deleted_tags_list")?.let { tags ->
                         _deletedTags.value = tags.split(",").map { it.trim() }.filter { it.isNotEmpty() }
                         editor.putString("deleted_tags_list", tags)
                     }
-                    editor.apply()
-
-                    if (prefsObj.has("bad_habits_json_v2")) {
-                        val bh = prefsObj.getString("bad_habits_json_v2")
-                        if (!bh.isNullOrBlank()) {
-                            val prefs = getApplication<Application>().getSharedPreferences("trackwise_session", android.content.Context.MODE_PRIVATE)
-                            prefs.edit().putString("bad_habits_json_v2", bh).apply()
-                            loadBadHabits()
-                        }
+                    prefsObj.optNullableString("bad_habits_json_v2")?.let { bh ->
+                        editor.putString("bad_habits_json_v2", bh)
                     }
-                    if (prefsObj.has("pinned_finance_log_ids")) {
-                        val pinned = prefsObj.getString("pinned_finance_log_ids")
+                    prefsObj.optNullableString("pinned_finance_log_ids")?.let { pinned ->
                         val list = pinned.split(",").map { it.trim() }.filter { it.isNotEmpty() }
                         _pinnedFinanceLogIds.value = list
-                        val prefs = getApplication<Application>().getSharedPreferences("trackwise_session", android.content.Context.MODE_PRIVATE)
-                        prefs.edit().putString("pinned_finance_log_ids", pinned).apply()
+                        editor.putString("pinned_finance_log_ids", pinned)
                     }
+                    prefsObj.optNullableString("pinned_health_log_ids")?.let { pinned ->
+                        val list = pinned.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+                        _pinnedHealthLogIds.value = list
+                        editor.putString("pinned_health_log_ids", pinned)
+                    }
+                    editor.apply()
+                    loadBadHabits()
                 }
 
-                // Restore User Info if detailed
-                if (rootJson.has("user")) {
-                    val uObj = rootJson.getJSONObject("user")
-                    val updatedUser = user.copy(
-                        dob = if (uObj.has("dob") && uObj.getString("dob").isNotBlank()) uObj.getString("dob") else user.dob,
-                        gender = if (uObj.has("gender") && uObj.getString("gender").isNotBlank()) uObj.getString("gender") else user.gender,
-                        heightCm = if (uObj.has("heightCm") && !uObj.isNull("heightCm")) uObj.getDouble("heightCm") else user.heightCm,
-                        weightKg = if (uObj.has("weightKg") && !uObj.isNull("weightKg")) uObj.getDouble("weightKg") else user.weightKg,
-                        phone = if (uObj.has("phone") && uObj.getString("phone").isNotBlank()) uObj.getString("phone") else user.phone,
-                        addressLine1 = if (uObj.has("addressLine1") && uObj.getString("addressLine1").isNotBlank()) uObj.getString("addressLine1") else user.addressLine1,
-                        addressLine2 = if (uObj.has("addressLine2") && uObj.getString("addressLine2").isNotBlank()) uObj.getString("addressLine2") else user.addressLine2,
-                        city = if (uObj.has("city") && uObj.getString("city").isNotBlank()) uObj.getString("city") else user.city,
-                        state = if (uObj.has("state") && uObj.getString("state").isNotBlank()) uObj.getString("state") else user.state,
-                        zipCode = if (uObj.has("zipCode") && uObj.getString("zipCode").isNotBlank()) uObj.getString("zipCode") else user.zipCode,
-                        bloodType = if (uObj.has("bloodType") && uObj.getString("bloodType").isNotBlank()) uObj.getString("bloodType") else user.bloodType,
-                        waterGoalGlasses = uObj.optInt("waterGoalGlasses", user.waterGoalGlasses),
-                        enabledConditions = uObj.optString("enabledConditions", user.enabledConditions),
-                        religion = if (uObj.has("religion") && uObj.getString("religion").isNotBlank()) uObj.getString("religion") else user.religion
+                // 2. Restore User Info (ignore 0.0 placeholder height/weight)
+                var workingUser: UserEntity = user
+                rootJson.optJSONObject("user")?.let { uObj ->
+                    val importedHeight = uObj.optNullableDouble("heightCm")?.takeIf { it > 0.0 }
+                    val importedWeight = uObj.optNullableDouble("weightKg")?.takeIf { it > 0.0 }
+                    val importedWaterGoal = uObj.optSafeInt("waterGoalGlasses", workingUser.waterGoalGlasses).coerceIn(1, 30)
+                    workingUser = workingUser.copy(
+                        dob = uObj.optNullableString("dob") ?: workingUser.dob,
+                        gender = uObj.optNullableString("gender") ?: workingUser.gender,
+                        heightCm = importedHeight ?: workingUser.heightCm,
+                        weightKg = importedWeight ?: workingUser.weightKg,
+                        phone = uObj.optNullableString("phone") ?: workingUser.phone,
+                        addressLine1 = uObj.optNullableString("addressLine1") ?: workingUser.addressLine1,
+                        addressLine2 = uObj.optNullableString("addressLine2") ?: workingUser.addressLine2,
+                        city = uObj.optNullableString("city") ?: workingUser.city,
+                        state = uObj.optNullableString("state") ?: workingUser.state,
+                        zipCode = uObj.optNullableString("zipCode") ?: workingUser.zipCode,
+                        bloodType = uObj.optNullableString("bloodType") ?: workingUser.bloodType,
+                        waterGoalGlasses = importedWaterGoal,
+                        enabledConditions = uObj.optCleanString("enabledConditions", workingUser.enabledConditions),
+                        religion = uObj.optNullableString("religion") ?: workingUser.religion
                     )
-                    repository.updateUserProfile(updatedUser)
-                    _sessionUser.value = updatedUser
+                    repository.updateUserProfile(workingUser)
+                    _sessionUser.value = workingUser
                 }
 
-                // Restore Tasks
-                if (rootJson.has("tasks")) {
-                    val array = rootJson.getJSONArray("tasks")
+                // Track counts for post-import summary & recalculation
+                var tasksCount = 0
+                var habitsCount = 0
+                var habitsRecalculated = 0
+                var healthLogsCount = 0
+                var medicationsCount = 0
+                var financeLogsCount = 0
+                var notesCount = 0
+                var occasionsCount = 0
+                var wishlistCount = 0
+                var stockTradesCount = 0
+                var tasbihCount = 0
+
+                val restoredTasks = mutableListOf<TaskEntity>()
+                val restoredHabits = mutableListOf<HabitEntity>()
+                val restoredFinanceLogs = mutableListOf<FinanceLogEntity>()
+                val restoredWaterLogs = mutableListOf<WaterLogEntity>()
+                val restoredWeightEntries = mutableListOf<WeightEntryEntity>()
+                val restoredSleepLogs = mutableListOf<SleepLogEntity>()
+                val restoredExerciseLogs = mutableListOf<ExerciseLogEntity>()
+                val restoredVitals = mutableListOf<VitalReadingEntity>()
+                val restoredNotes = mutableListOf<NoteEntity>()
+
+                // 3. Restore Tasks
+                rootJson.optJSONArray("tasks")?.let { array ->
                     for (i in 0 until array.length()) {
-                        val obj = array.getJSONObject(i)
+                        val obj = array.optJSONObject(i) ?: continue
+                        val id = obj.optNullableString("id") ?: "task-imp-${System.currentTimeMillis()}-$i"
+                        val title = obj.optCleanString("title", "Untitled Task")
                         val entity = TaskEntity(
-                            id = obj.getString("id"),
+                            id = id,
                             userId = user.id,
-                            title = obj.getString("title"),
-                            description = obj.optString("description", ""),
-                            project = obj.optString("project", "Inbox"),
-                            priority = obj.optString("priority", "medium"),
-                            deadline = obj.optString("deadline", TrackWiseUtils.getTodayString()),
+                            title = title,
+                            description = obj.optCleanString("description", ""),
+                            project = obj.optCleanString("project", "Inbox"),
+                            priority = obj.optCleanString("priority", "medium"),
+                            deadline = obj.optCleanString("deadline", todayStr),
                             completed = obj.optBoolean("completed", false),
-                            points = obj.optInt("points", 10),
-                            subtasksJson = obj.optString("subtasksJson", "[]"),
-                            reminderTime = if (obj.has("reminderTime") && obj.getString("reminderTime").isNotBlank()) obj.getString("reminderTime") else null,
-                            repeatType = obj.optString("repeatType", "none"),
-                            customRepeatValue = obj.optInt("customRepeatValue", 1),
-                            customRepeatUnit = obj.optString("customRepeatUnit", "days"),
-                            customRepeatDaysOfWeek = if (obj.has("customRepeatDaysOfWeek") && obj.getString("customRepeatDaysOfWeek").isNotBlank()) obj.getString("customRepeatDaysOfWeek") else null,
-                            startDate = if (obj.has("startDate") && obj.getString("startDate").isNotBlank()) obj.getString("startDate") else null,
-                            endDate = if (obj.has("endDate") && obj.getString("endDate").isNotBlank()) obj.getString("endDate") else null,
-                            notes = obj.optString("notes", ""),
+                            points = obj.optSafeInt("points", 10),
+                            subtasksJson = obj.optCleanString("subtasksJson", "[]"),
+                            reminderTime = obj.optNullableString("reminderTime"),
+                            repeatType = obj.optCleanString("repeatType", "none"),
+                            customRepeatValue = obj.optSafeInt("customRepeatValue", 1).coerceAtLeast(1),
+                            customRepeatUnit = obj.optCleanString("customRepeatUnit", "days"),
+                            customRepeatDaysOfWeek = obj.optNullableString("customRepeatDaysOfWeek"),
+                            startDate = obj.optNullableString("startDate"),
+                            endDate = obj.optNullableString("endDate"),
+                            notes = obj.optCleanString("notes", ""),
                             remindMe = obj.optBoolean("remindMe", false),
-                            reminderDate = if (obj.has("reminderDate") && obj.getString("reminderDate").isNotBlank()) obj.getString("reminderDate") else null,
-                            dueTime = if (obj.has("dueTime") && obj.getString("dueTime").isNotBlank()) obj.getString("dueTime") else null,
-                            completedAt = if (obj.has("completedAt") && obj.getString("completedAt").isNotBlank()) obj.getString("completedAt") else null
+                            reminderDate = obj.optNullableString("reminderDate"),
+                            dueTime = obj.optNullableString("dueTime"),
+                            completedAt = obj.optNullableString("completedAt")
                         )
                         repository.insertTask(entity)
-                    }
-                }
-                
-                // Restore Habits
-                if (rootJson.has("habits")) {
-                    val array = rootJson.getJSONArray("habits")
-                    for (i in 0 until array.length()) {
-                        val obj = array.getJSONObject(i)
-                        val entity = HabitEntity(
-                            id = obj.getString("id"),
-                            userId = user.id,
-                            name = obj.getString("name"),
-                            category = obj.optString("category", "Wellness"),
-                            frequency = obj.optString("frequency", "daily"),
-                            daysCompletedJson = obj.optString("daysCompletedJson", "[]"),
-                            streak = obj.optInt("streak", 0),
-                            maxStreak = obj.optInt("maxStreak", 0),
-                            badgesEarnedJson = obj.optString("badgesEarnedJson", "[]"),
-                            createdAt = obj.optString("createdAt", TrackWiseUtils.getTodayString()),
-                            isMultipleTimesPerDay = obj.optBoolean("isMultipleTimesPerDay", false),
-                            multipleTimesTarget = obj.optInt("multipleTimesTarget", 1),
-                            isTimeBound = obj.optBoolean("isTimeBound", false),
-                            timeBoundDuration = if (obj.has("timeBoundDuration") && obj.getString("timeBoundDuration").isNotBlank()) obj.getString("timeBoundDuration") else null,
-                            repeatType = obj.optString("repeatType", "none"),
-                            customRepeatValue = obj.optInt("customRepeatValue", 1),
-                            customRepeatUnit = obj.optString("customRepeatUnit", "days"),
-                            customRepeatDaysOfWeek = if (obj.has("customRepeatDaysOfWeek") && obj.getString("customRepeatDaysOfWeek").isNotBlank()) obj.getString("customRepeatDaysOfWeek") else null,
-                            startDate = if (obj.has("startDate") && obj.getString("startDate").isNotBlank()) obj.getString("startDate") else null,
-                            endDate = if (obj.has("endDate") && obj.getString("endDate").isNotBlank()) obj.getString("endDate") else null,
-                            notes = obj.optString("notes", ""),
-                            remindMe = obj.optBoolean("remindMe", false),
-                            reminderDate = if (obj.has("reminderDate") && obj.getString("reminderDate").isNotBlank()) obj.getString("reminderDate") else null,
-                            reminderTime = if (obj.has("reminderTime") && obj.getString("reminderTime").isNotBlank()) obj.getString("reminderTime") else null,
-                            dueTime = if (obj.has("dueTime") && obj.getString("dueTime").isNotBlank()) obj.getString("dueTime") else null,
-                            icon = decodeBase64ToImageFileIfNeeded(obj.optString("icon", "😊")) ?: "😊",
-                            quote = obj.optString("quote", ""),
-                            goalType = obj.optString("goalType", "Achieve it all"),
-                            goalDays = obj.optString("goalDays", "Forever"),
-                            section = obj.optString("section", "Others"),
-                            autoPopup = obj.optBoolean("autoPopup", false),
-                            backgroundImage = decodeBase64ToImageFileIfNeeded(obj.optString("backgroundImage", "window")) ?: "window"
-                        )
-                        repository.insertHabit(entity)
+                        restoredTasks.add(entity)
+                        tasksCount++
                     }
                 }
 
-                // Restore Alarms
-                if (rootJson.has("alarms")) {
-                    val array = rootJson.getJSONArray("alarms")
+                // 4. Restore Habits & Recalculate Streaks + All New Milestone Badges (1..1000 days)
+                rootJson.optJSONArray("habits")?.let { array ->
                     for (i in 0 until array.length()) {
-                        val obj = array.getJSONObject(i)
-                        val entity = AlarmEntity(
-                            id = obj.getString("id"),
+                        val obj = array.optJSONObject(i) ?: continue
+                        val id = obj.optNullableString("id") ?: "habit-imp-${System.currentTimeMillis()}-$i"
+                        val name = obj.optCleanString("name", "Habit")
+                        val daysJson = obj.optCleanString("daysCompletedJson", "[]")
+                        val draft = HabitEntity(
+                            id = id,
                             userId = user.id,
-                            label = obj.getString("label"),
-                            hour = obj.getInt("hour"),
-                            minute = obj.getInt("minute"),
-                            isEnabled = obj.getBoolean("isEnabled"),
-                            repeatDaysJson = obj.optString("repeatDaysJson", "[]"),
-                            snoozeCount = obj.optInt("snoozeCount", 0)
+                            name = name,
+                            category = obj.optCleanString("category", "Wellness"),
+                            frequency = obj.optCleanString("frequency", "daily"),
+                            daysCompletedJson = daysJson,
+                            streak = obj.optSafeInt("streak", 0),
+                            maxStreak = obj.optSafeInt("maxStreak", 0),
+                            badgesEarnedJson = obj.optCleanString("badgesEarnedJson", "[]"),
+                            createdAt = obj.optCleanString("createdAt", todayStr),
+                            isMultipleTimesPerDay = obj.optBoolean("isMultipleTimesPerDay", false),
+                            multipleTimesTarget = obj.optSafeInt("multipleTimesTarget", 1).coerceAtLeast(1),
+                            isTimeBound = obj.optBoolean("isTimeBound", false),
+                            timeBoundDuration = obj.optNullableString("timeBoundDuration"),
+                            repeatType = obj.optCleanString("repeatType", "none"),
+                            customRepeatValue = obj.optSafeInt("customRepeatValue", 1).coerceAtLeast(1),
+                            customRepeatUnit = obj.optCleanString("customRepeatUnit", "days"),
+                            customRepeatDaysOfWeek = obj.optNullableString("customRepeatDaysOfWeek"),
+                            startDate = obj.optNullableString("startDate"),
+                            endDate = obj.optNullableString("endDate"),
+                            notes = obj.optCleanString("notes", ""),
+                            remindMe = obj.optBoolean("remindMe", false),
+                            reminderDate = obj.optNullableString("reminderDate"),
+                            reminderTime = obj.optNullableString("reminderTime"),
+                            dueTime = obj.optNullableString("dueTime"),
+                            icon = decodeBase64ToImageFileIfNeeded(obj.optCleanString("icon", "😊")) ?: "😊",
+                            quote = obj.optCleanString("quote", ""),
+                            goalType = obj.optCleanString("goalType", "Achieve it all"),
+                            goalDays = obj.optCleanString("goalDays", "Forever"),
+                            section = obj.optCleanString("section", "Others"),
+                            autoPopup = obj.optBoolean("autoPopup", false),
+                            backgroundImage = decodeBase64ToImageFileIfNeeded(obj.optCleanString("backgroundImage", "window")) ?: "window"
+                        )
+                        val completedDates = TrackWiseUtils.deserializeStringList(daysJson)
+                        val computedStreak = TrackWiseUtils.calculateHabitStreak(draft, completedDates, todayStr)
+                        val bestStreak = maxOf(draft.maxStreak, computedStreak)
+                        val existingBadges = TrackWiseUtils.deserializeIntList(draft.badgesEarnedJson).toMutableSet()
+                        HABIT_STREAK_MILESTONE_DAYS.forEach { milestone ->
+                            if (bestStreak >= milestone) existingBadges.add(milestone)
+                        }
+                        val finalized = draft.copy(
+                            streak = computedStreak,
+                            maxStreak = bestStreak,
+                            badgesEarnedJson = TrackWiseUtils.serializeIntList(existingBadges.sorted())
+                        )
+                        repository.insertHabit(finalized)
+                        restoredHabits.add(finalized)
+                        habitsCount++
+                        habitsRecalculated++
+                    }
+                }
+
+                // 5. Restore Alarms
+                rootJson.optJSONArray("alarms")?.let { array ->
+                    for (i in 0 until array.length()) {
+                        val obj = array.optJSONObject(i) ?: continue
+                        val entity = AlarmEntity(
+                            id = obj.optNullableString("id") ?: "alarm-imp-$i",
+                            userId = user.id,
+                            label = obj.optCleanString("label", "Alarm"),
+                            hour = obj.optSafeInt("hour", 7).coerceIn(0, 23),
+                            minute = obj.optSafeInt("minute", 0).coerceIn(0, 59),
+                            isEnabled = obj.optBoolean("isEnabled", false),
+                            repeatDaysJson = obj.optCleanString("repeatDaysJson", "[]"),
+                            snoozeCount = obj.optSafeInt("snoozeCount", 0)
                         )
                         repository.insertAlarm(entity)
                     }
                 }
 
-                // Restore Water Logs
-                if (rootJson.has("waterLogs")) {
-                    val array = rootJson.getJSONArray("waterLogs")
+                // 6. Restore Water Logs
+                rootJson.optJSONArray("waterLogs")?.let { array ->
                     for (i in 0 until array.length()) {
-                        val obj = array.getJSONObject(i)
+                        val obj = array.optJSONObject(i) ?: continue
                         val entity = WaterLogEntity(
-                            id = obj.getString("id"),
+                            id = obj.optNullableString("id") ?: "water-imp-$i",
                             userId = user.id,
-                            date = obj.getString("date"),
-                            glasses = obj.getInt("glasses"),
-                            goal = obj.getInt("goal"),
+                            date = obj.optCleanString("date", todayStr),
+                            glasses = obj.optSafeInt("glasses", 0).coerceAtLeast(0),
+                            goal = obj.optSafeInt("goal", workingUser.waterGoalGlasses).coerceIn(1, 30),
                             remindersEnabled = obj.optBoolean("remindersEnabled", false),
-                            reminderIntervalMinutes = obj.optInt("reminderIntervalMinutes", 60)
+                            reminderIntervalMinutes = obj.optSafeInt("reminderIntervalMinutes", 60).coerceAtLeast(15)
                         )
                         repository.insertWaterLog(entity)
+                        restoredWaterLogs.add(entity)
+                        healthLogsCount++
                     }
                 }
 
-                // Restore Vital Readings
-                if (rootJson.has("vitalReadings")) {
-                    val array = rootJson.getJSONArray("vitalReadings")
+                // 7. Restore Vital Readings
+                rootJson.optJSONArray("vitalReadings")?.let { array ->
                     for (i in 0 until array.length()) {
-                        val obj = array.getJSONObject(i)
+                        val obj = array.optJSONObject(i) ?: continue
                         val entity = VitalReadingEntity(
-                            id = obj.getString("id"),
+                            id = obj.optNullableString("id") ?: "vital-imp-$i",
                             userId = user.id,
-                            type = obj.getString("type"),
-                            date = obj.getString("date"),
-                            time = if (obj.has("time") && obj.getString("time").isNotEmpty()) obj.getString("time") else null,
-                            value = obj.getString("value"),
-                            context = if (obj.has("context") && obj.getString("context").isNotEmpty()) obj.getString("context") else null,
-                            notes = if (obj.has("notes") && obj.getString("notes").isNotEmpty()) obj.getString("notes") else null
+                            type = obj.optCleanString("type", "bp"),
+                            date = obj.optCleanString("date", todayStr),
+                            time = obj.optNullableString("time"),
+                            value = obj.optCleanString("value", ""),
+                            context = obj.optNullableString("context"),
+                            notes = obj.optNullableString("notes")
                         )
                         repository.insertVitalReading(entity)
+                        restoredVitals.add(entity)
+                        healthLogsCount++
                     }
                 }
 
-                // Restore Weight Entries
-                if (rootJson.has("weightEntries")) {
-                    val array = rootJson.getJSONArray("weightEntries")
+                // 8. Restore Weight Entries
+                rootJson.optJSONArray("weightEntries")?.let { array ->
                     for (i in 0 until array.length()) {
-                        val obj = array.getJSONObject(i)
+                        val obj = array.optJSONObject(i) ?: continue
                         val entity = WeightEntryEntity(
-                            id = obj.getString("id"),
+                            id = obj.optNullableString("id") ?: "weight-imp-$i",
                             userId = user.id,
-                            date = obj.getString("date"),
-                            time = if (obj.has("time") && obj.getString("time").isNotEmpty()) obj.getString("time") else null,
-                            weightKg = obj.getDouble("weightKg"),
-                            notes = if (obj.has("notes") && obj.getString("notes").isNotEmpty()) obj.getString("notes") else null
+                            date = obj.optCleanString("date", todayStr),
+                            time = obj.optNullableString("time"),
+                            weightKg = obj.optSafeDouble("weightKg", 0.0),
+                            notes = obj.optNullableString("notes")
                         )
-                        repository.insertWeightEntry(entity)
+                        if (entity.weightKg > 0.0) {
+                            repository.insertWeightEntry(entity)
+                            restoredWeightEntries.add(entity)
+                            healthLogsCount++
+                        }
                     }
                 }
 
-                // Restore Sleep Logs
-                if (rootJson.has("sleepLogs")) {
-                    val array = rootJson.getJSONArray("sleepLogs")
+                // 9. Restore Sleep Logs
+                rootJson.optJSONArray("sleepLogs")?.let { array ->
                     for (i in 0 until array.length()) {
-                        val obj = array.getJSONObject(i)
+                        val obj = array.optJSONObject(i) ?: continue
                         val entity = SleepLogEntity(
-                            id = obj.getString("id"),
+                            id = obj.optNullableString("id") ?: "sleep-imp-$i",
                             userId = user.id,
-                            date = obj.getString("date"),
-                            hoursSlept = obj.getDouble("hoursSlept"),
-                            startTime = obj.getString("startTime"),
-                            endTime = obj.getString("endTime"),
-                            notes = if (obj.has("notes") && obj.getString("notes").isNotEmpty()) obj.getString("notes") else null
+                            date = obj.optCleanString("date", todayStr),
+                            hoursSlept = obj.optSafeDouble("hoursSlept", 0.0),
+                            startTime = obj.optCleanString("startTime", "22:30"),
+                            endTime = obj.optCleanString("endTime", "06:30"),
+                            notes = obj.optNullableString("notes")
                         )
                         repository.insertSleepLog(entity)
+                        restoredSleepLogs.add(entity)
+                        healthLogsCount++
                     }
                 }
 
-                // Restore Profile
-                if (rootJson.has("profile")) {
-                    val obj = rootJson.getJSONObject("profile")
+                // 10. Restore Profile & Sync Height/Weight with UserEntity
+                rootJson.optJSONObject("profile")?.let { obj ->
                     val entity = UserProfileEntity(
                         userId = user.id,
-                        firstName = obj.optString("firstName", ""),
-                        middleName = obj.optString("middleName", ""),
-                        lastName = obj.optString("lastName", ""),
-                        dob = obj.optString("dob", ""),
-                        gender = obj.optString("gender", "Prefer not to say"),
-                        maritalStatus = obj.optString("maritalStatus", "Single"),
-                        nationality = obj.optString("nationality", ""),
-                        nationalId = obj.optString("nationalId", ""),
-                        bloodGroup = obj.optString("bloodGroup", "O+"),
-                        residentialStreet = obj.optString("residentialStreet", ""),
-                        residentialCity = obj.optString("residentialCity", ""),
-                        residentialState = obj.optString("residentialState", ""),
-                        residentialZip = obj.optString("residentialZip", ""),
-                        residentialCountry = obj.optString("residentialCountry", ""),
-                        permanentStreet = obj.optString("permanentStreet", ""),
-                        permanentCity = obj.optString("permanentCity", ""),
-                        permanentState = obj.optString("permanentState", ""),
-                        permanentZip = obj.optString("permanentZip", ""),
-                        permanentCountry = obj.optString("permanentCountry", ""),
+                        firstName = obj.optCleanString("firstName", ""),
+                        middleName = obj.optCleanString("middleName", ""),
+                        lastName = obj.optCleanString("lastName", ""),
+                        dob = obj.optCleanString("dob", ""),
+                        gender = obj.optCleanString("gender", "Prefer not to say"),
+                        maritalStatus = obj.optCleanString("maritalStatus", "Single"),
+                        nationality = obj.optCleanString("nationality", ""),
+                        nationalId = obj.optCleanString("nationalId", ""),
+                        bloodGroup = obj.optCleanString("bloodGroup", "O+"),
+                        residentialStreet = obj.optCleanString("residentialStreet", ""),
+                        residentialCity = obj.optCleanString("residentialCity", ""),
+                        residentialState = obj.optCleanString("residentialState", ""),
+                        residentialZip = obj.optCleanString("residentialZip", ""),
+                        residentialCountry = obj.optCleanString("residentialCountry", ""),
+                        permanentStreet = obj.optCleanString("permanentStreet", ""),
+                        permanentCity = obj.optCleanString("permanentCity", ""),
+                        permanentState = obj.optCleanString("permanentState", ""),
+                        permanentZip = obj.optCleanString("permanentZip", ""),
+                        permanentCountry = obj.optCleanString("permanentCountry", ""),
                         permanentIsSame = obj.optBoolean("permanentIsSame", true),
-                        mobileNumber = obj.optString("mobileNumber", ""),
-                        alternatePhone = obj.optString("alternatePhone", ""),
-                        emailAddress = obj.optString("emailAddress", ""),
-                        emergencyName = obj.optString("emergencyName", ""),
-                        emergencyRelationship = obj.optString("emergencyRelationship", ""),
-                        emergencyPhone = obj.optString("emergencyPhone", ""),
-                        alternateEmergencyPhone = obj.optString("alternateEmergencyPhone", ""),
-                        height = obj.optString("height", ""),
-                        weight = obj.optString("weight", ""),
-                        primaryDoctor = obj.optString("primaryDoctor", ""),
-                        medicalConditions = obj.optString("medicalConditions", ""),
-                        currentMedications = obj.optString("currentMedications", ""),
-                        allergies = obj.optString("allergies", ""),
-                        dietaryRestrictions = obj.optString("dietaryRestrictions", ""),
-                        vitalsHeight = obj.optString("vitalsHeight", ""),
-                        vitalsWeight = obj.optString("vitalsWeight", ""),
-                        vitalsBloodPressure = obj.optString("vitalsBloodPressure", ""),
-                        vitalsHeartRate = obj.optString("vitalsHeartRate", ""),
-                        vitalsBloodGroup = obj.optString("vitalsBloodGroup", ""),
-                        religion = obj.optString("religion", "Others"),
-                        financeDailyTarget = obj.optDouble("financeDailyTarget", 30000.0)
+                        mobileNumber = obj.optCleanString("mobileNumber", ""),
+                        alternatePhone = obj.optCleanString("alternatePhone", ""),
+                        emailAddress = obj.optCleanString("emailAddress", ""),
+                        emergencyName = obj.optCleanString("emergencyName", ""),
+                        emergencyRelationship = obj.optCleanString("emergencyRelationship", ""),
+                        emergencyPhone = obj.optCleanString("emergencyPhone", ""),
+                        alternateEmergencyPhone = obj.optCleanString("alternateEmergencyPhone", ""),
+                        height = obj.optCleanString("height", ""),
+                        weight = obj.optCleanString("weight", ""),
+                        primaryDoctor = obj.optCleanString("primaryDoctor", ""),
+                        medicalConditions = obj.optCleanString("medicalConditions", ""),
+                        currentMedications = obj.optCleanString("currentMedications", ""),
+                        allergies = obj.optCleanString("allergies", ""),
+                        dietaryRestrictions = obj.optCleanString("dietaryRestrictions", ""),
+                        vitalsHeight = obj.optCleanString("vitalsHeight", ""),
+                        vitalsWeight = obj.optCleanString("vitalsWeight", ""),
+                        vitalsBloodPressure = obj.optCleanString("vitalsBloodPressure", ""),
+                        vitalsHeartRate = obj.optCleanString("vitalsHeartRate", ""),
+                        vitalsBloodGroup = obj.optCleanString("vitalsBloodGroup", ""),
+                        religion = obj.optCleanString("religion", "Others"),
+                        financeDailyTarget = obj.optSafeDouble("financeDailyTarget", 30000.0)
                     )
                     repository.insertUserProfile(entity)
-                }
 
-                // Restore Birthdays / Occasions
-                if (rootJson.has("birthdays")) {
-                    val array = rootJson.getJSONArray("birthdays")
-                    for (i in 0 until array.length()) {
-                        val obj = array.getJSONObject(i)
-                        val entity = BirthdayEntity(
-                            id = obj.getString("id"),
-                            userId = user.id,
-                            name = obj.getString("name"),
-                            date = obj.getString("date"),
-                            giftIdea = if (obj.has("giftIdea") && obj.getString("giftIdea").isNotBlank()) obj.getString("giftIdea") else null,
-                            category = obj.optString("category", "Others"),
-                            remindMe = obj.optBoolean("remindMe", false),
-                            reminderDate = if (obj.has("reminderDate") && obj.getString("reminderDate").isNotBlank()) obj.getString("reminderDate") else null,
-                            reminderTime = if (obj.has("reminderTime") && obj.getString("reminderTime").isNotBlank()) obj.getString("reminderTime") else null,
-                            isPinned = obj.optBoolean("isPinned", false),
-                            customBgImage = decodeBase64ToImageFileIfNeeded(if (obj.has("customBgImage") && obj.getString("customBgImage").isNotBlank()) obj.getString("customBgImage") else null),
-                            customTextColor = if (obj.has("customTextColor") && obj.getString("customTextColor").isNotBlank()) obj.getString("customTextColor") else null,
-                            customFontStyle = if (obj.has("customFontStyle") && obj.getString("customFontStyle").isNotBlank()) obj.getString("customFontStyle") else null,
-                            reminderOptions = if (obj.has("reminderOptions") && obj.getString("reminderOptions").isNotBlank()) obj.getString("reminderOptions") else null,
-                            repeatPattern = if (obj.has("repeatPattern") && obj.getString("repeatPattern").isNotBlank()) obj.getString("repeatPattern") else null,
-                            countingMode = if (obj.has("countingMode") && obj.getString("countingMode").isNotBlank()) obj.getString("countingMode") else null
-                        )
-                        repository.insertBirthday(entity)
+                    // Sync valid height/weight from Profile into UserEntity if UserEntity missed them
+                    val profileHeight = (entity.height.toDoubleOrNull() ?: entity.vitalsHeight.toDoubleOrNull())?.takeIf { it > 0.0 }
+                    val profileWeight = (entity.weight.toDoubleOrNull() ?: entity.vitalsWeight.toDoubleOrNull())?.takeIf { it > 0.0 }
+                    val latestLoggedWeight = restoredWeightEntries.maxByOrNull { "${it.date} ${it.time ?: ""}" }?.weightKg?.takeIf { it > 0.0 }
+                    val todayWaterGoal = restoredWaterLogs.firstOrNull { it.date.take(10) == todayStr.take(10) }?.goal?.takeIf { it > 0 }
+                    val syncedUser = workingUser.copy(
+                        heightCm = workingUser.heightCm?.takeIf { it > 0.0 } ?: profileHeight,
+                        weightKg = latestLoggedWeight ?: workingUser.weightKg?.takeIf { it > 0.0 } ?: profileWeight,
+                        waterGoalGlasses = todayWaterGoal ?: workingUser.waterGoalGlasses
+                    )
+                    if (syncedUser != workingUser) {
+                        workingUser = syncedUser
+                        repository.updateUserProfile(workingUser)
+                        _sessionUser.value = workingUser
+                    }
+                } ?: run {
+                    // Even without a profile object, sync latest weight and today's water goal onto UserEntity
+                    val latestLoggedWeight = restoredWeightEntries.maxByOrNull { "${it.date} ${it.time ?: ""}" }?.weightKg?.takeIf { it > 0.0 }
+                    val todayWaterGoal = restoredWaterLogs.firstOrNull { it.date.take(10) == todayStr.take(10) }?.goal?.takeIf { it > 0 }
+                    val syncedUser = workingUser.copy(
+                        weightKg = latestLoggedWeight ?: workingUser.weightKg,
+                        waterGoalGlasses = todayWaterGoal ?: workingUser.waterGoalGlasses
+                    )
+                    if (syncedUser != workingUser) {
+                        workingUser = syncedUser
+                        repository.updateUserProfile(workingUser)
+                        _sessionUser.value = workingUser
                     }
                 }
 
-                // Restore Notebooks
-                if (rootJson.has("notebooks")) {
-                    val array = rootJson.getJSONArray("notebooks")
+                // 11. Restore Birthdays / Occasions
+                rootJson.optJSONArray("birthdays")?.let { array ->
                     for (i in 0 until array.length()) {
-                        val obj = array.getJSONObject(i)
-                        val entity = NotebookEntity(
-                            id = obj.getString("id"),
+                        val obj = array.optJSONObject(i) ?: continue
+                        val entity = BirthdayEntity(
+                            id = obj.optNullableString("id") ?: "bday-imp-$i",
                             userId = user.id,
-                            title = obj.getString("title"),
-                            coverPreset = obj.optString("coverPreset", "preset_1"),
-                            coverColor = obj.optString("coverColor", "#FF9800"),
-                            customCoverUri = decodeBase64ToImageFileIfNeeded(if (obj.has("customCoverUri") && obj.getString("customCoverUri").isNotBlank()) obj.getString("customCoverUri") else null),
-                            createdAt = obj.optString("createdAt", TrackWiseUtils.getTodayString()),
-                            updatedAt = obj.optString("updatedAt", TrackWiseUtils.getTodayString())
+                            name = obj.optCleanString("name", "Occasion"),
+                            date = obj.optCleanString("date", todayStr),
+                            giftIdea = obj.optNullableString("giftIdea"),
+                            category = obj.optCleanString("category", "Others"),
+                            remindMe = obj.optBoolean("remindMe", false),
+                            reminderDate = obj.optNullableString("reminderDate"),
+                            reminderTime = obj.optNullableString("reminderTime"),
+                            isPinned = obj.optBoolean("isPinned", false),
+                            customBgImage = decodeBase64ToImageFileIfNeeded(obj.optNullableString("customBgImage")),
+                            customTextColor = obj.optNullableString("customTextColor"),
+                            customFontStyle = obj.optNullableString("customFontStyle"),
+                            reminderOptions = obj.optNullableString("reminderOptions"),
+                            repeatPattern = obj.optNullableString("repeatPattern"),
+                            countingMode = obj.optNullableString("countingMode")
+                        )
+                        repository.insertBirthday(entity)
+                        occasionsCount++
+                    }
+                }
+
+                // 12. Restore Notebooks
+                rootJson.optJSONArray("notebooks")?.let { array ->
+                    for (i in 0 until array.length()) {
+                        val obj = array.optJSONObject(i) ?: continue
+                        val entity = NotebookEntity(
+                            id = obj.optNullableString("id") ?: "nb-imp-$i",
+                            userId = user.id,
+                            title = obj.optCleanString("title", "Notebook"),
+                            coverPreset = obj.optCleanString("coverPreset", "preset_1"),
+                            coverColor = obj.optCleanString("coverColor", "#FF9800"),
+                            customCoverUri = decodeBase64ToImageFileIfNeeded(obj.optNullableString("customCoverUri")),
+                            createdAt = obj.optCleanString("createdAt", todayStr),
+                            updatedAt = obj.optCleanString("updatedAt", todayStr)
                         )
                         repository.insertNotebook(entity)
                     }
                 }
 
-                // Restore Notes
-                if (rootJson.has("notes")) {
-                    val array = rootJson.getJSONArray("notes")
+                // 13. Restore Notes
+                rootJson.optJSONArray("notes")?.let { array ->
                     for (i in 0 until array.length()) {
-                        val obj = array.getJSONObject(i)
+                        val obj = array.optJSONObject(i) ?: continue
                         val entity = NoteEntity(
-                            id = obj.getString("id"),
-                            notebookId = obj.getString("notebookId"),
+                            id = obj.optNullableString("id") ?: "note-imp-$i",
+                            notebookId = obj.optCleanString("notebookId", ""),
                             userId = user.id,
-                            title = obj.getString("title"),
-                            content = obj.optString("content", ""),
-                            cardColor = obj.optString("cardColor", "#FFF59D"),
-                            createdAt = obj.optString("createdAt", TrackWiseUtils.getTodayString()),
-                            updatedAt = obj.optString("updatedAt", TrackWiseUtils.getTodayString()),
-                            reminderDate = if (obj.has("reminderDate") && obj.getString("reminderDate").isNotBlank()) obj.getString("reminderDate") else null,
-                            reminderTime = if (obj.has("reminderTime") && obj.getString("reminderTime").isNotBlank()) obj.getString("reminderTime") else null,
+                            title = obj.optCleanString("title", "Untitled Note"),
+                            content = obj.optCleanString("content", ""),
+                            cardColor = obj.optCleanString("cardColor", "#FFF59D"),
+                            createdAt = obj.optCleanString("createdAt", todayStr),
+                            updatedAt = obj.optCleanString("updatedAt", todayStr),
+                            reminderDate = obj.optNullableString("reminderDate"),
+                            reminderTime = obj.optNullableString("reminderTime"),
                             isPinned = obj.optBoolean("isPinned", false)
                         )
                         repository.insertNote(entity)
+                        restoredNotes.add(entity)
+                        notesCount++
                     }
                 }
 
-                // Restore Wishlist
-                if (rootJson.has("wishlist")) {
-                    val array = rootJson.getJSONArray("wishlist")
+                // 14. Restore Wishlist
+                rootJson.optJSONArray("wishlist")?.let { array ->
                     for (i in 0 until array.length()) {
-                        val obj = array.getJSONObject(i)
+                        val obj = array.optJSONObject(i) ?: continue
                         val entity = WishItemEntity(
-                            id = obj.getString("id"),
+                            id = obj.optNullableString("id") ?: "wish-imp-$i",
                             userId = user.id,
-                            title = obj.getString("title"),
-                            price = obj.optDouble("price", 0.0),
-                            link = if (obj.has("link") && obj.getString("link").isNotBlank()) obj.getString("link") else null,
-                            priority = obj.optString("priority", "medium"),
+                            title = obj.optCleanString("title", "Wishlist Item"),
+                            price = obj.optSafeDouble("price", 0.0),
+                            link = obj.optNullableString("link"),
+                            priority = obj.optCleanString("priority", "medium"),
                             purchased = obj.optBoolean("purchased", false),
                             remindMe = obj.optBoolean("remindMe", false),
-                            reminderDate = if (obj.has("reminderDate") && obj.getString("reminderDate").isNotBlank()) obj.getString("reminderDate") else null,
-                            reminderTime = if (obj.has("reminderTime") && obj.getString("reminderTime").isNotBlank()) obj.getString("reminderTime") else null
+                            reminderDate = obj.optNullableString("reminderDate"),
+                            reminderTime = obj.optNullableString("reminderTime")
                         )
                         repository.insertWishItem(entity)
+                        wishlistCount++
                     }
                 }
 
-                // Restore Grocery Items
-                if (rootJson.has("groceryItems")) {
-                    val array = rootJson.getJSONArray("groceryItems")
+                // 15. Restore Grocery Items
+                rootJson.optJSONArray("groceryItems")?.let { array ->
                     for (i in 0 until array.length()) {
-                        val obj = array.getJSONObject(i)
+                        val obj = array.optJSONObject(i) ?: continue
                         val entity = GroceryItemEntity(
-                            id = obj.getString("id"),
+                            id = obj.optNullableString("id") ?: "groc-imp-$i",
                             userId = user.id,
-                            name = obj.getString("name"),
-                            quantity = obj.optString("quantity", "1"),
+                            name = obj.optCleanString("name", "Item"),
+                            quantity = obj.optCleanString("quantity", "1"),
                             completed = obj.optBoolean("completed", false),
-                            category = obj.optString("category", "Other"),
-                            price = if (obj.has("price") && !obj.isNull("price")) obj.getDouble("price") else null,
-                            priceUnit = if (obj.has("priceUnit") && !obj.isNull("priceUnit")) obj.getString("priceUnit") else null,
-                            numericQuantity = if (obj.has("numericQuantity") && !obj.isNull("numericQuantity")) obj.getDouble("numericQuantity") else null
+                            category = obj.optCleanString("category", "Other"),
+                            price = obj.optNullableDouble("price"),
+                            priceUnit = obj.optNullableString("priceUnit"),
+                            numericQuantity = obj.optNullableDouble("numericQuantity")
                         )
                         repository.insertGroceryItem(entity)
                     }
                 }
 
-                // Restore Streak History
-                if (rootJson.has("streakHistory")) {
-                    val array = rootJson.getJSONArray("streakHistory")
+                // 16. Restore Streak History
+                rootJson.optJSONArray("streakHistory")?.let { array ->
                     for (i in 0 until array.length()) {
-                        val obj = array.getJSONObject(i)
+                        val obj = array.optJSONObject(i) ?: continue
                         val entity = StreakHistoryEntity(
-                            id = obj.getString("id"),
+                            id = obj.optNullableString("id") ?: "sh-imp-$i",
                             userId = user.id,
-                            date = obj.getString("date"),
-                            score = obj.getInt("score")
+                            date = obj.optCleanString("date", todayStr),
+                            score = obj.optSafeInt("score", 0)
                         )
                         repository.insertStreakHistory(entity)
                     }
                 }
 
-                // Restore Exercise Logs
-                if (rootJson.has("exerciseLogs")) {
-                    val array = rootJson.getJSONArray("exerciseLogs")
+                // 17. Restore Exercise Logs
+                rootJson.optJSONArray("exerciseLogs")?.let { array ->
                     for (i in 0 until array.length()) {
-                        val obj = array.getJSONObject(i)
+                        val obj = array.optJSONObject(i) ?: continue
                         val entity = ExerciseLogEntity(
-                            id = obj.getString("id"),
+                            id = obj.optNullableString("id") ?: "ex-imp-$i",
                             userId = user.id,
-                            date = obj.getString("date"),
-                            time = if (obj.has("time") && obj.getString("time").isNotEmpty()) obj.getString("time") else null,
-                            exerciseType = obj.getString("exerciseType"),
-                            durationMinutes = obj.optInt("durationMinutes", 0),
+                            date = obj.optCleanString("date", todayStr),
+                            time = obj.optNullableString("time"),
+                            exerciseType = obj.optCleanString("exerciseType", "Workout"),
+                            durationMinutes = obj.optSafeInt("durationMinutes", 0),
                             completed = obj.optBoolean("completed", false),
-                            notes = if (obj.has("notes") && obj.getString("notes").isNotEmpty()) obj.getString("notes") else null
+                            notes = obj.optNullableString("notes")
                         )
                         repository.insertExerciseLog(entity)
+                        restoredExerciseLogs.add(entity)
+                        healthLogsCount++
                     }
                 }
 
-                // Restore Health Issue Logs
-                if (rootJson.has("healthIssueLogs")) {
-                    val array = rootJson.getJSONArray("healthIssueLogs")
+                // 18. Restore Health Issue Logs
+                rootJson.optJSONArray("healthIssueLogs")?.let { array ->
                     for (i in 0 until array.length()) {
-                        val obj = array.getJSONObject(i)
+                        val obj = array.optJSONObject(i) ?: continue
                         val entity = HealthIssueLogEntity(
-                            id = obj.getString("id"),
+                            id = obj.optNullableString("id") ?: "hi-imp-$i",
                             userId = user.id,
-                            date = obj.getString("date"),
-                            time = if (obj.has("time") && obj.getString("time").isNotEmpty()) obj.getString("time") else null,
-                            issueId = obj.getString("issueId"),
-                            issueName = obj.getString("issueName"),
-                            severity = obj.optString("severity", "mild"),
-                            notes = if (obj.has("notes") && obj.getString("notes").isNotEmpty()) obj.getString("notes") else null,
+                            date = obj.optCleanString("date", todayStr),
+                            time = obj.optNullableString("time"),
+                            issueId = obj.optCleanString("issueId", "other"),
+                            issueName = obj.optCleanString("issueName", "Symptom"),
+                            severity = obj.optCleanString("severity", "mild"),
+                            notes = obj.optNullableString("notes"),
                             resolved = obj.optBoolean("resolved", false)
                         )
                         repository.insertHealthIssueLog(entity)
+                        healthLogsCount++
                     }
                 }
 
-                // Restore Tablet Reminders
-                if (rootJson.has("tabletReminders")) {
-                    val array = rootJson.getJSONArray("tabletReminders")
+                // 19. Restore Medications / Tablet Reminders
+                rootJson.optJSONArray("tabletReminders")?.let { array ->
                     for (i in 0 until array.length()) {
-                        val obj = array.getJSONObject(i)
+                        val obj = array.optJSONObject(i) ?: continue
                         val entity = TabletReminderEntity(
-                            id = obj.getString("id"),
+                            id = obj.optNullableString("id") ?: "tablet-imp-$i",
                             userId = user.id,
-                            tabletName = obj.getString("tabletName"),
-                            dosage = obj.getString("dosage"),
-                            timeOfDay = obj.getString("timeOfDay"),
-                            scheduleType = obj.getString("scheduleType"),
-                            completedDatesJson = obj.optString("completedDatesJson", "[]"),
-                            notes = if (obj.has("notes") && obj.getString("notes").isNotEmpty()) obj.getString("notes") else null
+                            tabletName = obj.optCleanString("tabletName", "Medication"),
+                            dosage = obj.optCleanString("dosage", ""),
+                            timeOfDay = obj.optCleanString("timeOfDay", "09:00 AM"),
+                            scheduleType = obj.optCleanString("scheduleType", "Daily"),
+                            completedDatesJson = obj.optCleanString("completedDatesJson", "[]"),
+                            notes = obj.optNullableString("notes")
                         )
                         repository.insertTabletReminder(entity)
+                        medicationsCount++
                     }
                 }
 
-                // Restore Period Cycles
-                if (rootJson.has("periodCycles")) {
-                    val array = rootJson.getJSONArray("periodCycles")
+                // 20. Restore Period Cycles
+                rootJson.optJSONArray("periodCycles")?.let { array ->
                     for (i in 0 until array.length()) {
-                        val obj = array.getJSONObject(i)
+                        val obj = array.optJSONObject(i) ?: continue
                         val entity = PeriodCycleEntity(
-                            id = obj.getString("id"),
+                            id = obj.optNullableString("id") ?: "period-imp-$i",
                             userId = user.id,
-                            startDate = obj.getString("startDate"),
-                            durationDays = obj.optInt("durationDays", 5),
-                            cycleLengthDays = obj.optInt("cycleLengthDays", 28),
-                            symptoms = obj.optString("symptoms", ""),
-                            notes = if (obj.has("notes") && obj.getString("notes").isNotEmpty()) obj.getString("notes") else null
+                            startDate = obj.optCleanString("startDate", todayStr),
+                            durationDays = obj.optSafeInt("durationDays", 5),
+                            cycleLengthDays = obj.optSafeInt("cycleLengthDays", 28),
+                            symptoms = obj.optCleanString("symptoms", ""),
+                            notes = obj.optNullableString("notes")
                         )
                         repository.insertPeriodCycle(entity)
+                        healthLogsCount++
                     }
                 }
 
-                // Restore Finance Logs
-                if (rootJson.has("financeLogs")) {
-                    val array = rootJson.getJSONArray("financeLogs")
+                // 21. Restore Finance Logs
+                rootJson.optJSONArray("financeLogs")?.let { array ->
                     for (i in 0 until array.length()) {
-                        val obj = array.getJSONObject(i)
+                        val obj = array.optJSONObject(i) ?: continue
                         val entity = FinanceLogEntity(
-                            id = obj.getString("id"),
+                            id = obj.optNullableString("id") ?: "fin-imp-$i",
                             userId = user.id,
-                            date = obj.getString("date"),
-                            type = obj.getString("type"),
-                            category = obj.getString("category"),
-                            title = obj.getString("title"),
-                            amount = obj.getDouble("amount"),
-                            notes = if (obj.has("notes") && obj.getString("notes").isNotEmpty()) obj.getString("notes") else null,
-                            spendSource = if (obj.has("spendSource") && obj.getString("spendSource").isNotEmpty()) obj.getString("spendSource") else null
+                            date = obj.optCleanString("date", todayStr),
+                            type = obj.optCleanString("type", "expense"),
+                            category = obj.optCleanString("category", "Others"),
+                            title = obj.optCleanString("title", ""),
+                            amount = obj.optSafeDouble("amount", 0.0),
+                            notes = obj.optNullableString("notes"),
+                            spendSource = obj.optNullableString("spendSource")
                         )
                         repository.insertFinanceLog(entity)
+                        restoredFinanceLogs.add(entity)
+                        financeLogsCount++
                     }
                 }
 
-                // Restore Net Worth Items
-                if (rootJson.has("netWorthItems")) {
-                    val array = rootJson.getJSONArray("netWorthItems")
+                // 22. Restore Net Worth Items
+                rootJson.optJSONArray("netWorthItems")?.let { array ->
                     for (i in 0 until array.length()) {
-                        val obj = array.getJSONObject(i)
+                        val obj = array.optJSONObject(i) ?: continue
                         val entity = NetWorthItemEntity(
-                            id = obj.getString("id"),
+                            id = obj.optNullableString("id") ?: "nw-imp-$i",
                             userId = user.id,
-                            name = obj.getString("name"),
-                            type = obj.getString("type"),
-                            amount = obj.getDouble("amount")
+                            name = obj.optCleanString("name", "Asset"),
+                            type = obj.optCleanString("type", "asset"),
+                            amount = obj.optSafeDouble("amount", 0.0)
                         )
                         repository.insertNetWorthItem(entity)
                     }
                 }
 
-                // Restore Friends
-                if (rootJson.has("friends")) {
-                    val array = rootJson.getJSONArray("friends")
+                // 23. Restore Friends
+                rootJson.optJSONArray("friends")?.let { array ->
                     for (i in 0 until array.length()) {
-                        val obj = array.getJSONObject(i)
+                        val obj = array.optJSONObject(i) ?: continue
                         val entity = FriendConnectionEntity(
-                            id = obj.getString("id"),
+                            id = obj.optNullableString("id") ?: "friend-imp-$i",
                             userId = user.id,
-                            friendUserId = obj.getString("friendUserId"),
-                            displayName = obj.getString("displayName"),
-                            addedAt = obj.getString("addedAt")
+                            friendUserId = obj.optCleanString("friendUserId", ""),
+                            displayName = obj.optCleanString("displayName", "Friend"),
+                            addedAt = obj.optCleanString("addedAt", todayStr)
                         )
                         repository.insertFriend(entity)
                     }
                 }
 
-                // Restore Bad Habits
-                if (rootJson.has("badHabits")) {
-                    val array = rootJson.getJSONArray("badHabits")
+                // 24. Restore Bad Habits
+                rootJson.optJSONArray("badHabits")?.let { array ->
                     val restoredBadHabits = mutableListOf<BadHabitSpec>()
                     for (i in 0 until array.length()) {
-                        val obj = array.getJSONObject(i)
-                        val bhId = obj.getString("id")
-                        val bhName = obj.getString("name")
-                        val avoidType = obj.optString("avoidType", "Habit")
-                        val reminderTime = obj.optString("reminderTime", "")
+                        val obj = array.optJSONObject(i) ?: continue
                         val tagsList = mutableListOf<String>()
-                        if (obj.has("tags")) {
-                            val tArr = obj.getJSONArray("tags")
-                            for (j in 0 until tArr.length()) tagsList.add(tArr.getString(j))
+                        obj.optJSONArray("tags")?.let { tArr ->
+                            for (j in 0 until tArr.length()) {
+                                val t = tArr.optString(j, "").takeIf { it.isNotBlank() && it != "null" }
+                                if (t != null) tagsList.add(t)
+                            }
                         }
-                        val priority = obj.optString("priority", "Medium")
-                        val isRecurring = obj.optBoolean("isRecurring", true)
-                        val eventDate = obj.optString("eventDate", "")
-                        val costType = obj.optString("costType", "Money")
-                        val costValue = obj.optString("costValue", "")
                         val bhLogs = mutableListOf<String>()
-                        if (obj.has("logs")) {
-                            val logsArr = obj.getJSONArray("logs")
+                        obj.optJSONArray("logs")?.let { logsArr ->
                             for (j in 0 until logsArr.length()) {
-                                bhLogs.add(logsArr.getString(j))
+                                val l = logsArr.optString(j, "").takeIf { it.isNotBlank() && it != "null" }
+                                if (l != null) bhLogs.add(l)
                             }
                         }
                         restoredBadHabits.add(
                             BadHabitSpec(
-                                id = bhId,
-                                name = bhName,
-                                avoidType = avoidType,
-                                reminderTime = reminderTime,
+                                id = obj.optNullableString("id") ?: "bh-imp-$i",
+                                name = obj.optCleanString("name", "Habit Breaker"),
+                                avoidType = obj.optCleanString("avoidType", "Habit"),
+                                reminderTime = obj.optCleanString("reminderTime", ""),
                                 tags = tagsList,
-                                priority = priority,
-                                isRecurring = isRecurring,
-                                eventDate = eventDate,
-                                costType = costType,
-                                costValue = costValue,
+                                priority = obj.optCleanString("priority", "Medium"),
+                                isRecurring = obj.optBoolean("isRecurring", true),
+                                eventDate = obj.optCleanString("eventDate", ""),
+                                costType = obj.optCleanString("costType", "Money"),
+                                costValue = obj.optCleanString("costValue", ""),
                                 logs = bhLogs
                             )
                         )
@@ -5506,61 +6715,57 @@ class TrackWiseViewModel(
                     saveBadHabitsList(restoredBadHabits)
                 }
 
-                // Restore Stock Trades
-                if (rootJson.has("stockTrades")) {
-                    val array = rootJson.getJSONArray("stockTrades")
+                // 25. Restore Stock Trades
+                rootJson.optJSONArray("stockTrades")?.let { array ->
                     for (i in 0 until array.length()) {
-                        val obj = array.getJSONObject(i)
+                        val obj = array.optJSONObject(i) ?: continue
                         val entity = com.example.data.StockTradeEntity(
-                            id = obj.getString("id"),
+                            id = obj.optNullableString("id") ?: "stock-imp-$i",
                             userId = user.id,
-                            stockName = obj.getString("stockName"),
-                            quantity = obj.getInt("quantity"),
-                            profit = obj.getDouble("profit"),
-                            loss = obj.getDouble("loss"),
-                            taxAmount = obj.getDouble("taxAmount"),
-                            netProfit = obj.getDouble("netProfit"),
-                            date = obj.getString("date"),
-                            trancheId = obj.optString("trancheId", "Tranche 1"),
-                            exchange = obj.optString("exchange", "NSE"),
-                            buyPrice = obj.optDouble("buyPrice", 0.0),
-                            targetGainPercent = obj.optDouble("targetGainPercent", 2.0),
-                            stopLossPercent = obj.optDouble("stopLossPercent", 1.0),
-                            dematSettlementTime = obj.optLong("dematSettlementTime", 0L),
-                            eligibleSellTime = obj.optLong("eligibleSellTime", 0L),
+                            stockName = obj.optCleanString("stockName", "STOCK"),
+                            quantity = obj.optSafeInt("quantity", 0),
+                            profit = obj.optSafeDouble("profit", 0.0),
+                            loss = obj.optSafeDouble("loss", 0.0),
+                            taxAmount = obj.optSafeDouble("taxAmount", 0.0),
+                            netProfit = obj.optSafeDouble("netProfit", 0.0),
+                            date = obj.optCleanString("date", todayStr),
+                            trancheId = obj.optCleanString("trancheId", "Tranche 1"),
+                            exchange = obj.optCleanString("exchange", "NSE"),
+                            buyPrice = obj.optSafeDouble("buyPrice", 0.0),
+                            targetGainPercent = obj.optSafeDouble("targetGainPercent", 2.0),
+                            stopLossPercent = obj.optSafeDouble("stopLossPercent", 1.0),
+                            dematSettlementTime = obj.optNullableLong("dematSettlementTime") ?: 0L,
+                            eligibleSellTime = obj.optNullableLong("eligibleSellTime") ?: 0L,
                             isClosed = obj.optBoolean("isClosed", false),
-                            sellPrice = if (obj.has("sellPrice") && !obj.isNull("sellPrice")) obj.getDouble("sellPrice") else null,
-                            sellDate = if (obj.has("sellDate") && !obj.isNull("sellDate")) obj.getString("sellDate") else null,
-                            exitReason = if (obj.has("exitReason") && !obj.isNull("exitReason")) obj.getString("exitReason") else null,
-                            deductions = if (obj.has("deductions") && !obj.isNull("deductions")) obj.getDouble("deductions") else null,
-                            fundsSettledTime = if (obj.has("fundsSettledTime") && !obj.isNull("fundsSettledTime")) obj.getLong("fundsSettledTime") else null,
-                            netRealizedPnL = if (obj.has("netRealizedPnL") && !obj.isNull("netRealizedPnL")) obj.getDouble("netRealizedPnL") else null,
+                            sellPrice = obj.optNullableDouble("sellPrice"),
+                            sellDate = obj.optNullableString("sellDate"),
+                            exitReason = obj.optNullableString("exitReason"),
+                            deductions = obj.optNullableDouble("deductions"),
+                            fundsSettledTime = obj.optNullableLong("fundsSettledTime"),
+                            netRealizedPnL = obj.optNullableDouble("netRealizedPnL"),
                             isFundsSettled = obj.optBoolean("isFundsSettled", false)
                         )
                         repository.insertStockTrade(entity)
+                        stockTradesCount++
                     }
                 }
 
-                // Restore Seerah Preferences (Bookmarks & Notes)
+                // 26. Restore Seerah Preferences
                 try {
-                    if (rootJson.has("seerahPreferences")) {
-                        val seerahJson = rootJson.getJSONObject("seerahPreferences")
-                        val seerahPrefs = getApplication<Application>().getSharedPreferences("seerah_preferences", android.content.Context.MODE_PRIVATE)
+                    rootJson.optJSONObject("seerahPreferences")?.let { seerahJson ->
+                        val seerahPrefs = appContext.getSharedPreferences("seerah_preferences", android.content.Context.MODE_PRIVATE)
                         val edit = seerahPrefs.edit()
-                        
-                        if (seerahJson.has("bookmarks")) {
-                            val bookmarksArr = seerahJson.getJSONArray("bookmarks")
+                        seerahJson.optJSONArray("bookmarks")?.let { bookmarksArr ->
                             val bookmarksSet = mutableSetOf<String>()
                             for (j in 0 until bookmarksArr.length()) {
-                                bookmarksSet.add(bookmarksArr.getString(j))
+                                val v = bookmarksArr.optString(j, "").takeIf { it.isNotBlank() && it != "null" }
+                                if (v != null) bookmarksSet.add(v)
                             }
                             edit.putStringSet("seerah_bookmarks", bookmarksSet)
                         }
-                        
-                        if (seerahJson.has("notes")) {
-                            val notesObj = seerahJson.getJSONObject("notes")
+                        seerahJson.optJSONObject("notes")?.let { notesObj ->
                             notesObj.keys().forEach { k ->
-                                edit.putString(k, notesObj.getString(k))
+                                notesObj.optNullableString(k)?.let { v -> edit.putString(k, v) }
                             }
                         }
                         edit.apply()
@@ -5569,13 +6774,119 @@ class TrackWiseViewModel(
                     e.printStackTrace()
                 }
 
+                // 27. Restore Tasbih Zikars (v2)
+                rootJson.optJSONObject("tasbihZikars")?.let { tasbihObj ->
+                    tasbihCount = com.example.data.TasbihZikarStore.importFromJsonObject(appContext, tasbihObj)
+                    refreshTasbihZikarsForCurrentPeriod()
+                }
+
+                // 28. Restore Custom Finance Categories (v2)
+                rootJson.optJSONObject("financeCategories")?.let { finCatObj ->
+                    com.example.data.FinanceCategoryDefaults.importFromJsonObject(appContext, finCatObj)
+                }
+
+                // 29. Restore or Backfill Achievement Telemetry
+                val sigPrefs = getSignalPrefs()
+                val sigEdit = sigPrefs.edit()
+                val telJson = rootJson.optJSONObject("achievementTelemetry")
+                if (telJson != null) {
+                    sigEdit.putInt("early_bird_${user.id}", telJson.optSafeInt("early_bird", 0))
+                    sigEdit.putInt("night_owl_${user.id}", telJson.optSafeInt("night_owl", 0))
+                    sigEdit.putInt("midnight_${user.id}", telJson.optSafeInt("midnight", 0))
+                    sigEdit.putInt("dawn_devotee_${user.id}", telJson.optSafeInt("dawn_devotee", 0))
+                    sigEdit.putInt("comeback_3_${user.id}", telJson.optSafeInt("comeback_3", 0))
+                    sigEdit.putInt("comeback_7_${user.id}", telJson.optSafeInt("comeback_7", 0))
+                    sigEdit.putInt("mindful_resume_${user.id}", telJson.optSafeInt("mindful_resume", 0))
+                    sigEdit.putInt("focus_sessions_${user.id}", telJson.optSafeInt("focus_sessions", 0))
+                    sigEdit.putInt("focus_minutes_${user.id}", telJson.optSafeInt("focus_minutes", 0))
+                    sigEdit.putInt("late_night_notes_${user.id}", telJson.optSafeInt("late_night_notes", 0))
+                    sigEdit.putInt("tasbih_taps_${user.id}", telJson.optSafeInt("tasbih_taps", 0))
+                    sigEdit.putInt("tasbih_targets_${user.id}", telJson.optSafeInt("tasbih_targets", 0))
+                    sigEdit.putInt("best_daily_pillars_${user.id}", telJson.optSafeInt("best_daily_pillars", 0))
+                    sigEdit.putInt("same_day_income_savings_${user.id}", telJson.optSafeInt("same_day_income_savings", 0))
+                } else {
+                    // Legacy v1 backfill: compute same-day income+savings & best daily pillars from restored records
+                    val incomeDates = restoredFinanceLogs.filter { it.type.equals("income", true) }.map { it.date.take(10) }.toSet()
+                    val savingsDates = restoredFinanceLogs.filter { it.type.equals("savings", true) }.map { it.date.take(10) }.toSet()
+                    val sameDayCount = incomeDates.intersect(savingsDates).size
+
+                    val pillarsByDate = mutableMapOf<String, MutableSet<String>>()
+                    restoredTasks.filter { it.completed }.forEach { t ->
+                        val d = (t.completedAt ?: t.deadline).take(10)
+                        if (d.length == 10) pillarsByDate.getOrPut(d) { mutableSetOf() }.add("task")
+                    }
+                    restoredHabits.forEach { h ->
+                        TrackWiseUtils.deserializeStringList(h.daysCompletedJson).forEach { d ->
+                            if (d.length >= 10) pillarsByDate.getOrPut(d.take(10)) { mutableSetOf() }.add("habit")
+                        }
+                    }
+                    (restoredWaterLogs.map { it.date } + restoredWeightEntries.map { it.date } +
+                        restoredSleepLogs.map { it.date } + restoredExerciseLogs.map { it.date } +
+                        restoredVitals.map { it.date }).forEach { d ->
+                        if (d.length >= 10) pillarsByDate.getOrPut(d.take(10)) { mutableSetOf() }.add("health")
+                    }
+                    restoredFinanceLogs.forEach { f ->
+                        if (f.date.length >= 10) pillarsByDate.getOrPut(f.date.take(10)) { mutableSetOf() }.add("finance")
+                    }
+                    restoredNotes.forEach { n ->
+                        if (n.createdAt.length >= 10) pillarsByDate.getOrPut(n.createdAt.take(10)) { mutableSetOf() }.add("notes")
+                    }
+                    val bestPillars = pillarsByDate.values.maxOfOrNull { it.size } ?: 0
+                    sigEdit.putInt("same_day_income_savings_${user.id}", maxOf(sigPrefs.getInt("same_day_income_savings_${user.id}", 0), sameDayCount))
+                    sigEdit.putInt("best_daily_pillars_${user.id}", maxOf(sigPrefs.getInt("best_daily_pillars_${user.id}", 0), bestPillars))
+                }
+                sigEdit.apply()
+
                 getSharedPrefs().edit().putBoolean("net_worth_defaults_populated", true).apply()
+                suppressCelebrationsUntilMs = System.currentTimeMillis() + 4000L
+
+                // 30. Clear stale notified cache & Reschedule ALL active reminders (Tasks, Habits, Meds)
+                com.example.receiver.ReminderReceiver.clearTodayNotifiedCache(appContext)
+                com.example.receiver.ReminderReceiver.ensureAllNotificationChannels(appContext)
+                val remindersRescheduled = com.example.receiver.ReminderReceiver.rescheduleAllActiveRemindersSuspend(appContext)
+                com.example.receiver.ReminderReceiver.scheduleBackgroundReminderAlarm(appContext)
+                com.example.receiver.ReminderReceiver.scheduleMidnightClearAlarm(appContext)
+
+                // Trigger achievements & widgets refresh
+                bumpAchievementSignals()
+                updateAppWidget()
+                delay(350)
+                val unlockedBadgesCount = _allAchievements.value.count { it.progress >= it.target }
+
+                val highlights = mutableListOf<String>()
+                if (isLegacyV1) {
+                    highlights.add("Upgraded from legacy v1 backup format seamlessly.")
+                }
+                if (habitsRecalculated > 0) {
+                    highlights.add("Recalculated streaks & milestone badges for $habitsRecalculated habits.")
+                }
+                highlights.add("Rescheduled $remindersRescheduled active reminders & alarms.")
+                highlights.add("Synced Health profile, hydration goals, and $unlockedBadgesCount unlocked badges.")
 
                 _isSyncing.value = false
-                _successMessage.value = "Backup successfully restored! All data has been filled."
-                addNotification("Data Imported", "All your offline categories and states have been restored successfully.")
+                _importSummaryResult.value = BackupImportSummary(
+                    backupVersion = backupVersion,
+                    isLegacyV1 = isLegacyV1,
+                    tasksRestored = tasksCount,
+                    habitsRestored = habitsCount,
+                    healthLogsRestored = healthLogsCount,
+                    medicationsRestored = medicationsCount,
+                    financeLogsRestored = financeLogsCount,
+                    notesRestored = notesCount,
+                    occasionsRestored = occasionsCount,
+                    wishlistRestored = wishlistCount,
+                    stockTradesRestored = stockTradesCount,
+                    tasbihRestored = tasbihCount,
+                    remindersRescheduled = remindersRescheduled,
+                    streaksRecalculated = habitsRecalculated,
+                    unlockedBadgesCount = unlockedBadgesCount,
+                    migrationHighlights = highlights
+                )
+                _successMessage.value = "Backup restored! $remindersRescheduled reminders rescheduled."
+                addNotification("Data Imported", "All your backup data has been restored and reminders rescheduled.")
                 triggerFakeSync()
             } catch (e: Exception) {
+                e.printStackTrace()
                 _isSyncing.value = false
                 _authError.value = "Import failed: ${e.message}"
             }
@@ -5583,53 +6894,31 @@ class TrackWiseViewModel(
     }
 
     fun importData() {
-        // Fallback import when file picker is unavailable or for automatic default back up files
-        viewModelScope.launch(Dispatchers.IO) {
-            try {
-                val file = java.io.File(getApplication<Application>().cacheDir, "trackwise_backup.json")
-                if (file.exists()) {
-                    val content = file.readText()
-                    importData(content)
-                } else {
-                    // Try Download folder
-                    val downloadsDir = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS)
-                    val pubFile = java.io.File(downloadsDir, "trackwise_backup.json")
-                    if (pubFile.exists()) {
-                        importData(pubFile.readText())
-                    } else {
-                        _authError.value = "No backup file found in Cache or Downloads."
-                    }
-                }
-            } catch (e: Exception) {
-                _authError.value = "Local import failed: ${e.message}"
-            }
-        }
+        prepareLocalBackupImport()
     }
 
     fun importDataFromUri(uri: android.net.Uri) {
-        viewModelScope.launch(Dispatchers.IO) {
-            try {
-                val contentResolver = getApplication<Application>().contentResolver
-                val inputStream = contentResolver.openInputStream(uri)
-                val jsonContent = inputStream?.bufferedReader()?.use { it.readText() }
-                if (jsonContent != null) {
-                    importData(jsonContent)
-                } else {
-                    _authError.value = "Could not read empty or invalid backup file."
-                }
-            } catch (e: Exception) {
-                _authError.value = "Failed to load backup: ${e.message}"
-            }
-        }
+        prepareBackupImportFromUri(uri)
     }
 
     fun syncDeviceState() {
         viewModelScope.launch(Dispatchers.Main) {
             _isSyncing.value = true
             _syncMessage.value = "Refreshing..."
-            kotlinx.coroutines.delay(1000)
+            kotlinx.coroutines.delay(250L)
             _isSyncing.value = false
             _syncMessage.value = "Auto-saved offline data"
+        }
+    }
+
+    @OptIn(kotlinx.coroutines.FlowPreview::class)
+    private fun startWidgetAutoUpdateObserver() {
+        viewModelScope.launch(Dispatchers.IO) {
+            combine(allTasks, allHabits, allFinanceLogs, waterLogs, sessionUser) { _, _, _, _, _ -> Unit }
+                .debounce(1500L)
+                .collect {
+                    updateAppWidget()
+                }
         }
     }
 
@@ -5660,7 +6949,12 @@ class TrackWiseViewModel(
         val savedLastBackupTime = prefs.getLong("last_auto_backup_time", 0L)
         _autoBackupFrequency.value = savedBackupFreq
         _lastAutoBackupTime.value = savedLastBackupTime
-        initGoogleDriveStatus()
+        viewModelScope.launch(Dispatchers.IO) {
+            initGoogleDriveStatus()
+            loadBadHabits()
+            refreshTasbihZikarsForCurrentPeriod()
+            com.example.receiver.ReminderReceiver.ensureAllNotificationChannels(getApplication<Application>().applicationContext)
+        }
 
         // Restore custom folders and tags
         val customFoldersStr = prefs.getString("custom_folders_list", "") ?: ""
@@ -5679,13 +6973,26 @@ class TrackWiseViewModel(
         if (deletedTagsStr.isNotBlank()) {
             _deletedTags.value = deletedTagsStr.split(",")
         }
-        loadBadHabits()
         _taskSound.value = prefs.getString("task_sound", "Notification") ?: "Notification"
         _alarmSound.value = prefs.getString("alarm_sound", "iPhone") ?: "iPhone"
         _vibrationEnabled.value = prefs.getBoolean("vibration_enabled", true)
         _vibrateOnTaskCompletion.value = prefs.getBoolean("vibrate_on_task_completion", true)
         _vibrateOnSwipe.value = prefs.getBoolean("vibrate_on_swipe", true)
         _vibrateOnNotification.value = prefs.getBoolean("vibrate_on_notification", true)
+        _quietHoursEnabled.value = prefs.getBoolean(com.example.receiver.ReminderReceiver.PREF_QUIET_HOURS_ENABLED, false)
+        _quietHoursStart.value = prefs.getString(com.example.receiver.ReminderReceiver.PREF_QUIET_HOURS_START, "22:00") ?: "22:00"
+        _quietHoursEnd.value = prefs.getString(com.example.receiver.ReminderReceiver.PREF_QUIET_HOURS_END, "07:00") ?: "07:00"
+        _quietHoursAllowMeds.value = prefs.getBoolean(com.example.receiver.ReminderReceiver.PREF_QUIET_HOURS_ALLOW_MEDS, true)
+        _notificationSnoozeMinutes.value = prefs.getInt(com.example.receiver.ReminderReceiver.PREF_SNOOZE_MINUTES, 10).coerceIn(5, 60)
+        val savedPinnedHealth = prefs.getString("pinned_health_log_ids", "") ?: ""
+        if (savedPinnedHealth.isNotBlank()) {
+            _pinnedHealthLogIds.value = savedPinnedHealth.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        }
+        val savedPinnedFinance = prefs.getString("pinned_finance_log_ids", "") ?: ""
+        if (savedPinnedFinance.isNotBlank()) {
+            _pinnedFinanceLogIds.value = savedPinnedFinance.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        }
+        startAchievementCelebrationObserver()
         
         if (savedUserId != null) {
             val lastActiveTime = prefs.getLong("last_active_timestamp", System.currentTimeMillis())
@@ -5717,152 +7024,30 @@ class TrackWiseViewModel(
             }
         }
 
-        // Triggered reminders tracking set
-        val triggeredReminders = mutableSetOf<String>()
-
-        // Background reminder checking loop
+        // Unified foreground reminder checking loop — delegates to ReminderReceiver so notifications never duplicate
         viewModelScope.launch(Dispatchers.IO) {
-            delay(20000) // Initial warm-up delay
+            delay(15000) // Initial warm-up delay
+            var lastDateChecked = TrackWiseUtils.getTodayString().take(10)
             while (true) {
                 try {
+                    val appCtx = getApplication<Application>().applicationContext
                     val todayStr = TrackWiseUtils.getTodayString().take(10)
-                    val currentTimeStr = SimpleDateFormat("HH:mm", Locale.US).format(Date())
-                    
-                    // Check Tasks
-                    allTasks.value.forEach { task ->
-                        if (task.remindMe && !task.completed && !task.notes.contains("[ARCHIVED]")) {
-                            val rDate = if (!task.reminderDate.isNullOrBlank()) {
-                                Regex("\\d{4}-\\d{2}-\\d{2}").find(task.reminderDate!!)?.value ?: task.deadline.take(10)
-                            } else {
-                                task.deadline.take(10)
-                            }
-                            val rTime = task.reminderTime?.trim()
-                            val rTime24 = com.example.receiver.ReminderReceiver.parseTo24HourTime(rTime)
-                            if (rDate == todayStr && (rTime24 == currentTimeStr || rTime == currentTimeStr)) {
-                                val key = "task-${task.id}-$rDate-${rTime24 ?: rTime}"
-                                if (!triggeredReminders.contains(key)) {
-                                    triggeredReminders.add(key)
-                                    addNotification(
-                                        title = "Task Reminder: ${task.title}",
-                                        message = "Project: ${task.project} • Priority: ${task.priority.uppercase()}${if (task.description.isNotBlank()) " • " + task.description else ""}",
-                                        showSystem = true,
-                                        taskId = task.id,
-                                        canSnooze = true
-                                    )
-                                }
-                            }
-                        }
+                    if (todayStr != lastDateChecked) {
+                        lastDateChecked = todayStr
+                        com.example.receiver.ReminderReceiver.clearNotificationsIfNewDay(appCtx)
+                        verifyAndResetHabitStreaks()
+                        refreshTasbihZikarsForCurrentPeriod()
+                        com.example.receiver.ReminderReceiver.rescheduleAllActiveRemindersSuspend(appCtx)
                     }
-
-                    // Check Habits
-                    allHabits.value.forEach { habit ->
-                        if (habit.remindMe) {
-                            val rDate = habit.reminderDate?.take(10) ?: todayStr
-                            val rTime = habit.reminderTime?.trim()
-                            val rTime24 = com.example.receiver.ReminderReceiver.parseTo24HourTime(rTime)
-                            if (rDate == todayStr && (rTime24 == currentTimeStr || rTime == currentTimeStr)) {
-                                val key = "habit-${habit.id}-$rDate-${rTime24 ?: rTime}"
-                                if (!triggeredReminders.contains(key)) {
-                                    triggeredReminders.add(key)
-                                    addNotification(
-                                        title = "Habit: ${habit.name}",
-                                        message = "Category: ${habit.category} • Streak: ${habit.streak} days${if (habit.quote.isNotBlank()) " • \"" + habit.quote + "\"" else if (habit.notes.isNotBlank()) " • " + habit.notes else ""}",
-                                        showSystem = true,
-                                        canSnooze = true
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // Check Wishlist
-                    allWishlist.value.forEach { item ->
-                        if (item.remindMe && !item.purchased) {
-                            val rDate = item.reminderDate?.take(10)
-                            val rTime = item.reminderTime?.trim()
-                            if (rDate == todayStr && rTime == currentTimeStr) {
-                                val key = "wish-${item.id}-$rDate-$rTime"
-                                if (!triggeredReminders.contains(key)) {
-                                    triggeredReminders.add(key)
-                                    addNotification(
-                                        title = "Wishlist Reminder: ${item.title}",
-                                        message = "Price: ₹${item.price} • Priority: ${item.priority.uppercase()}${if (!item.link.isNullOrBlank()) " • Link available" else ""}",
-                                        showSystem = true,
-                                        canSnooze = true
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // Check Occasions
-                    allBirthdays.value.forEach { bday ->
-                        if (bday.remindMe) {
-                            val rDate = bday.reminderDate?.take(10) ?: bday.date.take(10)
-                            val rTime = bday.reminderTime?.trim()
-                            if (rDate == todayStr && rTime == currentTimeStr) {
-                                val key = "bday-${bday.id}-$rDate-$rTime"
-                                if (!triggeredReminders.contains(key)) {
-                                    triggeredReminders.add(key)
-                                    addNotification(
-                                        title = "Occasion Reminder: ${bday.name}",
-                                        message = "Category: ${bday.category} • Date: ${bday.date}${if (!bday.giftIdea.isNullOrBlank()) " • Gift Idea: " + bday.giftIdea else ""}",
-                                        showSystem = true,
-                                        canSnooze = true
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // Check Notes
-                    val activeUid = _sessionUser.value?.id ?: allUsers.value.firstOrNull()?.id
-                    if (activeUid != null) {
-                        val notesList = repository.getAllNotesFlow(activeUid).first()
-                        notesList.forEach { note ->
-                            val rDate = note.reminderDate?.take(10)
-                            val rTimeRaw = note.reminderTime?.trim() ?: ""
-                            val rTime = if (rTimeRaw.contains("AM") || rTimeRaw.contains("PM") || rTimeRaw.contains("am") || rTimeRaw.contains("pm")) {
-                                try {
-                                    val inputFormat = SimpleDateFormat("hh:mm a", Locale.US)
-                                    val outputFormat = SimpleDateFormat("HH:mm", Locale.US)
-                                    val parsed = inputFormat.parse(rTimeRaw)
-                                    if (parsed != null) outputFormat.format(parsed) else rTimeRaw
-                                } catch (e: Exception) {
-                                    rTimeRaw
-                                }
-                            } else {
-                                rTimeRaw
-                            }
-                            if (!rDate.isNullOrBlank() && rDate == todayStr && rTime == currentTimeStr) {
-                                val key = "note-${note.id}-$rDate-$rTime"
-                                if (!triggeredReminders.contains(key)) {
-                                    triggeredReminders.add(key)
-                                    addNotification(
-                                        title = "Note Reminder: ${note.title}",
-                                        message = if (note.content.isNotBlank()) note.content.take(100) else "You have a note reminder set for today.",
-                                        showSystem = true,
-                                        canSnooze = true
-                                    )
-                                }
-                            }
-                        }
-                    }
-
+                    com.example.receiver.ReminderReceiver.checkAndTriggerNotifications(appCtx)
                 } catch (e: Exception) {
                     e.printStackTrace()
                 }
-                delay(30000) // check every 30 seconds
+                delay(60000) // check every minute (exact alarms handle precise triggers)
             }
         }
 
-        // Auto-update home screen widget whenever key data states change
-        viewModelScope.launch {
-            combine(allTasks, allHabits, allFinanceLogs, waterLogs, sessionUser) { _, _, _, _, _ -> Unit }
-                .collect {
-                    updateAppWidget()
-                }
-        }
+        startWidgetAutoUpdateObserver()
 
         // Periodically/On start check and reset habit streaks if missed yesterday
         viewModelScope.launch(Dispatchers.IO) {
@@ -5892,14 +7077,8 @@ class TrackWiseViewModel(
                                     addNotification(
                                         title = "Countdown Reached! 🎉",
                                         message = "Occasion '${bday.name}' has reached its deadline!",
-                                        showSystem = true
+                                        showSystem = false
                                     )
-                                }
-
-                                // 2. Trigger count-up dialog prompt for the session if not prompted yet
-                                if (!promptedOccasionsInSession.contains(bday.id)) {
-                                    promptedOccasionsInSession.add(bday.id)
-                                    _pendingCountUpPrompt.value = bday
                                 }
                             }
                         }

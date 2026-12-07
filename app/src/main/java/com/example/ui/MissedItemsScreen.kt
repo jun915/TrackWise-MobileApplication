@@ -24,6 +24,7 @@ import com.example.data.HabitEntity
 import com.example.data.TabletReminderEntity
 import com.example.data.TaskEntity
 import com.example.data.WishItemEntity
+import com.example.ui.theme.BrandOrange
 import com.example.ui.theme.BrandViolet
 import com.example.utils.TrackWiseUtils
 import java.text.SimpleDateFormat
@@ -62,7 +63,7 @@ fun MissedItemsScreen(
             habits.forEach { habit ->
                 val isScheduled = TrackWiseUtils.shouldShowHabitOnDate(habit, date)
                 val completedDates = TrackWiseUtils.deserializeStringList(habit.daysCompletedJson)
-                val isCompleted = completedDates.contains(date)
+                val isCompleted = TrackWiseUtils.isHabitCompletedOnDate(habit, completedDates, date)
                 if (isScheduled && !isCompleted) {
                     list.add(Pair(habit, date))
                 }
@@ -185,6 +186,12 @@ fun MissedItemsScreen(
                         groupedHabits = missedHabits,
                         onComplete = { habit, date ->
                             viewModel.toggleHabitForPastDate(habit, date)
+                        },
+                        onIncrementGoal = { habit, date ->
+                            viewModel.incrementHabitForPastDate(habit, date)
+                        },
+                        onDecrementGoal = { habit, date ->
+                            viewModel.decrementHabitForPastDate(habit, date)
                         }
                     )
                     1 -> MissedTasksList(
@@ -214,7 +221,9 @@ fun MissedItemsScreen(
 @Composable
 fun MissedHabitsList(
     groupedHabits: Map<String, List<Pair<HabitEntity, String>>>,
-    onComplete: (HabitEntity, String) -> Unit
+    onComplete: (HabitEntity, String) -> Unit,
+    onIncrementGoal: (HabitEntity, String) -> Unit,
+    onDecrementGoal: (HabitEntity, String) -> Unit
 ) {
     if (groupedHabits.isEmpty()) {
         EmptyCatchUpState("No missed habits! You're fully consistent. ✨")
@@ -230,17 +239,173 @@ fun MissedHabitsList(
             item {
                 DateHeader(date = date)
             }
-            items(pairs) { (habit, date) ->
-                MissedItemCard(
-                    title = habit.name,
-                    subtitle = "Category: ${habit.category.replaceFirstChar { it.uppercase() }}",
-                    info = "Time: ${habit.reminderTime ?: "Not Set"}",
-                    icon = Icons.Default.CheckCircle,
-                    tint = BrandViolet,
-                    onAction = { onComplete(habit, date) },
-                    testTag = "complete_missed_habit_${habit.id}_$date"
-                )
+            items(pairs, key = { (habit, itemDate) -> "${habit.id}_$itemDate" }) { (habit, itemDate) ->
+                val hasGoal = habit.isMultipleTimesPerDay
+                if (hasGoal) {
+                    val completedDates = remember(habit.daysCompletedJson) {
+                        TrackWiseUtils.deserializeStringList(habit.daysCompletedJson)
+                    }
+                    val completedCount = completedDates.count { it == itemDate }
+                    MissedGoalHabitCard(
+                        habit = habit,
+                        completedCount = completedCount,
+                        targetCount = habit.multipleTimesTarget.coerceAtLeast(1),
+                        onIncrement = { onIncrementGoal(habit, itemDate) },
+                        onDecrement = { onDecrementGoal(habit, itemDate) },
+                        testTagPrefix = "missed_goal_habit_${habit.id}_$itemDate"
+                    )
+                } else {
+                    MissedItemCard(
+                        title = habit.name,
+                        subtitle = "Category: ${habit.category.replaceFirstChar { it.uppercase() }}",
+                        info = "Time: ${habit.reminderTime ?: "Not Set"}",
+                        icon = Icons.Default.CheckCircle,
+                        tint = BrandViolet,
+                        onAction = { onComplete(habit, itemDate) },
+                        testTag = "complete_missed_habit_${habit.id}_$itemDate"
+                    )
+                }
             }
+        }
+    }
+}
+
+@Composable
+fun MissedGoalHabitCard(
+    habit: HabitEntity,
+    completedCount: Int,
+    targetCount: Int,
+    onIncrement: () -> Unit,
+    onDecrement: () -> Unit,
+    testTagPrefix: String
+) {
+    val progress = (completedCount.toFloat() / targetCount.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(BrandOrange.copy(alpha = 0.15f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        HabitIconView(
+                            icon = habit.icon,
+                            tint = BrandOrange,
+                            size = 22.dp
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.width(12.dp))
+
+                    Column {
+                        Text(
+                            text = "${habit.name} ($completedCount/$targetCount)",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "Category: ${habit.category.replaceFirstChar { it.uppercase() }}",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "🎯 Goal: $completedCount / $targetCount • Time: ${habit.reminderTime ?: "Not Set"}",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = BrandOrange,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                // Goal step controls (- count +)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier
+                        .padding(start = 8.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(BrandOrange.copy(alpha = 0.12f))
+                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                ) {
+                    IconButton(
+                        onClick = onDecrement,
+                        enabled = completedCount > 0,
+                        modifier = Modifier
+                            .size(36.dp)
+                            .testTag("${testTagPrefix}_dec")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Remove,
+                            contentDescription = "Decrease goal progress",
+                            tint = if (completedCount > 0) BrandOrange else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+
+                    Text(
+                        text = "$completedCount/$targetCount",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = BrandOrange
+                    )
+
+                    IconButton(
+                        onClick = onIncrement,
+                        enabled = completedCount < targetCount,
+                        modifier = Modifier
+                            .size(36.dp)
+                            .testTag("${testTagPrefix}_inc")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = "Increase goal progress",
+                            tint = if (completedCount < targetCount) BrandOrange else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            LinearProgressIndicator(
+                progress = { progress },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(3.dp)),
+                color = BrandOrange,
+                trackColor = BrandOrange.copy(alpha = 0.15f)
+            )
         }
     }
 }

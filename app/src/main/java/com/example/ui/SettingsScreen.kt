@@ -150,13 +150,13 @@ fun SettingsScreen(
                             }
                             Column {
                                 Text(
-                                    text = "Sounds",
+                                    text = "Sounds & Notifications",
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "Sound trigger alerts and audio completion preferences",
+                                    text = "Alert tones, smart snooze, quiet hours, and notification channels",
                                     fontSize = 11.sp,
                                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
                                 )
@@ -853,15 +853,38 @@ fun AppearanceSection(viewModel: TrackWiseViewModel) {
 
 @Composable
 fun SoundsSection(viewModel: TrackWiseViewModel) {
+    val context = LocalContext.current
     val taskSound by viewModel.taskSound.collectAsState()
     val alarmSound by viewModel.alarmSound.collectAsState()
     val vibrationEnabled by viewModel.vibrationEnabled.collectAsState()
     val vibrateOnTaskCompletion by viewModel.vibrateOnTaskCompletion.collectAsState()
     val vibrateOnSwipe by viewModel.vibrateOnSwipe.collectAsState()
     val vibrateOnNotification by viewModel.vibrateOnNotification.collectAsState()
+    val quietHoursEnabled by viewModel.quietHoursEnabled.collectAsState()
+    val quietHoursStart by viewModel.quietHoursStart.collectAsState()
+    val quietHoursEnd by viewModel.quietHoursEnd.collectAsState()
+    val quietHoursAllowMeds by viewModel.quietHoursAllowMeds.collectAsState()
+    val snoozeMinutes by viewModel.notificationSnoozeMinutes.collectAsState()
 
     var taskSoundExpanded by remember { mutableStateOf(false) }
     var alarmSoundExpanded by remember { mutableStateOf(false) }
+    var hasNotifPermission by remember {
+        mutableStateOf(
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                androidx.core.content.ContextCompat.checkSelfPermission(
+                    context,
+                    android.Manifest.permission.POST_NOTIFICATIONS
+                ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            } else {
+                androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled()
+            }
+        )
+    }
+    val notifPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasNotifPermission = granted
+    }
     val themeColor = MaterialTheme.colorScheme.primary
 
     val soundChoices = listOf(
@@ -1200,6 +1223,357 @@ fun SoundsSection(viewModel: TrackWiseViewModel) {
                     }
                 }
             }
+        }
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.15f))
+
+        // --- 3. Smart Snooze Duration ---
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                text = "SMART SNOOZE DURATION",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = themeColor
+            )
+            Text(
+                text = "Snoozed alerts keep their quick-complete buttons and open the exact screen.",
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(5, 10, 15, 30).forEach { mins ->
+                    val selected = snoozeMinutes == mins
+                    Surface(
+                        color = if (selected) themeColor else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(
+                            1.dp,
+                            if (selected) themeColor else MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 44.dp)
+                            .testTag("snooze_option_${mins}m")
+                            .clickable { viewModel.setNotificationSnoozeMinutes(mins) }
+                    ) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 10.dp)) {
+                            Text(
+                                text = "${mins}m",
+                                fontSize = 13.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.15f))
+
+        // --- 4. Quiet Hours ---
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                text = "QUIET HOURS",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = themeColor
+            )
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)),
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.15f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(BrandViolet.copy(alpha = 0.14f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Bedtime,
+                                    contentDescription = "Quiet Hours",
+                                    tint = BrandViolet,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            Column {
+                                Text(
+                                    text = "Mute alerts at night",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Silence non-urgent notifications while you rest",
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Switch(
+                            checked = quietHoursEnabled,
+                            onCheckedChange = { viewModel.setQuietHoursEnabled(it) },
+                            modifier = Modifier.testTag("quiet_hours_toggle"),
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = MaterialTheme.colorScheme.primary,
+                                checkedTrackColor = MaterialTheme.colorScheme.primaryContainer
+                            )
+                        )
+                    }
+
+                    AnimatedVisibility(visible = quietHoursEnabled) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                QuietTimeChip(
+                                    label = "Starts",
+                                    time24 = quietHoursStart,
+                                    onClick = {
+                                        val parts = quietHoursStart.split(":")
+                                        val h = parts.getOrNull(0)?.toIntOrNull() ?: 22
+                                        val m = parts.getOrNull(1)?.toIntOrNull() ?: 0
+                                        android.app.TimePickerDialog(
+                                            context,
+                                            { _, selH, selM ->
+                                                viewModel.setQuietHoursStart(String.format(Locale.US, "%02d:%02d", selH, selM))
+                                            },
+                                            h,
+                                            m,
+                                            false
+                                        ).show()
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("quiet_hours_start_button")
+                                )
+                                QuietTimeChip(
+                                    label = "Ends",
+                                    time24 = quietHoursEnd,
+                                    onClick = {
+                                        val parts = quietHoursEnd.split(":")
+                                        val h = parts.getOrNull(0)?.toIntOrNull() ?: 7
+                                        val m = parts.getOrNull(1)?.toIntOrNull() ?: 0
+                                        android.app.TimePickerDialog(
+                                            context,
+                                            { _, selH, selM ->
+                                                viewModel.setQuietHoursEnd(String.format(Locale.US, "%02d:%02d", selH, selM))
+                                            },
+                                            h,
+                                            m,
+                                            false
+                                        ).show()
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("quiet_hours_end_button")
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.7f))
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Allow Medication Alerts",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "Critical medicine doses still ring during quiet hours",
+                                        fontSize = 10.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = quietHoursAllowMeds,
+                                    onCheckedChange = { viewModel.setQuietHoursAllowMeds(it) },
+                                    modifier = Modifier.testTag("quiet_hours_allow_meds_toggle")
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.15f))
+
+        // --- 5. Notification Channels & Test ---
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "CHANNELS & DIAGNOSTICS",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = themeColor
+                )
+                Surface(
+                    color = if (hasNotifPermission) BrandGreen.copy(alpha = 0.14f) else BrandOrange.copy(alpha = 0.14f),
+                    shape = RoundedCornerShape(999.dp)
+                ) {
+                    Text(
+                        text = if (hasNotifPermission) "Alerts Allowed" else "Permission Needed",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (hasNotifPermission) BrandGreen else BrandOrange,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+            }
+
+            if (!hasNotifPermission) {
+                Button(
+                    onClick = {
+                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                            notifPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                        } else {
+                            try {
+                                val intent = android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                                    putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                }
+                                context.startActivity(intent)
+                            } catch (e: Exception) {
+                                e.printStackTrace()
+                            }
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = BrandOrange),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("grant_notification_permission_button")
+                ) {
+                    Icon(Icons.Default.NotificationsActive, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Enable Notification Permission", color = Color.White, fontWeight = FontWeight.SemiBold)
+                }
+            }
+
+            Text(
+                text = "Separate channels are ready for Tasks, Habits, Health, Medications, and General updates. All alerts can be swiped away normally.",
+                fontSize = 11.sp,
+                lineHeight = 16.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Button(
+                    onClick = { viewModel.sendTestNotification() },
+                    colors = ButtonDefaults.buttonColors(containerColor = themeColor),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("send_test_notification_button")
+                ) {
+                    Icon(Icons.Default.Notifications, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Test Alert", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        try {
+                            com.example.receiver.ReminderReceiver.ensureAllNotificationChannels(context)
+                            val intent = android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                                putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
+                            }
+                            context.startActivity(intent)
+                        } catch (e: Exception) {
+                            e.printStackTrace()
+                        }
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("open_notification_channels_button")
+                ) {
+                    Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Channels", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuietTimeChip(
+    label: String,
+    time24: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val formatted = remember(time24) {
+        try {
+            val parsed = SimpleDateFormat("HH:mm", Locale.US).parse(time24)
+            if (parsed != null) SimpleDateFormat("h:mm a", Locale.US).format(parsed) else time24
+        } catch (_: Exception) {
+            time24
+        }
+    }
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
+        modifier = modifier
+            .heightIn(min = 52.dp)
+            .clickable(onClick = onClick)
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.Center
+        ) {
+            Text(
+                text = label,
+                fontSize = 10.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = formatted,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
         }
     }
 }
@@ -1564,11 +1938,14 @@ fun GoogleDriveAuthDialog(
 ) {
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
+        ConfigureEdgeToEdgeDialogWindow()
         Surface(
             modifier = Modifier
                 .fillMaxSize()
+                .safeTopStatusBarPadding()
+                .safeBottomActionBarPadding(extraBottom = APP_SAFE_BOTTOM_GAP, liftWithKeyboard = true)
                 .padding(16.dp),
             shape = RoundedCornerShape(16.dp),
             color = MaterialTheme.colorScheme.surface
@@ -2412,8 +2789,9 @@ fun AllLogsExplorerDialog(
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
+        ConfigureEdgeToEdgeDialogWindow()
         Surface(
             modifier = Modifier
                 .fillMaxSize()
@@ -2423,8 +2801,8 @@ fun AllLogsExplorerDialog(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .statusBarsPadding()
-                    .navigationBarsPadding()
+                    .safeTopStatusBarPadding()
+                    .safeBottomActionBarPadding(extraBottom = APP_SAFE_BOTTOM_GAP, liftWithKeyboard = true)
             ) {
                 // Top App Bar / Page Header (Plain & High Contrast)
                 Surface(

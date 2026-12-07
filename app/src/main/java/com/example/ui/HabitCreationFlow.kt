@@ -216,10 +216,12 @@ fun HabitCreationFlowDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
             dismissOnBackPress = true,
             dismissOnClickOutside = false
         )
     ) {
+        ConfigureEdgeToEdgeDialogWindow()
         val habitToEdit by viewModel.habitToEdit.collectAsState()
 
         var currentStep by remember(habitToEdit) { mutableIntStateOf(if (habitToEdit != null) 1 else 0) } // 0: Gallery, 1: Step 1 (Name/Icon/Quote), 2: Step 2 (Frequency/Settings)
@@ -352,9 +354,8 @@ fun HabitCreationFlowDialog(
             modifier = Modifier
                 .fillMaxSize()
                 .background(backgroundColor)
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .imePadding()
+                .safeTopStatusBarPadding()
+                .safeBottomActionBarPadding(extraBottom = APP_SAFE_BOTTOM_GAP, liftWithKeyboard = true)
                 .pointerInput(Unit) {
                     awaitPointerEventScope {
                         while (true) {
@@ -1182,6 +1183,7 @@ fun HabitCreationFlowDialog(
                                              color = Color.White
                                          )
                                      }
+                                     Spacer(modifier = Modifier.height(36.dp))
                                  }
                             }
                         }

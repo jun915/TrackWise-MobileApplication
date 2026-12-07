@@ -88,11 +88,16 @@ fun HabitDetailScreen(
     val daysCompleted = remember(habit.daysCompletedJson) {
         TrackWiseUtils.deserializeStringList(habit.daysCompletedJson)
     }
-    val isCompletedToday = daysCompleted.contains(todayStr)
+    val isCompletedToday = TrackWiseUtils.isHabitCompletedOnDate(habit, daysCompleted, todayStr)
+    val pauseInfo = remember(habit.notes, todayStr) {
+        TrackWiseUtils.getActiveOrUpcomingPauseInfo(habit, todayStr)
+    }
+    val isPausedToday = pauseInfo != null && !pauseInfo.isFutureStart
 
     var showMenu by remember { mutableStateOf(false) }
     var isExpandedSheet by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    var showPauseDialog by remember { mutableStateOf(false) }
     var showBgSelectorDialog by remember { mutableStateOf(false) }
     var habitLogInput by remember { mutableStateOf("") }
 
@@ -136,6 +141,35 @@ fun HabitDetailScreen(
                 TextButton(onClick = { showDeleteConfirm = false }) {
                     Text("Cancel")
                 }
+            }
+        )
+    }
+
+    if (showPauseDialog) {
+        PauseHabitDialog(
+            habit = habit,
+            isCompletedToday = isCompletedToday,
+            onDismiss = { showPauseDialog = false },
+            onConfirmPause = { startDate, durationDays ->
+                viewModel.pauseHabit(habit, startDate, durationDays)
+                val resumeDate = TrackWiseUtils.addDaysToDate(startDate, durationDays)
+                val resumeLabel = TrackWiseUtils.formatShortDisplayDate(resumeDate)
+                val toastMsg = if (startDate > todayStr) {
+                    "Pause scheduled for $durationDays ${if (durationDays == 1) "day" else "days"} • Resumes $resumeLabel"
+                } else {
+                    "Habit paused for $durationDays ${if (durationDays == 1) "day" else "days"} • Resumes $resumeLabel"
+                }
+                Toast.makeText(context, toastMsg, Toast.LENGTH_SHORT).show()
+                showPauseDialog = false
+            },
+            onResumeNow = if (pauseInfo != null) {
+                {
+                    viewModel.resumeHabit(habit)
+                    Toast.makeText(context, "Habit resumed", Toast.LENGTH_SHORT).show()
+                    showPauseDialog = false
+                }
+            } else {
+                null
             }
         )
     }
@@ -259,8 +293,8 @@ fun HabitDetailScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
+                .safeTopStatusBarPadding()
+                .safeBottomActionBarPadding(extraBottom = APP_SAFE_BOTTOM_GAP, liftWithKeyboard = true)
         ) {
             // TOP BAR
             Row(
@@ -309,7 +343,7 @@ fun HabitDetailScreen(
                         onDismissRequest = { showMenu = false },
                         modifier = Modifier
                             .background(Color.White, RoundedCornerShape(16.dp))
-                            .width(160.dp)
+                            .width(188.dp)
                     ) {
                         DropdownMenuItem(
                             text = { Text("Edit", color = Color.Black, fontWeight = FontWeight.Medium) },
@@ -319,6 +353,51 @@ fun HabitDetailScreen(
                                 onEditHabit(habit)
                             }
                         )
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = if (pauseInfo != null) "Edit Pause" else "Pause Habit",
+                                    color = Color(0xFF6D28D9),
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Default.PauseCircle,
+                                    contentDescription = null,
+                                    tint = Color(0xFF6D28D9)
+                                )
+                            },
+                            onClick = {
+                                showMenu = false
+                                showPauseDialog = true
+                            },
+                            modifier = Modifier.testTag("habit_detail_pause_menu_item")
+                        )
+                        if (pauseInfo != null) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = "Resume Habit",
+                                        color = Color(0xFF059669),
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Default.PlayArrow,
+                                        contentDescription = null,
+                                        tint = Color(0xFF059669)
+                                    )
+                                },
+                                onClick = {
+                                    showMenu = false
+                                    viewModel.resumeHabit(habit)
+                                    Toast.makeText(context, "Habit resumed", Toast.LENGTH_SHORT).show()
+                                },
+                                modifier = Modifier.testTag("habit_detail_resume_menu_item")
+                            )
+                        }
                         DropdownMenuItem(
                             text = { Text("Background", color = Color.Black, fontWeight = FontWeight.Medium) },
                             leadingIcon = { Icon(Icons.Default.Image, contentDescription = null, tint = Color.DarkGray) },
@@ -380,7 +459,7 @@ fun HabitDetailScreen(
                             modifier = Modifier.fillMaxSize()
                         )
 
-                        // Achieved Badge Stamp on Top Right
+                        // Achieved or Paused Badge Stamp on Top Right
                         if (isCompletedToday) {
                             Box(
                                 modifier = Modifier
@@ -393,6 +472,23 @@ fun HabitDetailScreen(
                                 Text(
                                     text = "Achieved",
                                     color = Color.White.copy(alpha = 0.85f),
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 14.sp
+                                )
+                            }
+                        } else if (isPausedToday) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .offset(x = 10.dp, y = 10.dp)
+                                    .rotate(15f)
+                                    .background(Color(0xFF4C1D95).copy(alpha = 0.45f), CircleShape)
+                                    .border(2.dp, Color.White.copy(alpha = 0.75f), CircleShape)
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = "Paused",
+                                    color = Color.White,
                                     fontWeight = FontWeight.Black,
                                     fontSize = 14.sp
                                 )
@@ -481,40 +577,254 @@ fun HabitDetailScreen(
                         }
                     }
 
-                    // SLIDER OR COMPLETED STATS CARD
-                    if (isCompletedToday) {
-                        // SCREENSHOT 4: Stats Card after Check-In
+                    // PAUSED BANNER, SLIDER, OR COMPLETED STATS CARD
+                    if (isPausedToday && pauseInfo != null) {
+                        val resumeLabel = TrackWiseUtils.formatFullDisplayDate(pauseInfo.resumeDate)
+                        val daysLeftLabel = if (pauseInfo.remainingDays == 1) "1 day left" else "${pauseInfo.remainingDays} days left"
+
                         Card(
                             colors = CardDefaults.cardColors(containerColor = Color.White),
                             shape = RoundedCornerShape(24.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 12.dp)
+                                .padding(vertical = 8.dp)
+                                .testTag("habit_detail_paused_card")
                         ) {
                             Column(
-                                modifier = Modifier.padding(20.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
+                                modifier = Modifier.padding(18.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceAround
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    StatMetricItem(number = "${daysCompleted.size}", label = "Total check-ins")
-                                    StatMetricItem(number = "${habit.streak.coerceAtLeast(1)}", label = "Best Streak")
-                                    StatMetricItem(number = "${habit.streak}", label = "Streak")
+                                    Box(
+                                        modifier = Modifier
+                                            .size(34.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(0xFFEDE9FE)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.PauseCircle,
+                                            contentDescription = "Habit paused",
+                                            tint = Color(0xFF6D28D9),
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Paused • $daysLeftLabel",
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color(0xFF4C1D95)
+                                        )
+                                        Text(
+                                            text = "Resumes $resumeLabel • Reminders muted",
+                                            fontSize = 12.sp,
+                                            color = Color(0xFF475569)
+                                        )
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(Color(0xFFF5F3FF), RoundedCornerShape(12.dp))
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Shield,
+                                        contentDescription = null,
+                                        tint = Color(0xFF6D28D9),
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = "Streak protected (${habit.streak}d current • ${habit.maxStreak}d best) • Skipped in Missed Items",
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = Color(0xFF5B21B6),
+                                        lineHeight = 15.sp
+                                    )
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = { showPauseDialog = true },
+                                        shape = RoundedCornerShape(14.dp),
+                                        border = BorderStroke(1.dp, Color(0xFFDDD6FE)),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(48.dp)
+                                            .testTag("habit_detail_edit_pause_button")
+                                    ) {
+                                        Text(
+                                            text = "Edit Pause",
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = Color(0xFF5B21B6)
+                                        )
+                                    }
+                                    Button(
+                                        onClick = {
+                                            viewModel.resumeHabit(habit)
+                                            Toast.makeText(context, "Habit resumed", Toast.LENGTH_SHORT).show()
+                                        },
+                                        shape = RoundedCornerShape(14.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = Color(0xFF6D28D9),
+                                            contentColor = Color.White
+                                        ),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(48.dp)
+                                            .testTag("habit_detail_resume_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.PlayArrow,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(
+                                            text = "Resume Now",
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    } else if (isCompletedToday) {
+                        // SCREENSHOT 4: Stats Card after Check-In
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 12.dp)
+                        ) {
+                            if (pauseInfo != null && pauseInfo.isFutureStart) {
+                                Surface(
+                                    onClick = { showPauseDialog = true },
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = Color.White.copy(alpha = 0.22f),
+                                    modifier = Modifier
+                                        .padding(bottom = 8.dp)
+                                        .testTag("habit_detail_scheduled_pause_chip")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.PauseCircle,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Text(
+                                            text = "Pauses ${TrackWiseUtils.formatShortDisplayDate(pauseInfo.startDate)} (${pauseInfo.totalDays}d) • Tap to edit",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = Color.White
+                                        )
+                                    }
+                                }
+                            }
+                            val upcomingText = remember(habit, isCompletedToday) {
+                                getUpcomingHabitDateTimeText(habit, isCompletedToday)
+                            }
+                            Text(
+                                text = upcomingText,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White.copy(alpha = 0.95f),
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp)
+                            )
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = Color.White),
+                                shape = RoundedCornerShape(24.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(20.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceAround
+                                    ) {
+                                        StatMetricItem(number = "${daysCompleted.size}", label = "Total check-ins")
+                                        StatMetricItem(number = "${habit.maxStreak}", label = "Best Streak")
+                                        StatMetricItem(number = "${habit.streak}", label = "Streak")
+                                    }
                                 }
                             }
                         }
                     } else {
                         // SCREENSHOT 1: Interactive Check Slider Track
-                        HabitCheckInSlider(
-                            onComplete = {
-                                viewModel.toggleHabitToday(habit)
-                            },
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 16.dp)
-                        )
+                                .padding(vertical = 12.dp)
+                        ) {
+                            if (pauseInfo != null && pauseInfo.isFutureStart) {
+                                Surface(
+                                    onClick = { showPauseDialog = true },
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = Color.White.copy(alpha = 0.22f),
+                                    modifier = Modifier
+                                        .padding(bottom = 8.dp)
+                                        .testTag("habit_detail_scheduled_pause_chip")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.PauseCircle,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Text(
+                                            text = "Pauses ${TrackWiseUtils.formatShortDisplayDate(pauseInfo.startDate)} (${pauseInfo.totalDays}d) • Tap to edit",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = Color.White
+                                        )
+                                    }
+                                }
+                            }
+                            val upcomingText = remember(habit, isCompletedToday) {
+                                getUpcomingHabitDateTimeText(habit, isCompletedToday)
+                            }
+                            Text(
+                                text = upcomingText,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White.copy(alpha = 0.95f),
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp)
+                            )
+                            HabitCheckInSlider(
+                                onComplete = {
+                                    if (habit.isMultipleTimesPerDay) {
+                                        viewModel.incrementHabitToday(habit)
+                                    } else {
+                                        viewModel.toggleHabitToday(habit)
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                     }
 
                     // CHEVRON EXPAND ARROW
@@ -601,7 +911,7 @@ fun HabitDetailScreen(
 
                     // CARD 1: MONTH CALENDAR VIEW
                     item {
-                        HabitMonthCalendarCard(daysCompleted = daysCompleted)
+                        HabitMonthCalendarCard(habit = habit, daysCompleted = daysCompleted)
                     }
 
                     // CARD 2: CHECK-INS STATISTICS CARD
@@ -1160,7 +1470,7 @@ fun HabitBackgroundIllustration(imageName: String, isAchieved: Boolean, modifier
 
 // MONTH CALENDAR CARD (Screenshot 3)
 @Composable
-fun HabitMonthCalendarCard(daysCompleted: List<String>) {
+fun HabitMonthCalendarCard(habit: HabitEntity, daysCompleted: List<String>) {
     var calendarMonthOffset by remember { mutableIntStateOf(0) }
     val calendar = remember(calendarMonthOffset) {
         Calendar.getInstance().apply {
@@ -1257,7 +1567,8 @@ fun HabitMonthCalendarCard(daysCompleted: List<String>) {
                             val dayNum = cellIndex - firstDayOfWeek + 1
                             if (dayNum in 1..daysInMonth) {
                                 val dayStr = String.format(Locale.US, "%s-%02d", currentYearMonthPrefix, dayNum)
-                                val isCheckedIn = daysCompleted.contains(dayStr)
+                                val isCheckedIn = TrackWiseUtils.isHabitCompletedOnDate(habit, daysCompleted, dayStr)
+                                val isPausedDay = TrackWiseUtils.isHabitPausedOnDate(habit, dayStr)
                                 val isToday = dayStr == TrackWiseUtils.getTodayString()
 
                                 Box(
@@ -1265,10 +1576,18 @@ fun HabitMonthCalendarCard(daysCompleted: List<String>) {
                                         .size(36.dp)
                                         .clip(CircleShape)
                                         .background(
-                                            if (isCheckedIn) Color(0xFF38BDF8) else Color(0xFFF1F5F9)
+                                            when {
+                                                isCheckedIn -> Color(0xFF38BDF8)
+                                                isPausedDay -> Color(0xFFEDE9FE)
+                                                else -> Color(0xFFF1F5F9)
+                                            }
                                         )
                                         .then(
-                                            if (isToday) Modifier.border(2.dp, Color(0xFF0284C7), CircleShape)
+                                            if (isToday) Modifier.border(
+                                                2.dp,
+                                                if (isPausedDay && !isCheckedIn) Color(0xFF6D28D9) else Color(0xFF0284C7),
+                                                CircleShape
+                                            )
                                             else Modifier
                                         ),
                                     contentAlignment = Alignment.Center
@@ -1276,14 +1595,37 @@ fun HabitMonthCalendarCard(daysCompleted: List<String>) {
                                     Text(
                                         text = "$dayNum",
                                         fontSize = 13.sp,
-                                        fontWeight = if (isCheckedIn || isToday) FontWeight.Bold else FontWeight.Normal,
-                                        color = if (isCheckedIn) Color.White else if (isToday) Color(0xFF0284C7) else Color.Black
+                                        fontWeight = if (isCheckedIn || isToday || isPausedDay) FontWeight.Bold else FontWeight.Normal,
+                                        color = when {
+                                            isCheckedIn -> Color.White
+                                            isPausedDay -> Color(0xFF6D28D9)
+                                            isToday -> Color(0xFF0284C7)
+                                            else -> Color.Black
+                                        }
                                     )
                                 }
                             } else {
                                 Spacer(modifier = Modifier.size(36.dp))
                             }
                         }
+                    }
+                }
+            }
+
+            if (TrackWiseUtils.getHabitPauseRanges(habit).isNotEmpty()) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Box(modifier = Modifier.size(10.dp).clip(CircleShape).background(Color(0xFF38BDF8)))
+                        Text("Checked in", fontSize = 11.sp, color = Color.Gray)
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Box(modifier = Modifier.size(10.dp).clip(CircleShape).background(Color(0xFFEDE9FE)).border(1.dp, Color(0xFF6D28D9), CircleShape))
+                        Text("Paused (streak safe)", fontSize = 11.sp, color = Color(0xFF6D28D9))
                     }
                 }
             }
@@ -1362,15 +1704,23 @@ fun HabitCheckInStatisticsCard(habit: HabitEntity, daysCompleted: List<String>) 
                     )
                 }
 
+                val todayPauseInfo = remember(habit.notes) {
+                    TrackWiseUtils.getActiveOrUpcomingPauseInfo(habit, TrackWiseUtils.getTodayString())
+                }
+                val isPausedNow = todayPauseInfo != null && !todayPauseInfo.isFutureStart
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     StatBoxItem(
-                        icon = Icons.Default.Schedule,
+                        icon = if (isPausedNow) Icons.Default.NotificationsOff else Icons.Default.Schedule,
                         iconTint = Color(0xFF8B5CF6),
                         label = "Reminder Time",
-                        value = if (!habit.reminderTime.isNullOrBlank()) habit.reminderTime!! else "Not Set",
+                        value = when {
+                            isPausedNow && todayPauseInfo != null -> "Muted until ${TrackWiseUtils.formatShortDisplayDate(todayPauseInfo.resumeDate)}"
+                            !habit.reminderTime.isNullOrBlank() -> habit.reminderTime!!
+                            else -> "Not Set"
+                        },
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -1570,4 +1920,53 @@ fun HabitTargetStepsCard(habit: HabitEntity, daysCompleted: List<String>) {
             }
         }
     }
+}
+
+fun getUpcomingHabitDateTimeText(habit: HabitEntity, isCompletedToday: Boolean = false): String {
+    val today = Calendar.getInstance()
+    val todayStr = TrackWiseUtils.getTodayString()
+    val sdfInput = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+    val sdfDisplayDate = SimpleDateFormat("EEE, MMM d, yyyy", Locale.US)
+    
+    val targetDateStr = if (isCompletedToday) {
+        val tomorrow = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, 1) }
+        SimpleDateFormat("yyyy-MM-dd", Locale.US).format(tomorrow.time)
+    } else {
+        when {
+            !habit.reminderDate.isNullOrBlank() -> habit.reminderDate
+            !habit.startDate.isNullOrBlank() && habit.startDate > todayStr -> habit.startDate
+            else -> todayStr
+        }
+    }
+    
+    val formattedDate = try {
+        val parsedDate = sdfInput.parse(targetDateStr)
+        if (parsedDate != null) {
+            val parsedCal = Calendar.getInstance().apply { time = parsedDate }
+            val tomorrowCal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, 1) }
+            when {
+                parsedCal.get(Calendar.YEAR) == today.get(Calendar.YEAR) &&
+                parsedCal.get(Calendar.DAY_OF_YEAR) == today.get(Calendar.DAY_OF_YEAR) -> {
+                    "Today (${SimpleDateFormat("MMM d", Locale.US).format(parsedDate)})"
+                }
+                parsedCal.get(Calendar.YEAR) == tomorrowCal.get(Calendar.YEAR) &&
+                parsedCal.get(Calendar.DAY_OF_YEAR) == tomorrowCal.get(Calendar.DAY_OF_YEAR) -> {
+                    "Tomorrow (${SimpleDateFormat("MMM d", Locale.US).format(parsedDate)})"
+                }
+                else -> sdfDisplayDate.format(parsedDate)
+            }
+        } else {
+            targetDateStr
+        }
+    } catch (e: Exception) {
+        targetDateStr
+    }
+    
+    val timeStr = when {
+        !habit.reminderTime.isNullOrBlank() -> habit.reminderTime
+        !habit.dueTime.isNullOrBlank() -> habit.dueTime
+        else -> "Anytime"
+    }
+    
+    return "Upcoming habit time and date: $formattedDate at $timeStr"
 }

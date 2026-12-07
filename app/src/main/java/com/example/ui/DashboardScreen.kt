@@ -86,6 +86,7 @@ fun DashboardScreen(
     val waterLogs by viewModel.waterLogs.collectAsState()
     val streakHistory by viewModel.streakHistory.collectAsState()
     val allStockTrades by viewModel.allStockTrades.collectAsState()
+    val allAchievements by viewModel.allAchievements.collectAsState()
 
     val reminderWishlist = remember(allWishlist) {
         allWishlist.filter { !it.purchased && (it.remindMe || !it.reminderDate.isNullOrEmpty()) }
@@ -178,11 +179,15 @@ fun DashboardScreen(
         // --- Welcome Header Section ---
         item {
             StaggeredItem(index = 0) {
-                var currentTimeState by remember { mutableStateOf(SimpleDateFormat("EEEE, dd MMMM yyyy  •  hh:mm a", Locale.US).format(Date())) }
+                val timeFormatter = remember { SimpleDateFormat("EEEE, dd MMMM yyyy  •  hh:mm a", Locale.US) }
+                var currentTimeState by remember { mutableStateOf(timeFormatter.format(Date())) }
                 LaunchedEffect(Unit) {
                     while (true) {
-                        currentTimeState = SimpleDateFormat("EEEE, dd MMMM yyyy  •  hh:mm a", Locale.US).format(Date())
-                        kotlinx.coroutines.delay(10000)
+                        val formatted = timeFormatter.format(Date())
+                        if (formatted != currentTimeState) {
+                            currentTimeState = formatted
+                        }
+                        kotlinx.coroutines.delay(30_000L)
                     }
                 }
 
@@ -223,12 +228,13 @@ fun DashboardScreen(
                         }
                     }
 
-                    val todayStr = TrackWiseUtils.getTodayString()
-                    val religionLower = currentUser?.religion?.lowercase(Locale.ROOT) ?: ""
+                    val religionLower = remember(currentUser?.religion) {
+                        currentUser?.religion?.lowercase(Locale.ROOT) ?: ""
+                    }
 
                     if (religionLower.contains("muslim") || religionLower.contains("islam")) {
-                        val allahNameObj = TrackWiseUtils.getAllahNameForDate(todayStr)
-                        val hijriInfo = TrackWiseUtils.getHijriInfo(todayStr)
+                        val allahNameObj = remember(todayStr) { TrackWiseUtils.getAllahNameForDate(todayStr) }
+                        val hijriInfo = remember(todayStr) { TrackWiseUtils.getHijriInfo(todayStr) }
                         val urduDate = "${hijriInfo.day} ${hijriInfo.monthNameUr} ${hijriInfo.year} AH"
                         
                         Column(
@@ -254,7 +260,7 @@ fun DashboardScreen(
                             )
                         }
                     } else if (religionLower.contains("hindu")) {
-                        val hinduInfo = TrackWiseUtils.getHinduCalendarInfo(todayStr)
+                        val hinduInfo = remember(todayStr) { TrackWiseUtils.getHinduCalendarInfo(todayStr) }
                         val hinduDate = "Vikram Samvat ${hinduInfo.vsYear}, ${hinduInfo.vsMonth}"
                         val detail = "Tithi: ${hinduInfo.tithi} (${hinduInfo.paksha} Paksha)"
                         
@@ -292,23 +298,16 @@ fun DashboardScreen(
         }
 
         // --- Level & XP Mastery Progress Card ---
-        item {
+        item(key = "level_xp_card") {
             StaggeredItem(index = 2) {
-                val streakHistory by viewModel.streakHistory.collectAsState()
                 val totalXP = remember(streakHistory, todayScore) {
                     streakHistory.sumOf { it.score } + todayScore
                 }
                 val userLevel = (totalXP / 1000) + 1
                 val currentLevelXP = totalXP % 1000
                 val levelProgressFraction = (currentLevelXP / 1000f).coerceIn(0f, 1f)
-                val levelTitle = when {
-                    userLevel <= 1 -> "Novice Focused"
-                    userLevel <= 3 -> "Rising Explorer"
-                    userLevel <= 5 -> "Habit Architect"
-                    userLevel <= 8 -> "Productivity Strategist"
-                    userLevel <= 12 -> "Master Motivator"
-                    else -> "Grandmaster Legend"
-                }
+                val levelTitle = remember(userLevel) { getLevelTitle(userLevel) }
+                val nextLevelTitle = remember(userLevel) { getLevelTitle(userLevel + 1) }
 
                 Card(
                     shape = RoundedCornerShape(20.dp),
@@ -400,21 +399,29 @@ fun DashboardScreen(
                             .height(8.dp)
                             .clip(RoundedCornerShape(4.dp))
                     )
+
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    Text(
+                        text = "Next (Lvl ${userLevel + 1}): $nextLevelTitle",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                    )
                 }
             }
         }
     }
 
         // --- 4 Stat Tiles Grid (XP Gained, Level, Streak, Tasks) ---
-        item {
+        item(key = "stat_tiles_grid") {
             StaggeredItem(index = 3) {
-                val streakHistory by viewModel.streakHistory.collectAsState()
                 val totalXP = remember(streakHistory, todayScore) {
                     streakHistory.sumOf { it.score } + todayScore
                 }
                 val userLevel = (totalXP / 1000) + 1
-                val totalTasksCompleted = allTasks.count { it.completed }
-            val maxHabitStreak = allHabits.maxOfOrNull { it.streak } ?: 0
+                val totalTasksCompleted = remember(allTasks) { allTasks.count { it.completed } }
+                val maxHabitStreak = remember(allHabits) { allHabits.maxOfOrNull { it.streak } ?: 0 }
 
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(
@@ -515,9 +522,8 @@ fun DashboardScreen(
         }
 
         // --- Water Intake Widget (Hydration Monitor) ---
-        item {
+        item(key = "water_intake_widget") {
             StaggeredItem(index = 8) {
-                val waterLogs by viewModel.waterLogs.collectAsState()
                 WaterIntakeWidget(viewModel = viewModel, waterLogs = waterLogs)
             }
         }
@@ -589,19 +595,7 @@ fun DashboardScreen(
         item {
             StaggeredItem(index = 14) {
                 DashboardBadgesAndAchievementsHallWidget(
-                    allHabits = allHabits,
-                    allTasks = allTasks,
-                    allFinanceLogs = allFinanceLogs,
-                    allWishlist = allWishlist,
-                    allBirthdays = allBirthdays,
-                    badHabits = badHabits,
-                    socialCircleSize = friendConnections.size,
-                    hasActiveAlarm = allAlarms.any { it.isEnabled },
-                    alarmsCount = allAlarms.size,
-                    waterLogs = waterLogs,
-                    streakHistory = streakHistory,
-                    userLevel = (streakHistory.sumOf { it.score } + todayScore) / 1000 + 1,
-                    todayScore = todayScore,
+                    allBoardItems = allAchievements,
                     onNavigate = onNavigate
                 )
             }
@@ -2588,10 +2582,12 @@ fun DashboardTopHabitBreakersWidget(
 ) {
     val pinnedHabitBreakerIds by viewModel.pinnedHabitBreakerIds.collectAsState()
     var tick by remember { mutableIntStateOf(0) }
-    LaunchedEffect(Unit) {
-        while (isActive) {
-            delay(1000)
-            tick++
+    LaunchedEffect(badHabits.isNotEmpty()) {
+        if (badHabits.isNotEmpty()) {
+            while (isActive) {
+                delay(1000)
+                tick++
+            }
         }
     }
 
@@ -2682,7 +2678,7 @@ fun DashboardTopHabitBreakersWidget(
                     }
                 }
             } else {
-                val sortedBadHabits = remember(badHabits, pinnedHabitBreakerIds, tick) {
+                val sortedBadHabits = remember(badHabits, pinnedHabitBreakerIds) {
                     badHabits.sortedWith(
                         compareBy<TrackWiseViewModel.BadHabitSpec> { !pinnedHabitBreakerIds.contains(it.id) }
                             .thenBy { if (pinnedHabitBreakerIds.contains(it.id)) pinnedHabitBreakerIds.indexOf(it.id) else Int.MAX_VALUE }
@@ -3261,84 +3257,35 @@ fun DashboardWishlistRemindersWidget(
 
 @Composable
 fun DashboardBadgesAndAchievementsHallWidget(
-    allHabits: List<com.example.data.HabitEntity>,
-    allTasks: List<com.example.data.TaskEntity>,
-    allFinanceLogs: List<com.example.data.FinanceLogEntity>,
-    allWishlist: List<com.example.data.WishItemEntity>,
-    allBirthdays: List<com.example.data.BirthdayEntity>,
-    badHabits: List<TrackWiseViewModel.BadHabitSpec>,
-    socialCircleSize: Int,
-    hasActiveAlarm: Boolean,
-    alarmsCount: Int,
-    waterLogs: List<com.example.data.WaterLogEntity>,
-    streakHistory: List<com.example.data.StreakHistoryEntity>,
-    userLevel: Int,
-    todayScore: Int,
+    allBoardItems: List<AchievementItemSpec>,
     onNavigate: (String) -> Unit
 ) {
-    val totalXP = remember(streakHistory, todayScore) {
-        streakHistory.sumOf { it.score } + todayScore
-    }
-    val netWorth = remember(allFinanceLogs) {
-        allFinanceLogs.filter { it.type == "income" || it.type == "savings" }.sumOf { it.amount } - allFinanceLogs.filter { it.type == "expense" }.sumOf { it.amount }
-    }
-
-    val systemAchievements = remember(allTasks, allHabits, allFinanceLogs, allWishlist, allBirthdays, badHabits, socialCircleSize, hasActiveAlarm, alarmsCount, waterLogs, streakHistory, userLevel, totalXP, netWorth) {
-        getAllSystemAchievements(
-            allTasks = allTasks,
-            allHabits = allHabits,
-            allFinanceLogs = allFinanceLogs,
-            allWishlist = allWishlist,
-            allBirthdays = allBirthdays,
-            badHabits = badHabits,
-            socialCircleSize = socialCircleSize,
-            hasActiveAlarm = hasActiveAlarm,
-            alarmsCount = alarmsCount,
-            waterLogs = waterLogs,
-            streakHistory = streakHistory,
-            userLevel = userLevel,
-            totalXP = totalXP,
-            netWorth = netWorth
-        )
-    }
-
-    val earnedBadgeDays = remember(allHabits) {
-        allHabits.flatMap { TrackWiseUtils.deserializeIntList(it.badgesEarnedJson) }.distinct()
-    }
-
-    val habitBadgesData = remember(earnedBadgeDays) {
-        ALL_STANDARD_HABIT_BADGES.map { spec ->
-            val maxStreak = allHabits.maxOfOrNull { it.maxStreak } ?: 0
-            AchievementItemSpec(
-                title = spec.name,
-                desc = spec.desc,
-                progress = maxStreak,
-                target = spec.days,
-                icon = Icons.Default.MilitaryTech,
-                iconColor = BrandAmber,
-                tier = spec.tier.uppercase(),
-                isBadge = true
-            )
-        }
-    }
-
-    val allBoardItems = remember(habitBadgesData, systemAchievements) {
-        habitBadgesData + systemAchievements
-    }
-
     val totalUnlockedCount = remember(allBoardItems) {
         allBoardItems.count { it.progress >= it.target }
     }
+    val masteryProgress = if (allBoardItems.isNotEmpty()) {
+        (totalUnlockedCount.toFloat() / allBoardItems.size.toFloat()).coerceIn(0f, 1f)
+    } else 0f
 
-    var selectedFilter by remember { mutableStateOf("All") }
+    val rarityOrder = remember { listOf("COMMON", "RARE", "EPIC", "LEGENDARY", "MYTHIC") }
+    val rarityStats = remember(allBoardItems) {
+        rarityOrder.map { tier ->
+            val ofTier = allBoardItems.filter { it.tier.equals(tier, ignoreCase = true) }
+            Triple(tier, ofTier.count { it.progress >= it.target }, ofTier.size)
+        }
+    }
+
+    var selectedFilter by remember { mutableStateOf("ALL") }
     var selectedInspectItem by remember { mutableStateOf<AchievementItemSpec?>(null) }
 
     val filteredItems = remember(allBoardItems, selectedFilter) {
         when (selectedFilter) {
-            "Badges" -> allBoardItems.filter { it.isBadge }
-            "Achievements" -> allBoardItems.filter { !it.isBadge }
-            "Unlocked" -> allBoardItems.filter { it.progress >= it.target }
-            else -> allBoardItems
+            "ALL" -> allBoardItems
+            "UNLOCKED" -> allBoardItems.filter { it.progress >= it.target }
+            else -> {
+                val cat = AchievementCategory.entries.find { it.name == selectedFilter }
+                if (cat != null) allBoardItems.filter { it.category == cat } else allBoardItems
+            }
         }
     }
 
@@ -3362,7 +3309,8 @@ fun DashboardBadgesAndAchievementsHallWidget(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
                     Box(
                         modifier = Modifier
@@ -3373,7 +3321,7 @@ fun DashboardBadgesAndAchievementsHallWidget(
                     ) {
                         Icon(
                             imageVector = Icons.Default.EmojiEvents,
-                            contentDescription = null,
+                            contentDescription = "Mastery Hall Trophy",
                             tint = BrandViolet,
                             modifier = Modifier.size(24.dp)
                         )
@@ -3384,7 +3332,7 @@ fun DashboardBadgesAndAchievementsHallWidget(
                             fontSize = 10.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = BrandViolet,
-                            letterSpacing = 1.sp
+                            letterSpacing = 0.8.sp
                         )
                         Text(
                             text = "$totalUnlockedCount / ${allBoardItems.size} Unlocked",
@@ -3394,61 +3342,197 @@ fun DashboardBadgesAndAchievementsHallWidget(
                         )
                     }
                 }
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = BrandViolet.copy(alpha = 0.14f)
+                ) {
+                    Text(
+                        text = "${(masteryProgress * 100).roundToInt()}%",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = BrandViolet,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                    )
+                }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
-            // Filter Tabs
+            LinearProgressIndicator(
+                progress = { masteryProgress },
+                color = BrandViolet,
+                trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(3.dp))
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Rarity Tier Summary Pills
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                listOf("All", "Badges", "Achievements", "Unlocked").forEach { filter ->
-                    val isSel = selectedFilter == filter
+                rarityStats.forEach { (tier, unlocked, total) ->
+                    val tierColor = masteryTierColor(tier)
                     Surface(
-                        onClick = { selectedFilter = filter },
-                        shape = RoundedCornerShape(10.dp),
-                        color = if (isSel) BrandViolet else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                        shape = RoundedCornerShape(8.dp),
+                        color = tierColor.copy(alpha = 0.12f),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text(
-                            text = filter,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (isSel) Color.White else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(vertical = 8.dp)
-                        )
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.padding(vertical = 5.dp, horizontal = 2.dp)
+                        ) {
+                            Text(
+                                text = tier.take(3),
+                                fontSize = 8.sp,
+                                fontWeight = FontWeight.Black,
+                                color = tierColor,
+                                letterSpacing = 0.4.sp
+                            )
+                            Text(
+                                text = "$unlocked/$total",
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
+                            )
+                        }
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
-            // 3 Horizontal Sliding Rows (sliding at once)
-            val chunkedCols = filteredItems.chunked(3)
+            // Scrollable Category Filter Chips
             LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                items(chunkedCols) { colItems ->
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        colItems.forEach { item ->
-                            val isUnlocked = item.progress >= item.target
-                            MasteryItemGridCard(
-                                item = item,
-                                isUnlocked = isUnlocked,
-                                onClick = { selectedInspectItem = item },
-                                modifier = Modifier.width(105.dp)
+                item {
+                    val isSel = selectedFilter == "ALL"
+                    FilterChip(
+                        selected = isSel,
+                        onClick = { selectedFilter = "ALL" },
+                        label = {
+                            Text(
+                                text = "All (${allBoardItems.size})",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
                             )
-                        }
-                        if (colItems.size < 3) {
-                            repeat(3 - colItems.size) {
-                                Spacer(
-                                    modifier = Modifier
-                                        .width(105.dp)
-                                        .aspectRatio(0.85f)
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = BrandViolet,
+                            selectedLabelColor = Color.White
+                        ),
+                        modifier = Modifier.testTag("dashboard_ach_filter_all")
+                    )
+                }
+                item {
+                    val isSel = selectedFilter == "UNLOCKED"
+                    FilterChip(
+                        selected = isSel,
+                        onClick = { selectedFilter = "UNLOCKED" },
+                        label = {
+                            Text(
+                                text = "Unlocked ($totalUnlockedCount)",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = BrandGreen,
+                            selectedLabelColor = Color.White
+                        ),
+                        modifier = Modifier.testTag("dashboard_ach_filter_unlocked")
+                    )
+                }
+                items(AchievementCategory.entries) { cat ->
+                    val isSel = selectedFilter == cat.name
+                    val catItems = allBoardItems.filter { it.category == cat }
+                    val catUnlocked = catItems.count { it.progress >= it.target }
+                    FilterChip(
+                        selected = isSel,
+                        onClick = { selectedFilter = cat.name },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = cat.icon,
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp),
+                                tint = if (isSel) Color.White else cat.accentColor
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = "${cat.label} $catUnlocked/${catItems.size}",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = cat.accentColor,
+                            selectedLabelColor = Color.White
+                        ),
+                        modifier = Modifier.testTag("dashboard_ach_filter_${cat.name.lowercase(Locale.US)}")
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            if (filteredItems.isEmpty()) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.padding(vertical = 24.dp, horizontal = 16.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.EmojiEvents,
+                            contentDescription = null,
+                            tint = BrandViolet.copy(alpha = 0.6f),
+                            modifier = Modifier.size(28.dp)
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = if (selectedFilter == "UNLOCKED") "Complete your first milestone to fill this trophy shelf." else "No badges in this category yet.",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+            } else {
+                // 3 Horizontal Sliding Rows (sliding at once)
+                val chunkedCols = filteredItems.chunked(3)
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    items(chunkedCols) { colItems ->
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            colItems.forEach { item ->
+                                val isUnlocked = item.progress >= item.target
+                                MasteryItemGridCard(
+                                    item = item,
+                                    isUnlocked = isUnlocked,
+                                    onClick = { selectedInspectItem = item },
+                                    modifier = Modifier.width(108.dp)
                                 )
+                            }
+                            if (colItems.size < 3) {
+                                repeat(3 - colItems.size) {
+                                    Spacer(
+                                        modifier = Modifier
+                                            .width(108.dp)
+                                            .aspectRatio(0.84f)
+                                    )
+                                }
                             }
                         }
                     }
@@ -3459,24 +3543,50 @@ fun DashboardBadgesAndAchievementsHallWidget(
 
     selectedInspectItem?.let { item ->
         val isUnlocked = item.progress >= item.target
+        val isMaskedSecret = item.isSecret && !isUnlocked
+        val tierColor = if (isMaskedSecret) BrandIndigo else masteryTierColor(item.tier)
+        val pct = if (item.target > 0) (item.progress.toFloat() / item.target.toFloat()).coerceIn(0f, 1f) else 0f
+
         AlertDialog(
             onDismissRequest = { selectedInspectItem = null },
             confirmButton = {
-                TextButton(onClick = { selectedInspectItem = null }) {
+                TextButton(
+                    onClick = { selectedInspectItem = null },
+                    modifier = Modifier.testTag("achievement_inspect_close")
+                ) {
                     Text("Close", fontWeight = FontWeight.Bold)
                 }
             },
             icon = {
-                Icon(
-                    imageVector = if (isUnlocked) item.icon else Icons.Default.Lock,
-                    contentDescription = null,
-                    tint = if (isUnlocked) item.iconColor else Color.Gray,
-                    modifier = Modifier.size(36.dp)
-                )
+                Box(
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (isUnlocked || isMaskedSecret) tierColor.copy(alpha = 0.16f)
+                            else Color.Gray.copy(alpha = 0.14f)
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (item.medal != null && !isMaskedSecret) {
+                        Text(text = item.medal, fontSize = 28.sp)
+                    } else {
+                        Icon(
+                            imageVector = when {
+                                isMaskedSecret -> Icons.Default.HelpOutline
+                                isUnlocked -> item.icon
+                                else -> Icons.Default.Lock
+                            },
+                            contentDescription = null,
+                            tint = if (isUnlocked || isMaskedSecret) tierColor else Color.Gray,
+                            modifier = Modifier.size(32.dp)
+                        )
+                    }
+                }
             },
             title = {
                 Text(
-                    text = item.title,
+                    text = if (isMaskedSecret) "Secret Mystery Badge" else item.title,
                     fontWeight = FontWeight.Bold,
                     fontSize = 16.sp,
                     textAlign = TextAlign.Center
@@ -3485,24 +3595,66 @@ fun DashboardBadgesAndAchievementsHallWidget(
             text = {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(
-                        text = item.desc,
-                        fontSize = 13.sp,
-                        textAlign = TextAlign.Center,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
-                    )
                     Surface(
                         shape = RoundedCornerShape(8.dp),
-                        color = if (isUnlocked) BrandViolet.copy(alpha = 0.15f) else Color.Gray.copy(alpha = 0.15f)
+                        color = item.category.accentColor.copy(alpha = 0.12f)
                     ) {
                         Text(
-                            text = if (isUnlocked) "UNLOCKED • ${item.tier}" else "LOCKED • Progress: ${item.progress}/${item.target}",
+                            text = item.category.label.uppercase(Locale.US),
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = item.category.accentColor,
+                            letterSpacing = 0.8.sp,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+
+                    Text(
+                        text = if (isMaskedSecret) {
+                            "Hint: ${item.secretHint.ifBlank { "Discover this hidden milestone through mindful daily consistency." }}"
+                        } else {
+                            item.desc
+                        },
+                        fontSize = 13.sp,
+                        textAlign = TextAlign.Center,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.82f)
+                    )
+
+                    if (!isMaskedSecret) {
+                        LinearProgressIndicator(
+                            progress = { pct },
+                            color = if (isUnlocked) tierColor else item.iconColor,
+                            trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                        )
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (isUnlocked) tierColor.copy(alpha = 0.15f)
+                        else if (isMaskedSecret) BrandIndigo.copy(alpha = 0.14f)
+                        else Color.Gray.copy(alpha = 0.15f)
+                    ) {
+                        Text(
+                            text = when {
+                                isUnlocked && item.isSecret -> "SECRET UNLOCKED • ${item.tier}"
+                                isUnlocked -> "UNLOCKED • ${item.tier}"
+                                isMaskedSecret -> "MYSTERY • ${item.tier}"
+                                else -> "LOCKED • ${item.progress} / ${item.target} • ${item.tier}"
+                            },
                             fontSize = 11.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            color = if (isUnlocked) BrandViolet else Color.Gray,
+                            color = when {
+                                isUnlocked -> tierColor
+                                isMaskedSecret -> BrandIndigo
+                                else -> Color.Gray
+                            },
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                         )
                     }
@@ -3512,6 +3664,14 @@ fun DashboardBadgesAndAchievementsHallWidget(
     }
 }
 
+private fun masteryTierColor(tier: String): Color = when (tier.uppercase(Locale.US)) {
+    "MYTHIC" -> Color(0xFFFF3B30)
+    "LEGENDARY" -> Color(0xFFD99B00)
+    "EPIC" -> Color(0xFFAF52DE)
+    "RARE" -> Color(0xFF007AFF)
+    else -> Color(0xFF34C759)
+}
+
 @Composable
 private fun MasteryItemGridCard(
     item: AchievementItemSpec,
@@ -3519,24 +3679,19 @@ private fun MasteryItemGridCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val tierColor = when (item.tier) {
-        "MYTHIC" -> Color(0xFFFF3B30)
-        "LEGENDARY" -> Color(0xFFFFD700)
-        "EPIC" -> Color(0xFFAF52DE)
-        "RARE" -> Color(0xFF007AFF)
-        else -> Color(0xFF34C759)
+    val isMaskedSecret = item.isSecret && !isUnlocked
+    val tierColor = if (isMaskedSecret) BrandIndigo else masteryTierColor(item.tier)
+
+    val cardBg = when {
+        isUnlocked -> tierColor.copy(alpha = 0.13f)
+        isMaskedSecret -> BrandIndigo.copy(alpha = 0.08f)
+        else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.26f)
     }
 
-    val cardBg = if (isUnlocked) {
-        tierColor.copy(alpha = 0.12f)
-    } else {
-        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f)
-    }
-
-    val borderStroke = if (isUnlocked) {
-        BorderStroke(1.5.dp, tierColor)
-    } else {
-        BorderStroke(1.dp, Color.Gray.copy(alpha = 0.25f))
+    val borderStroke = when {
+        isUnlocked -> BorderStroke(1.5.dp, tierColor)
+        isMaskedSecret -> BorderStroke(1.dp, BrandIndigo.copy(alpha = 0.4f))
+        else -> BorderStroke(1.dp, Color.Gray.copy(alpha = 0.25f))
     }
 
     Card(
@@ -3544,7 +3699,7 @@ private fun MasteryItemGridCard(
         colors = CardDefaults.cardColors(containerColor = cardBg),
         shape = RoundedCornerShape(16.dp),
         border = borderStroke,
-        modifier = modifier.aspectRatio(0.85f)
+        modifier = modifier.aspectRatio(0.84f)
     ) {
         Column(
             modifier = Modifier
@@ -3558,31 +3713,50 @@ private fun MasteryItemGridCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (isUnlocked) {
-                    Text(
-                        text = item.tier.take(3),
-                        fontSize = 8.sp,
-                        fontWeight = FontWeight.Black,
-                        color = tierColor
-                    )
-                    Text(
-                        text = "★",
-                        fontSize = 10.sp,
-                        color = Color(0xFFFFD700)
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Default.Lock,
-                        contentDescription = "Locked",
-                        tint = Color.Gray,
-                        modifier = Modifier.size(12.dp)
-                    )
-                    Text(
-                        text = "${item.progress}/${item.target}",
-                        fontSize = 8.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.Gray
-                    )
+                when {
+                    isUnlocked -> {
+                        Text(
+                            text = item.tier.take(3),
+                            fontSize = 8.sp,
+                            fontWeight = FontWeight.Black,
+                            color = tierColor
+                        )
+                        Text(
+                            text = item.medal ?: "★",
+                            fontSize = 10.sp,
+                            color = Color(0xFFFFD700)
+                        )
+                    }
+                    isMaskedSecret -> {
+                        Icon(
+                            imageVector = Icons.Default.Lock,
+                            contentDescription = "Hidden Secret Badge",
+                            tint = BrandIndigo,
+                            modifier = Modifier.size(11.dp)
+                        )
+                        Text(
+                            text = "???",
+                            fontSize = 8.sp,
+                            fontWeight = FontWeight.Black,
+                            color = BrandIndigo
+                        )
+                    }
+                    else -> {
+                        Icon(
+                            imageVector = Icons.Default.Lock,
+                            contentDescription = "Locked",
+                            tint = Color.Gray,
+                            modifier = Modifier.size(11.dp)
+                        )
+                        Text(
+                            text = "${item.progress}/${item.target}",
+                            fontSize = 8.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.Gray,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
 
@@ -3591,23 +3765,43 @@ private fun MasteryItemGridCard(
                     .size(36.dp)
                     .clip(CircleShape)
                     .background(
-                        if (isUnlocked) tierColor.copy(alpha = 0.2f) else Color.Gray.copy(alpha = 0.12f)
+                        when {
+                            isUnlocked -> tierColor.copy(alpha = 0.2f)
+                            isMaskedSecret -> BrandIndigo.copy(alpha = 0.16f)
+                            else -> Color.Gray.copy(alpha = 0.12f)
+                        }
                     ),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = item.icon,
-                    contentDescription = null,
-                    tint = if (isUnlocked) tierColor else Color.Gray,
-                    modifier = Modifier.size(20.dp)
-                )
+                if (item.medal != null && !isMaskedSecret) {
+                    Text(
+                        text = item.medal,
+                        fontSize = 18.sp,
+                        modifier = Modifier.graphicsLayer { alpha = if (isUnlocked) 1f else 0.45f }
+                    )
+                } else {
+                    Icon(
+                        imageVector = if (isMaskedSecret) Icons.Default.HelpOutline else item.icon,
+                        contentDescription = null,
+                        tint = when {
+                            isUnlocked -> tierColor
+                            isMaskedSecret -> BrandIndigo
+                            else -> Color.Gray
+                        },
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
 
             Text(
-                text = item.title,
+                text = if (isMaskedSecret) "Secret Mystery" else item.title,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
-                color = if (isUnlocked) MaterialTheme.colorScheme.onSurface else Color.Gray,
+                color = when {
+                    isUnlocked -> MaterialTheme.colorScheme.onSurface
+                    isMaskedSecret -> BrandIndigo
+                    else -> Color.Gray
+                },
                 textAlign = TextAlign.Center,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis

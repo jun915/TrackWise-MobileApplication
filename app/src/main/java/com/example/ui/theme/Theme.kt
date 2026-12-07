@@ -429,18 +429,24 @@ fun MyApplicationTheme(
       else -> activeLightScheme
     }
 
-  val TrackWiseShapes = androidx.compose.material3.Shapes(
-      extraSmall = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
-      small = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
-      medium = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
-      large = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
-      extraLarge = androidx.compose.foundation.shape.RoundedCornerShape(24.dp)
-  )
+  val trackWiseShapes = androidx.compose.runtime.remember {
+      androidx.compose.material3.Shapes(
+          extraSmall = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
+          small = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+          medium = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+          large = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+          extraLarge = androidx.compose.foundation.shape.RoundedCornerShape(24.dp)
+      )
+  }
+
+  val typography = androidx.compose.runtime.remember(fontSize, fontStyle) {
+      createTypography(fontSize, fontStyle)
+  }
 
   MaterialTheme(
       colorScheme = colorScheme,
-      typography = createTypography(fontSize, fontStyle),
-      shapes = TrackWiseShapes,
+      typography = typography,
+      shapes = trackWiseShapes,
       content = content
   )
 }

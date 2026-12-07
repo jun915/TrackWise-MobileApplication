@@ -30,6 +30,9 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private lateinit var viewModel: TrackWiseViewModel
@@ -44,6 +47,8 @@ class MainActivity : ComponentActivity() {
     private fun handleIntentExtras(intent: android.content.Intent) {
         val targetTab = intent.getStringExtra("target_tab")
         val targetSubTab = intent.getIntExtra("target_sub_tab", -1)
+        val targetUtilityTab = intent.getIntExtra("target_utility_tab", -1)
+        val zikarId = intent.getStringExtra("zikar_id")
         if (targetTab != null && ::viewModel.isInitialized) {
             viewModel.setNotificationNavigateTab(targetTab)
             if (targetSubTab != -1) {
@@ -52,6 +57,12 @@ class MainActivity : ComponentActivity() {
                 } else if (targetTab == "health") {
                     viewModel.setHealthSubTab(targetSubTab)
                 }
+            }
+            if (targetUtilityTab != -1) {
+                viewModel.setPendingUtilitySubTab(targetUtilityTab)
+            }
+            if (!zikarId.isNullOrBlank()) {
+                viewModel.selectTasbihZikar(zikarId)
             }
         }
     }
@@ -77,9 +88,14 @@ class MainActivity : ComponentActivity() {
         handleIntentExtras(intent)
         handleOAuthRedirect(intent)
 
-        // Schedule persistent background reminder receiver and active reminders
-        com.example.receiver.ReminderReceiver.scheduleBackgroundReminderAlarm(applicationContext)
-        com.example.receiver.ReminderReceiver.rescheduleAllActiveReminders(applicationContext)
+        // Defer disk & AlarmManager startup work off the Main thread so Frame 1 paints immediately
+        lifecycleScope.launch(Dispatchers.IO) {
+            com.example.data.FinanceCategoryDefaults.loadCategories(applicationContext)
+            com.example.receiver.ReminderReceiver.clearNotificationsIfNewDay(applicationContext)
+            com.example.receiver.ReminderReceiver.scheduleMidnightClearAlarm(applicationContext)
+            com.example.receiver.ReminderReceiver.scheduleBackgroundReminderAlarm(applicationContext)
+            com.example.receiver.ReminderReceiver.rescheduleAllActiveRemindersSuspend(applicationContext)
+        }
 
         setContent {
             val themeMode by viewModel.themeMode.collectAsState()
@@ -157,30 +173,32 @@ class MainActivity : ComponentActivity() {
                 val focusManager = LocalFocusManager.current
                 val keyboardController = LocalSoftwareKeyboardController.current
 
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .pointerInput(Unit) {
-                            detectTapGestures(
-                                onTap = {
-                                    focusManager.clearFocus()
-                                    keyboardController?.hide()
-                                }
+                com.example.ui.ProvideAppSafeWindowInsets {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .pointerInput(Unit) {
+                                detectTapGestures(
+                                    onTap = {
+                                        focusManager.clearFocus()
+                                        keyboardController?.hide()
+                                    }
+                                )
+                            }
+                    ) {
+                        if (isLoggedIn) {
+                            // Authenticated shell (Section 7.1 bottom nav)
+                            MainScreen(
+                                viewModel = viewModel,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            // Auth gate (Section 3.1)
+                            AuthScreen(
+                                viewModel = viewModel,
+                                modifier = Modifier.fillMaxSize()
                             )
                         }
-                ) {
-                    if (isLoggedIn) {
-                        // Authenticated shell (Section 7.1 bottom nav)
-                        MainScreen(
-                            viewModel = viewModel,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    } else {
-                        // Auth gate (Section 3.1)
-                        AuthScreen(
-                            viewModel = viewModel,
-                            modifier = Modifier.fillMaxSize()
-                        )
                     }
                 }
             }

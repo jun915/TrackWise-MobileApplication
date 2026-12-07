@@ -1,10 +1,13 @@
 package com.example.data
 
+import android.content.Context
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.graphics.vector.ImageVector
+import org.json.JSONArray
+import org.json.JSONObject
 
 data class FinanceCategoryItem(
     val id: String,
@@ -37,7 +40,6 @@ object FinanceCategoryDefaults {
         FinanceCategoryItem("exp_20", "Home", "expense", "home", 0xFF06B6D4),
         FinanceCategoryItem("exp_21", "Gifts", "expense", "gifts", 0xFFEC4899),
         FinanceCategoryItem("exp_22", "Donations", "expense", "donations", 0xFF10B981),
-        FinanceCategoryItem("exp_23", "Lottery", "expense", "lottery", 0xFFF59E0B),
         FinanceCategoryItem("exp_24", "Snacks", "expense", "snacks", 0xFFEF4444),
         FinanceCategoryItem("exp_25", "Kids", "expense", "kids", 0xFF8B5CF6),
         FinanceCategoryItem("exp_26", "Vegetables", "expense", "vegetables", 0xFF10B981),
@@ -74,6 +76,133 @@ object FinanceCategoryDefaults {
         FinanceCategoryItem("sav_19", "LIC", "savings", "lic", 0xFFE11D48),
         FinanceCategoryItem("sav_20", "Others", "savings", "others", 0xFF6B7280)
     )
+
+    private fun serializeList(list: List<FinanceCategoryItem>): String {
+        val array = JSONArray()
+        list.forEach { item ->
+            val obj = JSONObject()
+            obj.put("id", item.id)
+            obj.put("name", item.name)
+            obj.put("type", item.type)
+            obj.put("iconKey", item.iconKey)
+            obj.put("colorHex", item.colorHex)
+            array.put(obj)
+        }
+        return array.toString()
+    }
+
+    private fun deserializeList(json: String): List<FinanceCategoryItem> {
+        val result = mutableListOf<FinanceCategoryItem>()
+        try {
+            val array = JSONArray(json)
+            for (i in 0 until array.length()) {
+                val obj = array.getJSONObject(i)
+                result.add(
+                    FinanceCategoryItem(
+                        id = obj.optString("id", "cat_$i"),
+                        name = obj.getString("name"),
+                        type = obj.optString("type", "expense"),
+                        iconKey = obj.optString("iconKey", "others"),
+                        colorHex = obj.optLong("colorHex", 0xFFF59E0B)
+                    )
+                )
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+        return result
+    }
+
+    fun saveCategories(context: Context) {
+        try {
+            val prefs = context.getSharedPreferences("trackwise_finance_categories", Context.MODE_PRIVATE)
+            val editor = prefs.edit()
+            editor.putString("expense_categories_json", serializeList(expenseCategories))
+            editor.putString("income_categories_json", serializeList(incomeCategories))
+            editor.putString("savings_categories_json", serializeList(savingsCategories))
+            editor.apply()
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    fun loadCategories(context: Context) {
+        try {
+            val prefs = context.getSharedPreferences("trackwise_finance_categories", Context.MODE_PRIVATE)
+            val expJson = prefs.getString("expense_categories_json", null)
+            val incJson = prefs.getString("income_categories_json", null)
+            val savJson = prefs.getString("savings_categories_json", null)
+
+            if (!expJson.isNullOrBlank()) {
+                val list = deserializeList(expJson).filter { !it.name.equals("Lottery", ignoreCase = true) }
+                if (list.isNotEmpty()) {
+                    expenseCategories.clear()
+                    expenseCategories.addAll(list)
+                }
+            }
+            if (!incJson.isNullOrBlank()) {
+                val list = deserializeList(incJson)
+                if (list.isNotEmpty()) {
+                    incomeCategories.clear()
+                    incomeCategories.addAll(list)
+                }
+            }
+            if (!savJson.isNullOrBlank()) {
+                val list = deserializeList(savJson)
+                if (list.isNotEmpty()) {
+                    savingsCategories.clear()
+                    savingsCategories.addAll(list)
+                }
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    fun exportToJsonObject(context: Context): JSONObject {
+        loadCategories(context)
+        return JSONObject().apply {
+            put("expense", JSONArray(serializeList(expenseCategories)))
+            put("income", JSONArray(serializeList(incomeCategories)))
+            put("savings", JSONArray(serializeList(savingsCategories)))
+        }
+    }
+
+    fun importFromJsonObject(context: Context, obj: JSONObject): Int {
+        var total = 0
+        try {
+            obj.optJSONArray("expense")?.let { arr ->
+                val list = deserializeList(arr.toString()).filter { !it.name.equals("Lottery", ignoreCase = true) }
+                if (list.isNotEmpty()) {
+                    expenseCategories.clear()
+                    expenseCategories.addAll(list)
+                    total += list.size
+                }
+            }
+            obj.optJSONArray("income")?.let { arr ->
+                val list = deserializeList(arr.toString())
+                if (list.isNotEmpty()) {
+                    incomeCategories.clear()
+                    incomeCategories.addAll(list)
+                    total += list.size
+                }
+            }
+            obj.optJSONArray("savings")?.let { arr ->
+                val list = deserializeList(arr.toString())
+                if (list.isNotEmpty()) {
+                    savingsCategories.clear()
+                    savingsCategories.addAll(list)
+                    total += list.size
+                }
+            }
+            if (total > 0) {
+                saveCategories(context)
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+        return total
+    }
 
     fun moveCategoryUp(list: SnapshotStateList<FinanceCategoryItem>, index: Int) {
         if (index > 0 && index < list.size) {

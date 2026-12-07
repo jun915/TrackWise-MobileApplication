@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -170,9 +171,8 @@ fun WorkspaceScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .imePadding()
-                    .navigationBarsPadding()
                     .background(Color.Black.copy(alpha = 0.4f))
+                    .safeBottomActionBarPadding(extraBottom = APP_SAFE_BOTTOM_GAP, liftWithKeyboard = true)
                     .clickable { subtaskTargetTask = null },
                 contentAlignment = Alignment.BottomCenter
             ) {
@@ -1639,7 +1639,8 @@ fun HabitSection(
 
         val myDayHabitsCount = remember(habits, todayStr) {
             habits.count { habit ->
-                TrackWiseUtils.shouldShowHabitOnDate(habit, todayStr)
+                TrackWiseUtils.shouldShowHabitOnDate(habit, todayStr) ||
+                    TrackWiseUtils.isHabitPausedOnDate(habit, todayStr)
             }
         }
         val allHabitsCount = habits.size
@@ -1688,12 +1689,15 @@ fun HabitSection(
                 if (viewModel.isHabitDismissedForCurrentPeriod(habit.id, habit.frequency)) return@filter false
 
                 if (habitFilterTab == "my_day") {
-                    if (!TrackWiseUtils.shouldShowHabitOnDate(habit, todayStr)) return@filter false
+                    val isDueToday = TrackWiseUtils.shouldShowHabitOnDate(habit, todayStr)
+                    val isPausedToday = TrackWiseUtils.isHabitPausedOnDate(habit, todayStr)
+                    if (!isDueToday && !isPausedToday) return@filter false
                 }
                 true
             }
             list.sortedWith(
-                compareBy<HabitEntity> { !it.notes.contains("[PINNED]") }
+                compareBy<HabitEntity> { TrackWiseUtils.isHabitPausedOnDate(it, todayStr) }
+                    .thenBy { !it.notes.contains("[PINNED]") }
                     .thenBy { TrackWiseUtils.getPinTimestamp(it.notes) }
                     .thenBy { it.name }
             )
@@ -1844,6 +1848,7 @@ fun HabitCard(
     viewModel: TrackWiseViewModel,
     onHabitClick: (HabitEntity) -> Unit = {}
 ) {
+    val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val completedDays = TrackWiseUtils.deserializeStringList(habit.daysCompletedJson)
     val today = TrackWiseUtils.getTodayString()
@@ -1853,9 +1858,14 @@ fun HabitCard(
     } else {
         completedCountToday >= 1
     }
+    val pauseInfo = remember(habit.notes, today) {
+        TrackWiseUtils.getActiveOrUpcomingPauseInfo(habit, today)
+    }
+    val isPausedToday = pauseInfo != null && !pauseInfo.isFutureStart
 
     var showLongPressMenu by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    var showPauseDialog by remember { mutableStateOf(false) }
     val pinnedHabitIds by viewModel.pinnedHabitIds.collectAsState()
     val isPinned = pinnedHabitIds.contains(habit.id) || habit.notes.contains("[PINNED]")
 
@@ -1863,6 +1873,31 @@ fun HabitCard(
     var xpAmount by remember { mutableStateOf(0) }
     val wishlistItems by viewModel.allWishlist.collectAsState()
     val wishlistCount = wishlistItems.size
+
+    if (showPauseDialog) {
+        PauseHabitDialog(
+            habit = habit,
+            isCompletedToday = isCompletedToday,
+            onDismiss = { showPauseDialog = false },
+            onConfirmPause = { startDate, durationDays ->
+                viewModel.pauseHabit(habit, startDate, durationDays)
+                val resumeDate = TrackWiseUtils.addDaysToDate(startDate, durationDays)
+                android.widget.Toast.makeText(
+                    context,
+                    "Paused for $durationDays ${if (durationDays == 1) "day" else "days"} • Resumes ${TrackWiseUtils.formatShortDisplayDate(resumeDate)}",
+                    android.widget.Toast.LENGTH_SHORT
+                ).show()
+                showPauseDialog = false
+            },
+            onResumeNow = if (pauseInfo != null) {
+                {
+                    viewModel.resumeHabit(habit)
+                    android.widget.Toast.makeText(context, "Habit resumed!", android.widget.Toast.LENGTH_SHORT).show()
+                    showPauseDialog = false
+                }
+            } else null
+        )
+    }
 
     if (showDeleteConfirm) {
         AlertDialog(
@@ -1887,7 +1922,7 @@ fun HabitCard(
     if (showEditDialog) {
         var editName by remember { mutableStateOf(habit.name) }
         var editCategory by remember { mutableStateOf(habit.category) }
-        var editNotes by remember { mutableStateOf(habit.notes) }
+        var editNotes by remember { mutableStateOf(TrackWiseUtils.getCleanHabitNotes(habit.notes)) }
         var editMultipleTimes by remember { mutableStateOf(habit.isMultipleTimesPerDay) }
         var editMultipleTimesTarget by remember { mutableStateOf(habit.multipleTimesTarget.toString()) }
         var editTimeBound by remember { mutableStateOf(habit.isTimeBound) }
@@ -2190,7 +2225,7 @@ fun HabitCard(
                             val updatedHabit = habit.copy(
                                 name = editName,
                                 category = editCategory,
-                                notes = editNotes,
+                                notes = TrackWiseUtils.preserveHabitSystemTags(habit.notes, editNotes),
                                 isMultipleTimesPerDay = editMultipleTimes,
                                 multipleTimesTarget = editMultipleTimesTarget.toIntOrNull() ?: 1,
                                 isTimeBound = editTimeBound,
@@ -2224,10 +2259,11 @@ fun HabitCard(
     }
 
     val isDark = MaterialTheme.colorScheme.onBackground.red > 0.5f
-    val gradientBrush = if (isDark) {
-        Brush.linearGradient(colors = listOf(Color(0xFF1E293B), Color(0xFF0F172A)))
-    } else {
-        Brush.linearGradient(colors = listOf(Color.White, Color(0xFFF8FAFC)))
+    val gradientBrush = when {
+        isPausedToday && isDark -> Brush.linearGradient(colors = listOf(Color(0xFF1F2438), Color(0xFF141827)))
+        isPausedToday -> Brush.linearGradient(colors = listOf(Color(0xFFF6F4FF), Color(0xFFF3F4F8)))
+        isDark -> Brush.linearGradient(colors = listOf(Color(0xFF1E293B), Color(0xFF0F172A)))
+        else -> Brush.linearGradient(colors = listOf(Color.White, Color(0xFFF8FAFC)))
     }
 
     Box(modifier = Modifier.fillMaxWidth()) {
@@ -2238,8 +2274,12 @@ fun HabitCard(
                 .fillMaxWidth()
                 .background(gradientBrush, RoundedCornerShape(16.dp))
                 .border(
-                    width = if (isPinned) 1.5.dp else 1.dp,
-                    color = if (isPinned) BrandAmber.copy(alpha = 0.85f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.12f),
+                    width = if (isPausedToday || isPinned) 1.5.dp else 1.dp,
+                    color = when {
+                        isPausedToday -> BrandViolet.copy(alpha = 0.45f)
+                        isPinned -> BrandAmber.copy(alpha = 0.85f)
+                        else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.12f)
+                    },
                     shape = RoundedCornerShape(16.dp)
                 )
                 .combinedClickable(
@@ -2254,7 +2294,24 @@ fun HabitCard(
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (habit.isMultipleTimesPerDay) {
+                            if (isPausedToday) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(CircleShape)
+                                        .background(BrandViolet.copy(alpha = 0.14f))
+                                        .clickable { showPauseDialog = true }
+                                        .testTag("habit_paused_icon_${habit.id}"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.PauseCircle,
+                                        contentDescription = "Habit paused",
+                                        tint = BrandViolet,
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                }
+                            } else if (habit.isMultipleTimesPerDay) {
                                 IconButton(
                                     onClick = {
                                         if (completedCountToday > 0) {
@@ -2390,16 +2447,116 @@ fun HabitCard(
                         }
                     }
 
-                    // Streaks & Badges indicators
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.LocalFireDepartment, contentDescription = null, tint = BrandOrange, modifier = Modifier.size(16.dp))
+                    // Streaks & Quick Actions Menu
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        if (isPausedToday) {
+                            Icon(
+                                imageVector = Icons.Default.Shield,
+                                contentDescription = "Streak protected",
+                                tint = BrandViolet,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Default.LocalFireDepartment,
+                            contentDescription = null,
+                            tint = if (isPausedToday) BrandOrange.copy(alpha = 0.75f) else BrandOrange,
+                            modifier = Modifier.size(16.dp)
+                        )
                         Text(
                             text = "${habit.streak}d",
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
-                            color = BrandOrange,
-                            modifier = Modifier.padding(start = 2.dp)
+                            color = if (isPausedToday) BrandOrange.copy(alpha = 0.8f) else BrandOrange
                         )
+                        IconButton(
+                            onClick = { showLongPressMenu = true },
+                            modifier = Modifier
+                                .size(36.dp)
+                                .testTag("habit_card_menu_${habit.id}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.MoreVert,
+                                contentDescription = "Habit options",
+                                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+
+                // Inline Paused Badge & One-Tap Resume Row
+                if (pauseInfo != null) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(BrandViolet.copy(alpha = 0.10f))
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable { showPauseDialog = true }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.PauseCircleOutline,
+                                contentDescription = null,
+                                tint = BrandViolet,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Column {
+                                val badgeTitle = if (pauseInfo.isFutureStart) {
+                                    "Pauses ${TrackWiseUtils.formatShortDisplayDate(pauseInfo.startDate)} • ${pauseInfo.totalDays}d"
+                                } else {
+                                    val daysLabel = if (pauseInfo.remainingDays == 1) "1 day left" else "${pauseInfo.remainingDays} days left"
+                                    "Paused • $daysLabel"
+                                }
+                                Text(
+                                    text = badgeTitle,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = BrandViolet
+                                )
+                                Text(
+                                    text = "Resumes ${TrackWiseUtils.formatShortDisplayDate(pauseInfo.resumeDate)} • Reminders muted",
+                                    fontSize = 10.sp,
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+                                )
+                            }
+                        }
+
+                        FilledTonalButton(
+                            onClick = {
+                                viewModel.resumeHabit(habit)
+                                android.widget.Toast.makeText(context, "Habit resumed!", android.widget.Toast.LENGTH_SHORT).show()
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = BrandGreen.copy(alpha = 0.16f),
+                                contentColor = BrandGreen
+                            ),
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 36.dp)
+                                .testTag("resume_habit_button_${habit.id}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.PlayArrow,
+                                contentDescription = "Resume habit",
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text("Resume", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }
@@ -2429,6 +2586,25 @@ fun HabitCard(
                     viewModel.setHabitToEdit(habit)
                 }
             )
+            DropdownMenuItem(
+                text = { Text(if (pauseInfo != null) "Edit Pause" else "Pause Habit") },
+                leadingIcon = { Icon(Icons.Default.PauseCircleOutline, contentDescription = null, tint = BrandViolet) },
+                onClick = {
+                    showLongPressMenu = false
+                    showPauseDialog = true
+                }
+            )
+            if (pauseInfo != null) {
+                DropdownMenuItem(
+                    text = { Text("Resume Habit", color = BrandGreen, fontWeight = FontWeight.SemiBold) },
+                    leadingIcon = { Icon(Icons.Default.PlayArrow, contentDescription = null, tint = BrandGreen) },
+                    onClick = {
+                        showLongPressMenu = false
+                        viewModel.resumeHabit(habit)
+                        android.widget.Toast.makeText(context, "Habit resumed!", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                )
+            }
             DropdownMenuItem(
                 text = { Text(if (isPinned) "Unpin from Top" else "Pin to Top") },
                 leadingIcon = { Icon(Icons.Default.PushPin, contentDescription = null, tint = BrandAmber) },
@@ -4383,8 +4559,9 @@ fun BirthdaySection(viewModel: TrackWiseViewModel) {
 
             Dialog(
             onDismissRequest = { detailedBirthday = null },
-            properties = DialogProperties(usePlatformDefaultWidth = false)
+            properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
         ) {
+            ConfigureEdgeToEdgeDialogWindow()
             Surface(
                 modifier = Modifier.fillMaxSize(),
                 color = MaterialTheme.colorScheme.background
@@ -4620,8 +4797,7 @@ fun BirthdaySection(viewModel: TrackWiseViewModel) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .navigationBarsPadding()
-                                .padding(bottom = 128.dp),
+                                .safeBottomActionBarPadding(extraBottom = 96.dp, liftWithKeyboard = false),
                             horizontalArrangement = Arrangement.SpaceEvenly,
                             verticalAlignment = Alignment.CenterVertically
                         ) {

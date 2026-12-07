@@ -57,6 +57,8 @@ fun ProfileScreen(
     val profileImageUri by viewModel.profileImageUri.collectAsState()
     val allHabits by viewModel.allHabits.collectAsState()
     val allTasks by viewModel.allTasks.collectAsState()
+    val streakHistory by viewModel.streakHistory.collectAsState()
+    val todayScore by viewModel.todayScore.collectAsState()
 
     var showDetailedFormDialog by remember { mutableStateOf(false) }
     val allUsers by viewModel.allUsers.collectAsState()
@@ -70,14 +72,10 @@ fun ProfileScreen(
         completedTasksCount + habitCompletionsCount
     }
 
-    val userLevel = remember(totalCompleted) {
-        when {
-            totalCompleted >= 50 -> "Grandmaster (Lvl ${1 + totalCompleted / 10})"
-            totalCompleted >= 30 -> "Elite (Lvl ${1 + totalCompleted / 8})"
-            totalCompleted >= 15 -> "Expert (Lvl ${1 + totalCompleted / 6})"
-            totalCompleted >= 5 -> "Novice (Lvl ${1 + totalCompleted / 4})"
-            else -> "Beginner (Lvl 1)"
-        }
+    val userLevel = remember(streakHistory, todayScore) {
+        val totalXP = streakHistory.sumOf { it.score } + todayScore
+        val xpLevel = (totalXP / 1000) + 1
+        "${getLevelTitle(xpLevel)} (Lvl $xpLevel)"
     }
 
     val totalBadgesCollected = remember(allHabits) {
@@ -888,8 +886,13 @@ fun ProfileScreen(
     if (showDetailedFormDialog) {
         androidx.compose.ui.window.Dialog(
             onDismissRequest = { showDetailedFormDialog = false },
-            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+            properties = androidx.compose.ui.window.DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false
+            )
         ) {
+            ConfigureEdgeToEdgeDialogWindow()
+
             Surface(
                 modifier = Modifier.fillMaxSize(),
                 color = MaterialTheme.colorScheme.background
@@ -902,7 +905,7 @@ fun ProfileScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                            .statusBarsPadding()
+                            .safeTopStatusBarPadding()
                             .padding(horizontal = 8.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -1364,16 +1367,28 @@ fun ProfileScreen(
                                 }
                             }
                         }
+                    }
 
-                        // --- Save Button ---
-                        item {
+                    // --- Docked Bottom Save Button Bar ---
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 8.dp,
+                        shadowElevation = 8.dp,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 16.dp, end = 16.dp, top = 12.dp)
+                                .safeBottomActionBarPadding(extraBottom = APP_SAFE_BOTTOM_GAP, liftWithKeyboard = true)
+                        ) {
                             if (showErrors && (firstNameError != null || emailError != null || mobileError != null)) {
                                 Text(
                                     text = "Please fix required fields first (marked with *)",
                                     color = MaterialTheme.colorScheme.error,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                                    modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
                                     textAlign = TextAlign.Center
                                 )
                             }

@@ -504,9 +504,8 @@ fun CustomAddTaskBottomSheet(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .imePadding()
-                .navigationBarsPadding()
                 .background(Color.Black.copy(alpha = 0.55f))
+                .safeBottomActionBarPadding(extraBottom = APP_SAFE_BOTTOM_GAP, liftWithKeyboard = true)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -935,7 +934,7 @@ fun CustomAddTaskBottomSheet(
                         ) {
                             focusManager.clearFocus()
                         } // prevent clicking on card from dismissing
-                        .padding(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())
+                        .safeBottomActionBarPadding(extraBottom = APP_SAFE_BOTTOM_GAP, liftWithKeyboard = false)
                 ) {
                     Column(
                         modifier = Modifier
@@ -1054,9 +1053,8 @@ fun CustomAddTaskBottomSheet(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .imePadding()
-                    .navigationBarsPadding()
                     .background(Color.Black.copy(alpha = 0.4f))
+                    .safeBottomActionBarPadding(extraBottom = APP_SAFE_BOTTOM_GAP, liftWithKeyboard = true)
                     .clickable { showAddSubtaskDialog = false },
                 contentAlignment = Alignment.BottomCenter
             ) {

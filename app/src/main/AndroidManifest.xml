@@ -74,11 +74,17 @@
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
                 <action android:name="com.example.action.NOTIFICATION_COMPLETE" />
                 <action android:name="com.example.action.NOTIFICATION_SNOOZE" />
                 <action android:name="com.example.action.NOTIFICATION_DISMISS" />
                 <action android:name="com.example.action.TRIGGER_SNOOZE" />
+                <action android:name="com.example.action.TRIGGER_STOCK_ALERT" />
                 <action android:name="com.example.action.TASK_REMINDER" />
+                <action android:name="com.example.action.HABIT_REMINDER" />
+                <action android:name="com.example.action.MEDICINE_REMINDER" />
+                <action android:name="com.example.action.MIDNIGHT_CLEAR_NOTIFICATIONS" />
             </intent-filter>
         </receiver>
 

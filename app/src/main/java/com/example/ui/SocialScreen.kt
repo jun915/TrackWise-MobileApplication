@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.ui.graphics.graphicsLayer
@@ -53,6 +54,7 @@ fun SocialScreen(
     val allBirthdays by viewModel.allBirthdays.collectAsState()
     val streakHistory by viewModel.streakHistory.collectAsState()
     val todayScore by viewModel.todayScore.collectAsState()
+    val allAchievements by viewModel.allAchievements.collectAsState()
 
     var friendEmailInput by remember { mutableStateOf("") }
     var showFriendErrors by remember { mutableStateOf(false) }
@@ -609,433 +611,276 @@ fun SocialScreen(
                 }
             }
         } else {
-            // Achievements section
+            // Unified Achievements & Streak Milestones Mastery Gallery
+            var selectedAchievementCategory by remember { mutableStateOf("ALL") }
+            val unlockedTotal = remember(allAchievements) {
+                allAchievements.count { it.progress >= it.target }
+            }
+            val masteryRatio = if (allAchievements.isNotEmpty()) {
+                (unlockedTotal.toFloat() / allAchievements.size.toFloat()).coerceIn(0f, 1f)
+            } else 0f
+            val rarityOrder = remember { listOf("COMMON", "RARE", "EPIC", "LEGENDARY", "MYTHIC") }
+            val rarityStats = remember(allAchievements) {
+                rarityOrder.map { tier ->
+                    val tierItems = allAchievements.filter { it.tier.equals(tier, ignoreCase = true) }
+                    Triple(tier, tierItems.count { it.progress >= it.target }, tierItems.size)
+                }
+            }
+            val displayedAchievements = remember(allAchievements, selectedAchievementCategory) {
+                when (selectedAchievementCategory) {
+                    "ALL" -> allAchievements
+                    "UNLOCKED" -> allAchievements.filter { it.progress >= it.target }
+                    else -> {
+                        val cat = AchievementCategory.entries.find { it.name == selectedAchievementCategory }
+                        if (cat != null) allAchievements.filter { it.category == cat } else allAchievements
+                    }
+                }
+            }
+
             LazyColumn(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 contentPadding = PaddingValues(bottom = 96.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // Calculate real metrics
-                val habitsCheckedToday = habits.count {
-                    val completedDays = com.example.utils.TrackWiseUtils.deserializeStringList(it.daysCompletedJson)
-                    completedDays.contains(com.example.utils.TrackWiseUtils.getTodayString())
-                }
-                val completedTasksCount = tasks.count { it.completed }
-                val hasActiveAlarm = alarms.any { it.isEnabled }
-                val socialCircleSize = friends.size
-                
-                val totalXP = streakHistory.sumOf { it.score } + todayScore
-                val netWorth = allFinanceLogs.filter { it.type == "income" || it.type == "savings" }.sumOf { it.amount } - allFinanceLogs.filter { it.type == "expense" }.sumOf { it.amount }
-                val achievementsData = getAllSystemAchievements(
-                    allTasks = tasks,
-                    allHabits = habits,
-                    allFinanceLogs = allFinanceLogs,
-                    allWishlist = allWishlist,
-                    allBirthdays = allBirthdays,
-                    badHabits = badHabits,
-                    socialCircleSize = friends.size,
-                    hasActiveAlarm = alarms.any { it.isEnabled },
-                    alarmsCount = alarms.size,
-                    waterLogs = waterLogs,
-                    streakHistory = streakHistory,
-                    userLevel = (streakHistory.sumOf { it.score } + todayScore) / 1000 + 1,
-                    totalXP = totalXP,
-                    netWorth = netWorth
-                ).map { spec ->
-                    AchievementItem(
-                        title = spec.title,
-                        desc = spec.desc,
-                        progress = spec.progress,
-                        target = spec.target,
-                        icon = spec.icon,
-                        iconColor = spec.iconColor,
-                        tier = spec.tier
-                    )
-                }
-                val legacyAchievementsData = emptyList<AchievementItem>()
-                if (false) {
-                    listOf(
-                    // --- 1. Habiteers & Streaks (PUBG Inspired) ---
-                    AchievementItem(
-                        title = "First Blood: Streak Champion",
-                        desc = "Develop consistent routines by checking off habits today.",
-                        progress = habitsCheckedToday,
-                        target = 1,
-                        icon = Icons.Default.LocalFireDepartment,
-                        iconColor = BrandRose,
-                        tier = "RARE"
-                    ),
-                    AchievementItem(
-                        title = "Recruit: Habit Novice",
-                        desc = "Create 3 habits to structure your life.",
-                        progress = habits.size,
-                        target = 3,
-                        icon = Icons.Default.MilitaryTech,
-                        iconColor = BrandViolet,
-                        tier = "COMMON"
-                    ),
-                    AchievementItem(
-                        title = "Commando: Habit Enthusiast",
-                        desc = "Build consistency with 5 active habits.",
-                        progress = habits.size,
-                        target = 5,
-                        icon = Icons.Default.Shield,
-                        iconColor = BrandAmber,
-                        tier = "EPIC"
-                    ),
-                    AchievementItem(
-                        title = "Apex Predator: Habit Master",
-                        desc = "Reach peak self-discipline with 10 active habits.",
-                        progress = habits.size,
-                        target = 10,
-                        icon = Icons.Default.WorkspacePremium,
-                        iconColor = BrandCyan,
-                        tier = "LEGENDARY"
-                    ),
-                    AchievementItem(
-                        title = "Overachiever: 5-Day Streak",
-                        desc = "Reach a 5-day maximum streak on any habit.",
-                        progress = habits.maxOfOrNull { it.maxStreak } ?: 0,
-                        target = 5,
-                        icon = Icons.Default.FlashOn,
-                        iconColor = BrandViolet,
-                        tier = "EPIC"
-                    ),
-                    AchievementItem(
-                        title = "Berserker: 15-Day Unbroken",
-                        desc = "Reach a 15-day streak to lock in your routine.",
-                        progress = habits.maxOfOrNull { it.maxStreak } ?: 0,
-                        target = 15,
-                        icon = Icons.Default.Whatshot,
-                        iconColor = BrandRose,
-                        tier = "MYTHIC"
-                    ),
-                    AchievementItem(
-                        title = "Winner Winner Chicken Dinner: 30-Day Streak",
-                        desc = "Maintain a 30-day streak — legendary unbreakable performance!",
-                        progress = habits.maxOfOrNull { it.maxStreak } ?: 0,
-                        target = 30,
-                        icon = Icons.Default.EmojiEvents,
-                        iconColor = BrandAmber,
-                        tier = "MYTHIC"
-                    ),
-
-                    // --- 2. Tasks & Execution ---
-                    AchievementItem(
-                        title = "Gunslinger: Task Specialist",
-                        desc = "Mark at least 3 tasks as completed.",
-                        progress = completedTasksCount,
-                        target = 3,
-                        icon = Icons.Default.GpsFixed,
-                        iconColor = BrandGreen,
-                        tier = "COMMON"
-                    ),
-                    AchievementItem(
-                        title = "Deadeye: Task Journeyman",
-                        desc = "Complete 10 total tasks successfully.",
-                        progress = completedTasksCount,
-                        target = 10,
-                        icon = Icons.Default.GpsFixed,
-                        iconColor = BrandPink,
-                        tier = "RARE"
-                    ),
-                    AchievementItem(
-                        title = "Terminator: Task Master",
-                        desc = "Complete 25 distinct tasks.",
-                        progress = completedTasksCount,
-                        target = 25,
-                        icon = Icons.Default.PrecisionManufacturing,
-                        iconColor = BrandViolet,
-                        tier = "EPIC"
-                    ),
-                    AchievementItem(
-                        title = "Conqueror: Task Overlord",
-                        desc = "Execute 50 tasks to dominate your workflow.",
-                        progress = completedTasksCount,
-                        target = 50,
-                        icon = Icons.Default.MilitaryTech,
-                        iconColor = BrandCyan,
-                        tier = "LEGENDARY"
-                    ),
-                    AchievementItem(
-                        title = "Tactical Master: Super Planner",
-                        desc = "Draft 10 tasks to organize your future.",
-                        progress = tasks.size,
-                        target = 10,
-                        icon = Icons.Default.AutoAwesome,
-                        iconColor = BrandRose,
-                        tier = "EPIC"
-                    ),
-                    AchievementItem(
-                        title = "Warlord: Architect of Life",
-                        desc = "Build a massive plan of 30 total recorded tasks.",
-                        progress = tasks.size,
-                        target = 30,
-                        icon = Icons.Default.Shield,
-                        iconColor = BrandAmber,
-                        tier = "MYTHIC"
-                    ),
-                    AchievementItem(
-                        title = "Sharpshooter: High Priority Hero",
-                        desc = "Complete 1 critical high-priority task.",
-                        progress = tasks.count { it.completed && it.priority.lowercase() == "high" },
-                        target = 1,
-                        icon = Icons.Default.ElectricBolt,
-                        iconColor = BrandRose,
-                        tier = "RARE"
-                    ),
-                    AchievementItem(
-                        title = "Rampage: Elite Executor",
-                        desc = "Complete 5 critical high-priority tasks.",
-                        progress = tasks.count { it.completed && it.priority.lowercase() == "high" },
-                        target = 5,
-                        icon = Icons.Default.Whatshot,
-                        iconColor = BrandViolet,
-                        tier = "EPIC"
-                    ),
-                    AchievementItem(
-                        title = "Dominator: Apex Achiever",
-                        desc = "Conquer 15 high-priority tasks under pressure.",
-                        progress = tasks.count { it.completed && it.priority.lowercase() == "high" },
-                        target = 15,
-                        icon = Icons.Default.Diamond,
-                        iconColor = BrandAmber,
-                        tier = "MYTHIC"
-                    ),
-
-                    // --- 3. Hydration & Health ---
-                    AchievementItem(
-                        title = "Hydration Initiate",
-                        desc = "Drink your first glass of water of the journey.",
-                        progress = waterLogs.sumOf { it.glasses },
-                        target = 1,
-                        icon = Icons.Default.Info,
-                        iconColor = BrandCyan
-                    ),
-                    AchievementItem(
-                        title = "Hydration Hero",
-                        desc = "Drink 8 glasses of water in total.",
-                        progress = waterLogs.sumOf { it.glasses },
-                        target = 8,
-                        icon = Icons.Default.Info,
-                        iconColor = BrandCyan
-                    ),
-                    AchievementItem(
-                        title = "Waterfall",
-                        desc = "Log 40 total glasses of water.",
-                        progress = waterLogs.sumOf { it.glasses },
-                        target = 40,
-                        icon = Icons.Default.Info,
-                        iconColor = BrandViolet
-                    ),
-                    AchievementItem(
-                        title = "Aquarius",
-                        desc = "Achieve prime hydration with 100 total logged glasses.",
-                        progress = waterLogs.sumOf { it.glasses },
-                        target = 100,
-                        icon = Icons.Default.Info,
-                        iconColor = BrandRose
-                    ),
-
-                    // --- 4. Fitness & Exercise ---
-                    AchievementItem(
-                        title = "Fitness Rookie",
-                        desc = "Record 1 completed exercise session.",
-                        progress = exerciseLogs.size,
-                        target = 1,
-                        icon = Icons.Default.Favorite,
-                        iconColor = BrandGreen
-                    ),
-                    AchievementItem(
-                        title = "Fitness Buff",
-                        desc = "Stay active by logging 5 workouts.",
-                        progress = exerciseLogs.size,
-                        target = 5,
-                        icon = Icons.Default.Favorite,
-                        iconColor = BrandViolet
-                    ),
-                    AchievementItem(
-                        title = "Iron Athlete",
-                        desc = "Complete 15 workout sessions.",
-                        progress = exerciseLogs.size,
-                        target = 15,
-                        icon = Icons.Default.Favorite,
-                        iconColor = BrandRose
-                    ),
-                    AchievementItem(
-                        title = "Olympian Elite",
-                        desc = "Log 30 distinct workout sessions.",
-                        progress = exerciseLogs.size,
-                        target = 30,
-                        icon = Icons.Default.Favorite,
-                        iconColor = BrandAmber
-                    ),
-                    AchievementItem(
-                        title = "Active Mover",
-                        desc = "Exercise for a total of 150 minutes.",
-                        progress = exerciseLogs.sumOf { it.durationMinutes },
-                        target = 150,
-                        icon = Icons.Default.AccessTime,
-                        iconColor = BrandCyan
-                    ),
-                    AchievementItem(
-                        title = "Cardio Legend",
-                        desc = "Burn sweat for 500 minutes in total.",
-                        progress = exerciseLogs.sumOf { it.durationMinutes },
-                        target = 500,
-                        icon = Icons.Default.AccessTime,
-                        iconColor = BrandRose
-                    ),
-                    AchievementItem(
-                        title = "Endurance Master",
-                        desc = "Exercise for a grand total of 1200 minutes.",
-                        progress = exerciseLogs.sumOf { it.durationMinutes },
-                        target = 1200,
-                        icon = Icons.Default.AccessTime,
-                        iconColor = BrandViolet
-                    ),
-
-                    // --- 5. Social & Community ---
-                    AchievementItem(
-                        title = "Social Networker",
-                        desc = "Connect with 3 friends to share goals.",
-                        progress = socialCircleSize,
-                        target = 3,
-                        icon = Icons.Default.Group,
-                        iconColor = BrandCyan
-                    ),
-                    AchievementItem(
-                        title = "Social Influencer",
-                        desc = "Grow your community by adding 5 friends.",
-                        progress = socialCircleSize,
-                        target = 5,
-                        icon = Icons.Default.Group,
-                        iconColor = BrandViolet
-                    ),
-                    AchievementItem(
-                        title = "Community Pillar",
-                        desc = "Become a mentor with 10 connected friends.",
-                        progress = socialCircleSize,
-                        target = 10,
-                        icon = Icons.Default.Group,
-                        iconColor = BrandAmber
-                    ),
-
-                    // --- 6. Specialized Habits ---
-                    AchievementItem(
-                        title = "Healthy Spirit",
-                        desc = "Build 3 distinct wellness habits.",
-                        progress = habits.count { it.category.lowercase().contains("wellness") || it.category.lowercase().contains("health") },
-                        target = 3,
-                        icon = Icons.Default.FavoriteBorder,
-                        iconColor = BrandRose
-                    ),
-                    AchievementItem(
-                        title = "Mind Gym",
-                        desc = "Cultivate intellect with 3 learning habits.",
-                        progress = habits.count { it.category.lowercase().contains("learning") || it.category.lowercase().contains("mind") },
-                        target = 3,
-                        icon = Icons.Default.Info,
-                        iconColor = BrandViolet
-                    ),
-                    AchievementItem(
-                        title = "Productivity Ninja",
-                        desc = "Track 3 professional work habits.",
-                        progress = habits.count { it.category.lowercase().contains("work") || it.category.lowercase().contains("productivity") },
-                        target = 3,
-                        icon = Icons.Default.Build,
-                        iconColor = BrandCyan
-                    ),
-
-                    // --- 7. Utility & Alarms ---
-                    AchievementItem(
-                        title = "Early Bird Alarm",
-                        desc = "Enable at least one active alarm.",
-                        progress = if (hasActiveAlarm) 1 else 0,
-                        target = 1,
-                        icon = Icons.Default.AccessTime,
-                        iconColor = BrandAmber
-                    ),
-                    AchievementItem(
-                        title = "Snooze Defier",
-                        desc = "Set up 3 custom timers/alarms.",
-                        progress = alarms.size,
-                        target = 3,
-                        icon = Icons.Default.AccessTime,
-                        iconColor = BrandViolet
-                    ),
-                    AchievementItem(
-                        title = "Stay Structured",
-                        desc = "Keep an active structured habit schedule.",
-                        progress = habits.size,
-                        target = 2,
-                        icon = Icons.Default.List,
-                        iconColor = BrandViolet
-                    ),
-
-                    // --- 8. Break Bad Habits ---
-                    AchievementItem(
-                        title = "Honest Tracker",
-                        desc = "Keep at least 2 custom bad habits under surveillance.",
-                        progress = badHabits.size,
-                        target = 2,
-                        icon = Icons.Default.Verified,
-                        iconColor = BrandGreen,
-                        tier = "COMMON"
-                    ),
-                    AchievementItem(
-                        title = "Self-Awareness Mirror",
-                        desc = "Log your first slip-up honestly.",
-                        progress = badHabits.sumOf { it.logs.size },
-                        target = 1,
-                        icon = Icons.Default.LockOpen,
-                        iconColor = BrandCyan,
-                        tier = "RARE"
-                    ),
-                    AchievementItem(
-                        title = "Truth Seeker",
-                        desc = "Log a slip-up for 'Lying' honestly to break the cycle.",
-                        progress = badHabits.filter { it.name.lowercase().contains("lie") || it.name.lowercase().contains("lying") }.sumOf { it.logs.size },
-                        target = 1,
-                        icon = Icons.Default.History,
-                        iconColor = BrandAmber,
-                        tier = "EPIC"
-                    ),
-                    AchievementItem(
-                        title = "Breaking Chains",
-                        desc = "Build deep self-discipline by logging 5 honest checks.",
-                        progress = badHabits.sumOf { it.logs.size },
-                        target = 5,
-                        icon = Icons.Default.LinkOff,
-                        iconColor = BrandRose,
-                        tier = "LEGENDARY"
-                    )
-                    )
-                }
-
-                items(achievementsData) { achievement ->
-                    val isUnlocked = achievement.progress >= achievement.target
-                    val percentage = (achievement.progress.toFloat() / achievement.target.toFloat()).coerceIn(0f, 1f)
-                    
+                item {
                     Card(
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surface
-                        ),
-                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        shape = RoundedCornerShape(20.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .border(
-                                width = if (isUnlocked) 2.dp else 1.dp,
-                                color = if (isUnlocked) BrandViolet else MaterialTheme.colorScheme.outline.copy(alpha = 0.12f),
-                                shape = RoundedCornerShape(16.dp)
+                                width = 1.dp,
+                                color = BrandViolet.copy(alpha = 0.35f),
+                                shape = RoundedCornerShape(20.dp)
                             )
                     ) {
-                        Row(
+                        Column(
                             modifier = Modifier.padding(16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(14.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                                PubgAchievementEmblem(achievement = achievement, isUnlocked = isUnlocked)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column {
+                                    Text(
+                                        text = "MASTERY COLLECTION",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = BrandViolet,
+                                        letterSpacing = 1.sp
+                                    )
+                                    Text(
+                                        text = "$unlockedTotal of ${allAchievements.size} Unlocked",
+                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = BrandViolet.copy(alpha = 0.14f)
+                                ) {
+                                    Text(
+                                        text = "${(masteryRatio * 100).toInt()}%",
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Black,
+                                        color = BrandViolet,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                    )
+                                }
+                            }
+
+                            LinearProgressIndicator(
+                                progress = { masteryRatio },
+                                color = BrandViolet,
+                                trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(7.dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                            )
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                rarityStats.forEach { (tier, unlocked, total) ->
+                                    val tColor = socialTierColor(tier)
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = tColor.copy(alpha = 0.12f),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            modifier = Modifier.padding(vertical = 5.dp, horizontal = 2.dp)
+                                        ) {
+                                            Text(
+                                                text = tier.take(3),
+                                                fontSize = 8.sp,
+                                                fontWeight = FontWeight.Black,
+                                                color = tColor
+                                            )
+                                            Text(
+                                                text = "$unlocked/$total",
+                                                fontSize = 9.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        item {
+                            val isSel = selectedAchievementCategory == "ALL"
+                            FilterChip(
+                                selected = isSel,
+                                onClick = { selectedAchievementCategory = "ALL" },
+                                label = {
+                                    Text(
+                                        text = "All (${allAchievements.size})",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = BrandViolet,
+                                    selectedLabelColor = Color.White
+                                ),
+                                modifier = Modifier.testTag("social_ach_filter_all")
+                            )
+                        }
+                        item {
+                            val isSel = selectedAchievementCategory == "UNLOCKED"
+                            FilterChip(
+                                selected = isSel,
+                                onClick = { selectedAchievementCategory = "UNLOCKED" },
+                                label = {
+                                    Text(
+                                        text = "Unlocked ($unlockedTotal)",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = BrandGreen,
+                                    selectedLabelColor = Color.White
+                                ),
+                                modifier = Modifier.testTag("social_ach_filter_unlocked")
+                            )
+                        }
+                        items(AchievementCategory.entries) { cat ->
+                            val isSel = selectedAchievementCategory == cat.name
+                            val catItems = allAchievements.filter { it.category == cat }
+                            val catUnlocked = catItems.count { it.progress >= it.target }
+                            FilterChip(
+                                selected = isSel,
+                                onClick = { selectedAchievementCategory = cat.name },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = cat.icon,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(14.dp),
+                                        tint = if (isSel) Color.White else cat.accentColor
+                                    )
+                                },
+                                label = {
+                                    Text(
+                                        text = "${cat.label} $catUnlocked/${catItems.size}",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = cat.accentColor,
+                                    selectedLabelColor = Color.White
+                                ),
+                                modifier = Modifier.testTag("social_ach_filter_${cat.name.lowercase(java.util.Locale.US)}")
+                            )
+                        }
+                    }
+                }
+
+                if (displayedAchievements.isEmpty()) {
+                    item {
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(24.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.EmojiEvents,
+                                    contentDescription = null,
+                                    tint = BrandViolet.copy(alpha = 0.6f),
+                                    modifier = Modifier.size(32.dp)
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text(
+                                    text = "No achievements unlocked in this filter yet.",
+                                    fontSize = 13.sp,
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    items(displayedAchievements) { achievement ->
+                        val isUnlocked = achievement.progress >= achievement.target
+                        val isMaskedSecret = achievement.isSecret && !isUnlocked
+                        val percentage = if (achievement.target > 0) {
+                            (achievement.progress.toFloat() / achievement.target.toFloat()).coerceIn(0f, 1f)
+                        } else 0f
+                        val tierColor = if (isMaskedSecret) BrandIndigo else socialTierColor(achievement.tier)
+
+                        Card(
+                            colors = CardDefaults.cardColors(
+                                containerColor = if (isMaskedSecret) {
+                                    BrandIndigo.copy(alpha = 0.06f)
+                                } else {
+                                    MaterialTheme.colorScheme.surface
+                                }
+                            ),
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(
+                                    width = if (isUnlocked) 2.dp else 1.dp,
+                                    color = when {
+                                        isUnlocked -> tierColor
+                                        isMaskedSecret -> BrandIndigo.copy(alpha = 0.35f)
+                                        else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.12f)
+                                    },
+                                    shape = RoundedCornerShape(16.dp)
+                                )
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                MasteryEmblem(
+                                    achievement = achievement,
+                                    isUnlocked = isUnlocked,
+                                    isMaskedSecret = isMaskedSecret
+                                )
 
                                 Column(modifier = Modifier.weight(1f)) {
                                     Row(
@@ -1044,59 +889,89 @@ fun SocialScreen(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            text = achievement.title,
+                                            text = if (isMaskedSecret) "Secret Mystery" else achievement.title,
                                             fontSize = 14.sp,
                                             fontWeight = FontWeight.Black,
-                                            color = if (isUnlocked) BrandViolet else MaterialTheme.colorScheme.onSurface,
+                                            color = when {
+                                                isUnlocked -> tierColor
+                                                isMaskedSecret -> BrandIndigo
+                                                else -> MaterialTheme.colorScheme.onSurface
+                                            },
                                             modifier = Modifier.weight(1f)
                                         )
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        
+                                        Spacer(modifier = Modifier.width(6.dp))
+
                                         Box(
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(6.dp))
                                                 .background(
-                                                    if (isUnlocked) BrandViolet.copy(alpha = 0.15f)
-                                                    else MaterialTheme.colorScheme.surfaceVariant
+                                                    when {
+                                                        isUnlocked -> tierColor.copy(alpha = 0.15f)
+                                                        isMaskedSecret -> BrandIndigo.copy(alpha = 0.15f)
+                                                        else -> MaterialTheme.colorScheme.surfaceVariant
+                                                    }
                                                 )
                                                 .padding(horizontal = 6.dp, vertical = 2.dp)
                                         ) {
                                             Text(
-                                                text = if (isUnlocked) "UNLOCKED" else achievement.tier,
+                                                text = when {
+                                                    isUnlocked && achievement.isSecret -> "SECRET ★"
+                                                    isUnlocked -> "UNLOCKED"
+                                                    isMaskedSecret -> "MYSTERY"
+                                                    else -> achievement.tier
+                                                },
                                                 fontSize = 9.sp,
                                                 fontWeight = FontWeight.Black,
-                                                color = if (isUnlocked) BrandViolet else achievement.iconColor
+                                                color = when {
+                                                    isUnlocked -> tierColor
+                                                    isMaskedSecret -> BrandIndigo
+                                                    else -> achievement.iconColor
+                                                }
                                             )
                                         }
                                     }
 
-                                Text(
-                                    text = achievement.desc,
-                                    fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                                    modifier = Modifier.padding(vertical = 4.dp)
-                                )
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    LinearProgressIndicator(
-                                        progress = { percentage },
-                                        color = if (isUnlocked) BrandViolet else achievement.iconColor,
-                                        trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height(6.dp)
-                                            .clip(RoundedCornerShape(3.dp))
-                                    )
                                     Text(
-                                        text = "${achievement.progress}/${achievement.target}",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                                        text = if (isMaskedSecret) {
+                                            "Hint: ${achievement.secretHint.ifBlank { "Discover this hidden milestone through mindful daily progress." }}"
+                                        } else {
+                                            achievement.desc
+                                        },
+                                        fontSize = 12.sp,
+                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
+                                        modifier = Modifier.padding(vertical = 4.dp)
                                     )
+
+                                    if (!isMaskedSecret) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            LinearProgressIndicator(
+                                                progress = { percentage },
+                                                color = if (isUnlocked) tierColor else achievement.iconColor,
+                                                trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .height(6.dp)
+                                                    .clip(RoundedCornerShape(3.dp))
+                                            )
+                                            Text(
+                                                text = "${achievement.progress}/${achievement.target}",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                                            )
+                                        }
+                                    } else {
+                                        Text(
+                                            text = "Reveal by completing the hidden challenge",
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = BrandIndigo.copy(alpha = 0.8f)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1107,30 +982,33 @@ fun SocialScreen(
     }
 }
 
+private fun socialTierColor(tier: String): Color = when (tier.uppercase(java.util.Locale.US)) {
+    "MYTHIC" -> Color(0xFFFF3B30)
+    "LEGENDARY" -> Color(0xFFD99B00)
+    "EPIC" -> Color(0xFFAF52DE)
+    "RARE" -> Color(0xFF007AFF)
+    else -> Color(0xFF34C759)
+}
+
 @Composable
-private fun PubgAchievementEmblem(
-    achievement: AchievementItem,
+private fun MasteryEmblem(
+    achievement: AchievementItemSpec,
     isUnlocked: Boolean,
+    isMaskedSecret: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val tierColor = when (achievement.tier) {
-        "MYTHIC" -> Color(0xFFFF3B30) // Crimson Mythic
-        "LEGENDARY" -> Color(0xFFFFD700) // Gold Legendary
-        "EPIC" -> Color(0xFFAF52DE) // Purple Epic
-        "RARE" -> Color(0xFF007AFF) // Blue Rare
-        else -> Color(0xFF34C759) // Green Common
-    }
-    
-    val starCount = when (achievement.tier) {
+    val tierColor = if (isMaskedSecret) BrandIndigo else socialTierColor(achievement.tier)
+
+    val starCount = when (achievement.tier.uppercase(java.util.Locale.US)) {
         "MYTHIC" -> 3
         "LEGENDARY" -> 2
         "EPIC" -> 1
         else -> 0
     }
 
-    val gradientBrush = if (isUnlocked) {
-        Brush.verticalGradient(
-            colors = when (achievement.tier) {
+    val gradientBrush = when {
+        isUnlocked -> Brush.verticalGradient(
+            colors = when (achievement.tier.uppercase(java.util.Locale.US)) {
                 "MYTHIC" -> listOf(Color(0xFFFF3B30), Color(0xFF8B0000))
                 "LEGENDARY" -> listOf(Color(0xFFFFD700), Color(0xFFFF8C00))
                 "EPIC" -> listOf(Color(0xFFAF52DE), Color(0xFF4A0E4E))
@@ -1138,13 +1016,19 @@ private fun PubgAchievementEmblem(
                 else -> listOf(Color(0xFF34C759), Color(0xFF1E5631))
             }
         )
-    } else {
-        Brush.verticalGradient(
+        isMaskedSecret -> Brush.verticalGradient(
+            colors = listOf(Color(0xFF4338CA), Color(0xFF1E1B4B))
+        )
+        else -> Brush.verticalGradient(
             colors = listOf(Color(0xFF3A3A3C), Color(0xFF1C1C1E))
         )
     }
 
-    val glowBorderColor = if (isUnlocked) tierColor else Color.Gray.copy(alpha = 0.3f)
+    val glowBorderColor = when {
+        isUnlocked -> tierColor
+        isMaskedSecret -> BrandIndigo.copy(alpha = 0.7f)
+        else -> Color.Gray.copy(alpha = 0.3f)
+    }
 
     Box(
         modifier = modifier
@@ -1165,15 +1049,27 @@ private fun PubgAchievementEmblem(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            Icon(
-                imageVector = achievement.icon,
-                contentDescription = null,
-                tint = if (isUnlocked) Color.White else Color.Gray,
-                modifier = Modifier.size(26.dp)
-            )
-            
+            if (achievement.medal != null && !isMaskedSecret) {
+                Text(
+                    text = achievement.medal,
+                    fontSize = 24.sp,
+                    modifier = Modifier.graphicsLayer { alpha = if (isUnlocked) 1f else 0.45f }
+                )
+            } else {
+                Icon(
+                    imageVector = if (isMaskedSecret) Icons.Default.HelpOutline else achievement.icon,
+                    contentDescription = if (isMaskedSecret) "Secret Mystery Emblem" else achievement.title,
+                    tint = when {
+                        isUnlocked -> Color.White
+                        isMaskedSecret -> Color.White.copy(alpha = 0.9f)
+                        else -> Color.Gray
+                    },
+                    modifier = Modifier.size(26.dp)
+                )
+            }
+
             Spacer(modifier = Modifier.height(2.dp))
-            
+
             if (starCount > 0 && isUnlocked) {
                 Row(
                     horizontalArrangement = Arrangement.Center,
@@ -1191,26 +1087,16 @@ private fun PubgAchievementEmblem(
                 }
             } else {
                 Text(
-                    text = achievement.tier,
+                    text = if (isMaskedSecret) "???" else achievement.tier.take(4),
                     fontSize = 7.sp,
                     fontWeight = FontWeight.Black,
-                    color = if (isUnlocked) Color.White.copy(alpha = 0.8f) else Color.Gray,
+                    color = if (isUnlocked || isMaskedSecret) Color.White.copy(alpha = 0.85f) else Color.Gray,
                     letterSpacing = 0.5.sp
                 )
             }
         }
     }
 }
-
-private data class AchievementItem(
-    val title: String,
-    val desc: String,
-    val progress: Int,
-    val target: Int,
-    val icon: androidx.compose.ui.graphics.vector.ImageVector,
-    val iconColor: androidx.compose.ui.graphics.Color,
-    val tier: String = "EPIC"
-)
 
 private data class FriendLeaderboardItem(
     val connection: FriendConnectionEntity,

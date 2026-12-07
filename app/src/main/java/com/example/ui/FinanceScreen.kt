@@ -81,12 +81,17 @@ fun FinanceScreen(
     onPresetTabChange: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
+    LaunchedEffect(Unit) {
+        FinanceCategoryDefaults.loadCategories(context)
+    }
+
     val financeLogs by viewModel.allFinanceLogs.collectAsState()
     val isShowAddSheet by viewModel.showAddFinanceSheet.collectAsState()
 
     // Screen-level state
     var selectedMonthYear by remember { mutableStateOf(Calendar.getInstance()) }
     var showCategorySettings by remember { mutableStateOf(false) }
+    var categorySettingsInitialTab by remember { mutableStateOf("expense") }
     var searchQuery by remember { mutableStateOf("") }
     var showMonthYearPicker by remember { mutableStateOf(false) }
 
@@ -280,8 +285,9 @@ fun FinanceScreen(
                 FinanceAddSheet(
                     initialTab = presetTabForAddSheet,
                     onDismiss = { viewModel.closeAddFinanceSheet() },
-                    onOpenSettings = {
+                    onOpenSettings = { activeTab ->
                         viewModel.closeAddFinanceSheet()
+                        categorySettingsInitialTab = activeTab
                         showCategorySettings = true
                     },
                     onOpenRecurring = {
@@ -356,6 +362,7 @@ fun FinanceScreen(
         // Category Settings Sheet (Triggered by + Settings icon)
         if (showCategorySettings) {
             FinanceCategorySettingsSheet(
+                initialTab = categorySettingsInitialTab,
                 onDismiss = { showCategorySettings = false }
             )
         }
@@ -1591,14 +1598,13 @@ fun NetWorthAddSheet(
                     },
                     modifier = Modifier
                         .fillMaxWidth()
+                        .safeBottomActionBarPadding(extraBottom = APP_SAFE_BOTTOM_GAP, liftWithKeyboard = true)
                         .height(50.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEC4899)),
                     shape = RoundedCornerShape(25.dp)
                 ) {
                     Text("Save Asset / Liability", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                 }
-
-                Spacer(modifier = Modifier.height(16.dp))
             }
         }
     }
@@ -1611,7 +1617,7 @@ fun NetWorthAddSheet(
 fun FinanceAddSheet(
     initialTab: String = "expense",
     onDismiss: () -> Unit,
-    onOpenSettings: () -> Unit,
+    onOpenSettings: (String) -> Unit,
     onOpenRecurring: () -> Unit = {},
     onSaveLog: (type: String, category: String, amount: Double, notes: String?, date: String) -> Unit,
     onSaveNetWorth: (name: String, type: String, amount: Double) -> Unit = { _, _, _ -> }
@@ -1791,7 +1797,7 @@ fun FinanceAddSheet(
                     item {
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.clickable(onClick = onOpenSettings)
+                            modifier = Modifier.clickable { onOpenSettings(activeTab) }
                         ) {
                             Box(
                                 modifier = Modifier
@@ -1960,6 +1966,7 @@ fun FinanceAddSheet(
                                     }
                                 }
                             }
+                            SafeBottomSpacer(extraBottom = APP_SAFE_BOTTOM_GAP, liftWithKeyboard = true)
                         }
                     }
                 }
@@ -1972,8 +1979,12 @@ fun FinanceAddSheet(
 // CATEGORY SETTINGS SHEET (With Drag / Up-Down Reordering)
 // -----------------------------------------------------------------------------
 @Composable
-fun FinanceCategorySettingsSheet(onDismiss: () -> Unit) {
-    var activeTab by remember { mutableStateOf("expense") } // "expense", "income", "savings"
+fun FinanceCategorySettingsSheet(
+    initialTab: String = "expense",
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    var activeTab by remember(initialTab) { mutableStateOf(initialTab) } // "expense", "income", "savings"
 
     val currentCategories = when (activeTab) {
         "expense" -> FinanceCategoryDefaults.expenseCategories
@@ -2079,7 +2090,10 @@ fun FinanceCategorySettingsSheet(onDismiss: () -> Unit) {
                         ) {
                             // Up Arrow
                             IconButton(
-                                onClick = { FinanceCategoryDefaults.moveCategoryUp(currentCategories, index) },
+                                onClick = {
+                                    FinanceCategoryDefaults.moveCategoryUp(currentCategories, index)
+                                    FinanceCategoryDefaults.saveCategories(context)
+                                },
                                 enabled = index > 0,
                                 modifier = Modifier.size(32.dp)
                             ) {
@@ -2093,7 +2107,10 @@ fun FinanceCategorySettingsSheet(onDismiss: () -> Unit) {
 
                             // Down Arrow
                             IconButton(
-                                onClick = { FinanceCategoryDefaults.moveCategoryDown(currentCategories, index) },
+                                onClick = {
+                                    FinanceCategoryDefaults.moveCategoryDown(currentCategories, index)
+                                    FinanceCategoryDefaults.saveCategories(context)
+                                },
                                 enabled = index < currentCategories.size - 1,
                                 modifier = Modifier.size(32.dp)
                             ) {
@@ -2106,7 +2123,10 @@ fun FinanceCategorySettingsSheet(onDismiss: () -> Unit) {
                             }
 
                             IconButton(
-                                onClick = { currentCategories.remove(cat) },
+                                onClick = {
+                                    currentCategories.remove(cat)
+                                    FinanceCategoryDefaults.saveCategories(context)
+                                },
                                 modifier = Modifier.size(32.dp)
                             ) {
                                 Icon(Icons.Default.Delete, contentDescription = "Delete", tint = Color(0xFFEF4444), modifier = Modifier.size(18.dp))
@@ -2124,7 +2144,8 @@ fun FinanceCategorySettingsSheet(onDismiss: () -> Unit) {
                 shape = RoundedCornerShape(24.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(16.dp)
+                    .padding(start = 16.dp, end = 16.dp, top = 12.dp)
+                    .safeBottomActionBarPadding(extraBottom = APP_SAFE_BOTTOM_GAP, liftWithKeyboard = true)
                     .height(48.dp)
             ) {
                 Icon(Icons.Default.Add, contentDescription = null, tint = Color.Black)
@@ -2156,6 +2177,7 @@ fun FinanceCategorySettingsSheet(onDismiss: () -> Unit) {
                                 iconKey = "others"
                             )
                             currentCategories.add(newCat)
+                            FinanceCategoryDefaults.saveCategories(context)
                             newCategoryName = ""
                             showAddCategoryDialog = false
                         }
@@ -2382,7 +2404,8 @@ fun RecurringTransactionsScreen(
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(16.dp)
+                        .padding(start = 16.dp, end = 16.dp, top = 12.dp)
+                        .safeBottomActionBarPadding(extraBottom = APP_SAFE_BOTTOM_GAP, liftWithKeyboard = false)
                         .height(50.dp)
                 ) {
                     Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(20.dp))
@@ -2572,6 +2595,8 @@ fun AddRecurringTransactionSheet(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(10.dp)
                     )
+
+                    SafeBottomSpacer(extraBottom = APP_SAFE_BOTTOM_GAP, liftWithKeyboard = true)
                 }
             }
 

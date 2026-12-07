@@ -237,8 +237,9 @@ fun ModernAddOccasionDialog(
 
     Dialog(
         onDismissRequest = onDismissRequest,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
+        ConfigureEdgeToEdgeDialogWindow()
         Surface(
             modifier = Modifier
                 .fillMaxSize()
@@ -258,7 +259,7 @@ fun ModernAddOccasionDialog(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .systemBarsPadding()
+                    .safeTopStatusBarPadding()
             ) {
                 // Top Header Bar
                 Row(
@@ -314,7 +315,8 @@ fun ModernAddOccasionDialog(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .verticalScroll(rememberScrollState())
-                                .padding(horizontal = 20.dp),
+                                .padding(horizontal = 20.dp)
+                                .safeBottomActionBarPadding(extraBottom = APP_SAFE_BOTTOM_GAP, liftWithKeyboard = true),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(16.dp)
                         ) {
@@ -507,8 +509,7 @@ fun ModernAddOccasionDialog(
                                 Text("Next", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                             }
 
-                            Spacer(modifier = Modifier.navigationBarsPadding())
-                            Spacer(modifier = Modifier.height(28.dp))
+                            Spacer(modifier = Modifier.height(12.dp))
                         }
                     } else {
                         // STEP 2: Appearance Selection Screen
@@ -1340,8 +1341,9 @@ private fun CustomRepeatDialog(
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
+        ConfigureEdgeToEdgeDialogWindow()
         Surface(
             modifier = Modifier
                 .fillMaxSize()
@@ -1351,7 +1353,8 @@ private fun CustomRepeatDialog(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .systemBarsPadding()
+                    .safeTopStatusBarPadding()
+                    .safeBottomActionBarPadding(extraBottom = APP_SAFE_BOTTOM_GAP, liftWithKeyboard = true)
                     .padding(horizontal = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
@@ -1599,7 +1602,8 @@ private fun AppearanceSelectionScreen(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp),
+            .padding(horizontal = 20.dp)
+            .safeBottomActionBarPadding(extraBottom = APP_SAFE_BOTTOM_GAP, liftWithKeyboard = true),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
@@ -1834,8 +1838,7 @@ private fun AppearanceSelectionScreen(
             }
         }
 
-        Spacer(modifier = Modifier.navigationBarsPadding())
-        Spacer(modifier = Modifier.height(28.dp))
+        Spacer(modifier = Modifier.height(12.dp))
     }
 }
 

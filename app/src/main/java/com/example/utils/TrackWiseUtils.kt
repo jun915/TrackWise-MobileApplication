@@ -841,6 +841,214 @@ object TrackWiseUtils {
 
     val ALLAH_NAMES get() = ALLAH_NAMES_LIST
     
+    data class HabitPauseRange(
+        val startDate: String, // Inclusive YYYY-MM-DD
+        val endDate: String    // Inclusive YYYY-MM-DD
+    )
+
+    data class HabitPauseInfo(
+        val startDate: String,
+        val endDate: String,
+        val resumeDate: String,
+        val remainingDays: Int,
+        val totalDays: Int,
+        val isFutureStart: Boolean
+    )
+
+    private val PAUSE_TAG_REGEX = Regex("\\[PAUSE:(\\d{4}-\\d{2}-\\d{2})\\.\\.(\\d{4}-\\d{2}-\\d{2})\\]")
+    private val SYSTEM_META_TAG_REGEX = Regex("\\[(?:PINNED[^\\]]*|PAUSE:[^\\]]*|ARCHIVED)\\]")
+
+    fun addDaysToDate(dateStr: String, days: Int): String {
+        val sdf = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+        val cal = java.util.Calendar.getInstance()
+        cal.time = try { sdf.parse(dateStr.take(10)) ?: java.util.Date() } catch (e: Exception) { java.util.Date() }
+        cal.add(java.util.Calendar.DAY_OF_YEAR, days)
+        return sdf.format(cal.time)
+    }
+
+    fun daysBetweenDates(startDate: String, endDate: String): Int {
+        val sdf = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+        return try {
+            val d1 = sdf.parse(startDate.take(10)) ?: return 0
+            val d2 = sdf.parse(endDate.take(10)) ?: return 0
+            val diffMs = d2.time - d1.time
+            kotlin.math.round(diffMs.toDouble() / (24.0 * 60.0 * 60.0 * 1000.0)).toInt()
+        } catch (e: Exception) {
+            0
+        }
+    }
+
+    fun formatShortDisplayDate(dateStr: String): String {
+        val sdfIn = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+        val sdfOut = java.text.SimpleDateFormat("MMM d", java.util.Locale.US)
+        return try {
+            val parsed = sdfIn.parse(dateStr.take(10))
+            if (parsed != null) sdfOut.format(parsed) else dateStr
+        } catch (e: Exception) {
+            dateStr
+        }
+    }
+
+    fun formatFullDisplayDate(dateStr: String): String {
+        val sdfIn = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+        val sdfOut = java.text.SimpleDateFormat("EEE, MMM d, yyyy", java.util.Locale.US)
+        return try {
+            val parsed = sdfIn.parse(dateStr.take(10))
+            if (parsed != null) sdfOut.format(parsed) else dateStr
+        } catch (e: Exception) {
+            dateStr
+        }
+    }
+
+    fun getCleanHabitNotes(notes: String): String {
+        return notes
+            .replace(SYSTEM_META_TAG_REGEX, "")
+            .replace(Regex("\\s{2,}"), " ")
+            .trim()
+    }
+
+    fun preserveHabitSystemTags(originalNotes: String, newCleanNotes: String): String {
+        val tags = SYSTEM_META_TAG_REGEX.findAll(originalNotes).map { it.value }.toList()
+        val cleanedInput = getCleanHabitNotes(newCleanNotes)
+        return (listOfNotNull(cleanedInput.takeIf { it.isNotBlank() }) + tags).joinToString(" ").trim()
+    }
+
+    fun getHabitPauseRanges(notes: String): List<HabitPauseRange> {
+        val raw = PAUSE_TAG_REGEX.findAll(notes).mapNotNull { match ->
+            val start = match.groupValues[1]
+            val end = match.groupValues[2]
+            if (start <= end) HabitPauseRange(start, end) else null
+        }.sortedBy { it.startDate }.toList()
+
+        if (raw.isEmpty()) return emptyList()
+        val merged = mutableListOf<HabitPauseRange>()
+        for (range in raw) {
+            val last = merged.lastOrNull()
+            if (last == null) {
+                merged.add(range)
+            } else {
+                val dayAfterLastEnd = addDaysToDate(last.endDate, 1)
+                if (range.startDate <= dayAfterLastEnd) {
+                    val newEnd = if (range.endDate > last.endDate) range.endDate else last.endDate
+                    merged[merged.lastIndex] = last.copy(endDate = newEnd)
+                } else {
+                    merged.add(range)
+                }
+            }
+        }
+        return merged
+    }
+
+    fun getHabitPauseRanges(habit: com.example.data.HabitEntity): List<HabitPauseRange> {
+        return getHabitPauseRanges(habit.notes)
+    }
+
+    fun isHabitPausedOnDate(habit: com.example.data.HabitEntity, dateStr: String): Boolean {
+        val target = dateStr.take(10)
+        return getHabitPauseRanges(habit.notes).any { range ->
+            target >= range.startDate && target <= range.endDate
+        }
+    }
+
+    fun getActiveOrUpcomingPauseInfo(
+        habit: com.example.data.HabitEntity,
+        todayStr: String = getTodayString()
+    ): HabitPauseInfo? {
+        val today = todayStr.take(10)
+        val ranges = getHabitPauseRanges(habit.notes)
+        val active = ranges.firstOrNull { today >= it.startDate && today <= it.endDate }
+        if (active != null) {
+            val total = (daysBetweenDates(active.startDate, active.endDate) + 1).coerceAtLeast(1)
+            val remaining = (daysBetweenDates(today, active.endDate) + 1).coerceAtLeast(1)
+            return HabitPauseInfo(
+                startDate = active.startDate,
+                endDate = active.endDate,
+                resumeDate = addDaysToDate(active.endDate, 1),
+                remainingDays = remaining,
+                totalDays = total,
+                isFutureStart = false
+            )
+        }
+        val upcoming = ranges.firstOrNull { it.startDate > today }
+        if (upcoming != null) {
+            val total = (daysBetweenDates(upcoming.startDate, upcoming.endDate) + 1).coerceAtLeast(1)
+            return HabitPauseInfo(
+                startDate = upcoming.startDate,
+                endDate = upcoming.endDate,
+                resumeDate = addDaysToDate(upcoming.endDate, 1),
+                remainingDays = total,
+                totalDays = total,
+                isFutureStart = true
+            )
+        }
+        return null
+    }
+
+    private fun rebuildNotesWithPauseRanges(originalNotes: String, ranges: List<HabitPauseRange>): String {
+        val withoutPauses = originalNotes
+            .replace(PAUSE_TAG_REGEX, "")
+            .replace(Regex("\\s{2,}"), " ")
+            .trim()
+        val pauseTags = ranges.map { "[PAUSE:${it.startDate}..${it.endDate}]" }
+        return (listOfNotNull(withoutPauses.takeIf { it.isNotBlank() }) + pauseTags).joinToString(" ").trim()
+    }
+
+    fun withHabitPaused(
+        notes: String,
+        startDate: String,
+        durationDays: Int,
+        todayStr: String = getTodayString()
+    ): String {
+        val safeStart = startDate.take(10)
+        val safeDays = durationDays.coerceIn(1, 365)
+        val newEnd = addDaysToDate(safeStart, safeDays - 1)
+        val today = todayStr.take(10)
+        val yesterday = addDaysToDate(today, -1)
+
+        // Preserve historical completed pauses before today; replace any active/upcoming pause window
+        val preservedPast = mutableListOf<HabitPauseRange>()
+        for (range in getHabitPauseRanges(notes)) {
+            if (range.endDate < today) {
+                preservedPast.add(range)
+            } else if (range.startDate < today && range.endDate >= today) {
+                if (range.startDate <= yesterday) {
+                    preservedPast.add(HabitPauseRange(range.startDate, yesterday))
+                }
+            }
+        }
+        preservedPast.add(HabitPauseRange(safeStart, newEnd))
+
+        // Normalize and merge
+        val tempNotes = rebuildNotesWithPauseRanges(notes, preservedPast)
+        val merged = getHabitPauseRanges(tempNotes)
+        return rebuildNotesWithPauseRanges(notes, merged)
+    }
+
+    fun withHabitResumed(
+        notes: String,
+        todayStr: String = getTodayString()
+    ): String {
+        val today = todayStr.take(10)
+        val yesterday = addDaysToDate(today, -1)
+        val keptRanges = mutableListOf<HabitPauseRange>()
+        for (range in getHabitPauseRanges(notes)) {
+            if (range.endDate < today) {
+                keptRanges.add(range)
+            } else if (range.startDate < today && range.endDate >= today) {
+                if (range.startDate <= yesterday) {
+                    keptRanges.add(HabitPauseRange(range.startDate, yesterday))
+                }
+            }
+            // Ranges starting today or in the future are dropped cleanly
+        }
+        return rebuildNotesWithPauseRanges(notes, keptRanges)
+    }
+
+    fun isHabitCompletedOnDate(habit: com.example.data.HabitEntity, days: List<String>, dateStr: String): Boolean {
+        val target = if (habit.isMultipleTimesPerDay) habit.multipleTimesTarget.coerceAtLeast(1) else 1
+        return days.count { it == dateStr } >= target
+    }
+
     fun calculateHabitStreak(habit: com.example.data.HabitEntity, days: List<String>, todayStr: String): Int {
         val sdf = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
         var streak = 0
@@ -854,7 +1062,7 @@ object TrackWiseUtils {
             }
             val isScheduled = shouldShowHabitOnDate(habit, checkDateStr)
             if (isScheduled) {
-                val isCompleted = days.contains(checkDateStr)
+                val isCompleted = isHabitCompletedOnDate(habit, days, checkDateStr)
                 if (isCompleted) {
                     streak++
                 } else {
@@ -877,6 +1085,9 @@ object TrackWiseUtils {
             return false
         }
         if (!eDate.isNullOrBlank() && dateStr > eDate) {
+            return false
+        }
+        if (isHabitPausedOnDate(habit, dateStr)) {
             return false
         }
 

@@ -210,7 +210,7 @@ fun MainScreen(
                     onClick = {
                         viewModel.setShowEarlyToRiseSleepDialog(false)
                         navigateTo("health")
-                        viewModel.setHealthSubTab(3) // index 3 is Sleep
+                        viewModel.setHealthSubTab(HealthTab.SLEEP.index)
                     }
                 ) {
                     Text("Yes, log sleep", fontWeight = FontWeight.Bold, color = BrandViolet)
@@ -246,7 +246,7 @@ fun MainScreen(
                     onClick = {
                         viewModel.setShowSportExerciseDialog(false)
                         navigateTo("health")
-                        viewModel.setHealthSubTab(1) // index 1 is Exercise
+                        viewModel.setHealthSubTab(HealthTab.EXERCISE.index)
                     }
                 ) {
                     Text("Yes, log exercise", fontWeight = FontWeight.Bold, color = BrandViolet)
@@ -264,6 +264,14 @@ fun MainScreen(
     val isSyncing by viewModel.isSyncing.collectAsState()
     val syncMessage by viewModel.syncMessage.collectAsState()
     val successMessage by viewModel.successMessage.collectAsState()
+    val celebrationQueue by viewModel.celebrationQueue.collectAsState()
+    val vibrationEnabled by viewModel.vibrationEnabled.collectAsState()
+
+    AchievementCelebrationOverlay(
+        queue = celebrationQueue,
+        vibrationEnabled = vibrationEnabled,
+        onDismissCurrent = { viewModel.dismissCurrentCelebration() }
+    )
     val currentUser by viewModel.sessionUser.collectAsState()
     val userProfile by viewModel.userProfile.collectAsState()
     val isWoman = remember(currentUser, userProfile) {
@@ -393,7 +401,9 @@ fun MainScreen(
                 source: androidx.compose.ui.input.nestedscroll.NestedScrollSource
             ): androidx.compose.ui.geometry.Offset {
                 return if (available.y > 0 && consumed.y == 0f && !isRefreshing) {
-                    viewModel.dismissSuccessMessage()
+                    if (pullOffset == 0f) {
+                        viewModel.dismissSuccessMessage()
+                    }
                     pullOffset = (pullOffset + available.y * 0.45f).coerceAtMost(140f)
                     androidx.compose.ui.geometry.Offset(0f, available.y)
                 } else {
@@ -455,11 +465,14 @@ fun MainScreen(
     var pastedJsonText by remember { mutableStateOf("") }
     var showPasteInputArea by remember { mutableStateOf(false) }
 
+    val pendingImportPreview by viewModel.pendingImportPreview.collectAsState()
+    val importSummaryResult by viewModel.importSummaryResult.collectAsState()
+
     val filePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri ->
         if (uri != null) {
-            viewModel.importDataFromUri(uri)
+            viewModel.prepareBackupImportFromUri(uri)
         }
     }
 
@@ -477,6 +490,8 @@ fun MainScreen(
     val isShowAddFinanceSheet by viewModel.showAddFinanceSheet.collectAsState()
     val showHealthOptionsOverlay by viewModel.showHealthOptionsOverlay.collectAsState()
     val selectedNotebook by viewModel.selectedNotebook.collectAsState()
+    val activeNoteToEdit by viewModel.activeNoteToEdit.collectAsState()
+    val isFullScreenNoteEditor = activeTab == "notes" && activeNoteToEdit != null
     val isNotesSpeedDialOpen by viewModel.isNotesSpeedDialOpen.collectAsState()
     val isNotebookSearchActive by viewModel.isNotebookSearchActive.collectAsState()
     val isNoteSearchActive by viewModel.isNoteSearchActive.collectAsState()
@@ -591,8 +606,9 @@ fun MainScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(start = if (isTablet) 280.dp else 0.dp),
+            contentWindowInsets = if (isFullScreenNoteEditor) WindowInsets(0, 0, 0, 0) else ScaffoldDefaults.contentWindowInsets,
             topBar = {
-                if (activeDetailHabit == null && (activeTab != "habit_breaker" || habitBreakerView == "list")) {
+                if (!isFullScreenNoteEditor && activeDetailHabit == null && (activeTab != "habit_breaker" || habitBreakerView == "list")) {
                     HeaderToolbar(
                         viewModel = viewModel,
                         activeTab = activeTab,
@@ -616,7 +632,7 @@ fun MainScreen(
                 }
             },
             bottomBar = {
-                if (!isTablet && activeDetailHabit == null && (activeTab != "habit_breaker" || habitBreakerView == "list")) {
+                if (!isFullScreenNoteEditor && !isTablet && activeDetailHabit == null && (activeTab != "habit_breaker" || habitBreakerView == "list")) {
                     BottomNavigationBar(
                         activeTab = activeTab,
                         viewModel = viewModel,
@@ -657,22 +673,29 @@ fun MainScreen(
                     .padding(innerPadding)
                     .nestedScroll(nestedScrollConnection)
                     .blur(if (isFinanceSpeedDialOpen || showMainSpeedDial || showOccasionSpeedDial || isNetWorthSpeedDialOpen) 16.dp else 0.dp)
-                    .pointerInput(Unit) {
-                        awaitPointerEventScope {
-                            while (true) {
-                                val event = awaitPointerEvent(PointerEventPass.Initial)
-                                if (isKeyboardVisible && event.changes.any { it.changedToDown() }) {
+                    .then(
+                        if (!isFullScreenNoteEditor) {
+                            Modifier
+                                .pointerInput(Unit) {
+                                    awaitPointerEventScope {
+                                        while (true) {
+                                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                                            if (isKeyboardVisible && event.changes.any { it.changedToDown() }) {
+                                                focusManager.clearFocus()
+                                            }
+                                        }
+                                    }
+                                }
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) {
                                     focusManager.clearFocus()
                                 }
-                            }
+                        } else {
+                            Modifier
                         }
-                    }
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null
-                    ) {
-                        focusManager.clearFocus()
-                    }
+                    )
             ) {
                 // Main Content Switching
                 ModernLoadingTilesEffect(key = activeTab) {
@@ -779,7 +802,7 @@ fun MainScreen(
                     exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .padding(bottom = 88.dp)
+                        .safeBottomActionBarPadding(extraBottom = 16.dp, liftWithKeyboard = false)
                 ) {
                     if (undoActionState != null) {
                         val state = undoActionState!!
@@ -899,7 +922,9 @@ fun MainScreen(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 84.dp)
+                .padding(horizontal = 16.dp)
+                .safeTopStatusBarPadding(extraTop = 72.dp)
+                .safeBottomActionBarPadding(extraBottom = 96.dp, liftWithKeyboard = false)
         ) {
             Card(
                 colors = CardDefaults.cardColors(
@@ -912,7 +937,9 @@ fun MainScreen(
                     .testTag("more_menu_slider")
             ) {
                 Column(
-                    modifier = Modifier.padding(20.dp),
+                    modifier = Modifier
+                        .verticalScroll(rememberScrollState())
+                        .padding(20.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     Row(
@@ -1329,12 +1356,12 @@ fun MainScreen(
 
         // --- Floating Action Button & Speed Dials Rendered at Root level above the Scrims ---
         val showNetWorthAddSheet by viewModel.showNetWorthAddSheet.collectAsState()
-        if (activeDetailHabit == null && !needsOnboarding && !showNetWorthAddSheet && (!isShowAddFinanceSheet || activeTab != "finance") && !leftDrawerOpen && activeTab != "stock_market") {
+        if (!isFullScreenNoteEditor && activeDetailHabit == null && !needsOnboarding && !showNetWorthAddSheet && (!isShowAddFinanceSheet || activeTab != "finance") && !leftDrawerOpen && activeTab != "stock_market") {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(end = 16.dp, bottom = 100.dp)
-                    .navigationBarsPadding(),
+                    .padding(end = 16.dp)
+                    .safeBottomActionBarPadding(extraBottom = 104.dp, liftWithKeyboard = false),
                 contentAlignment = Alignment.BottomEnd
             ) {
                 if (activeTab == "workspace" && activeSubTab == 3) {
@@ -1685,17 +1712,9 @@ fun MainScreen(
 
                             if (showHealthOptionsOverlay && activeTab == "health") {
                                 val healthSpeedDialOptions = remember(isWoman) {
-                                    val list = mutableListOf(
-                                        HealthOptionSpec(0, "Metrics Log", Icons.Default.Favorite, BrandViolet),
-                                        HealthOptionSpec(1, "Exercise", Icons.Default.DirectionsRun, BrandOrange),
-                                        HealthOptionSpec(2, "Symptom Log", Icons.Default.Info, Color(0xFFEF4444)),
-                                        HealthOptionSpec(3, "Sleep", Icons.Default.NightsStay, Color(0xFF8B5CF6)),
-                                        HealthOptionSpec(4, "Medicine Taker", Icons.Default.CheckCircle, Color(0xFF10B981))
-                                    )
-                                    if (isWoman) {
-                                        list.add(HealthOptionSpec(5, "Period Tracker", Icons.Default.Face, BrandPink))
+                                    getAvailableHealthTabs(isWoman).map { tab ->
+                                        HealthOptionSpec(tab.index, tab.label, tab.icon, tab.accent)
                                     }
-                                    list
                                 }
 
                                 healthSpeedDialOptions.forEach { opt ->
@@ -1744,16 +1763,23 @@ fun MainScreen(
                             if (isNotesSpeedDialOpen && activeTab == "notes") {
                                 val notesOptions = if (selectedNotebook == null) {
                                     listOf(
+                                        Triple("new_note", "Quick Note", Icons.Default.NoteAdd),
+                                        Triple("from_template", "From Template", Icons.Default.AutoAwesome),
                                         Triple("new_notebook", "New Notebook", Icons.Default.Book),
-                                        Triple("search_notebooks", "Search Notebooks", Icons.Default.Search)
+                                        Triple(
+                                            "toggle_layout",
+                                            if (notesViewMode == "grid") "List View" else "Grid View",
+                                            if (notesViewMode == "grid") Icons.Default.ViewAgenda else Icons.Default.GridView
+                                        )
                                     )
                                 } else {
                                     listOf(
                                         Triple("new_note", "New Note", Icons.Default.NoteAdd),
+                                        Triple("from_template", "From Template", Icons.Default.AutoAwesome),
                                         Triple("search_notes", "Search Notes", Icons.Default.Search),
                                         Triple(
                                             "toggle_layout",
-                                            if (notesViewMode == "grid") "List View" else "Matrix View",
+                                            if (notesViewMode == "grid") "List View" else "Grid View",
                                             if (notesViewMode == "grid") Icons.Default.ViewAgenda else Icons.Default.GridView
                                         )
                                     )
@@ -1761,25 +1787,29 @@ fun MainScreen(
 
                                 notesOptions.forEach { (key, label, icon) ->
                                     val color = when (key) {
-                                        "new_notebook", "new_note" -> BrandViolet
+                                        "new_note" -> BrandViolet
+                                        "from_template" -> BrandAmber
+                                        "new_notebook" -> BrandGreen
                                         "search_notebooks", "search_notes" -> Color(0xFF06B6D4)
                                         "toggle_layout" -> Color(0xFF8B5CF6)
                                         else -> Color(0xFFEF4444)
                                     }
+                                    val triggerOption = {
+                                        viewModel.setNotesSpeedDialOpen(false)
+                                        when (key) {
+                                            "new_notebook" -> viewModel.setShowCreateNotebookDialog(true)
+                                            "from_template" -> viewModel.setShowNoteTemplatePicker(true)
+                                            "search_notebooks" -> viewModel.toggleNotebookSearchActive()
+                                            "new_note" -> viewModel.quickCreateNote()
+                                            "search_notes" -> viewModel.toggleNoteSearchActive()
+                                            "toggle_layout" -> viewModel.setNotesViewMode(if (notesViewMode == "grid") "list" else "grid")
+                                            "back_to_notebooks" -> viewModel.selectNotebook(null)
+                                        }
+                                    }
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        modifier = Modifier.clickable {
-                                            viewModel.setNotesSpeedDialOpen(false)
-                                            when (key) {
-                                                "new_notebook" -> viewModel.setShowCreateNotebookDialog(true)
-                                                "search_notebooks" -> viewModel.toggleNotebookSearchActive()
-                                                "new_note" -> viewModel.createAndOpenNewNote()
-                                                "search_notes" -> viewModel.toggleNoteSearchActive()
-                                                "toggle_layout" -> viewModel.setNotesViewMode(if (notesViewMode == "grid") "list" else "grid")
-                                                "back_to_notebooks" -> viewModel.selectNotebook(null)
-                                            }
-                                        }
+                                        modifier = Modifier.clickable { triggerOption() }
                                     ) {
                                         Surface(
                                             shape = RoundedCornerShape(8.dp),
@@ -1796,17 +1826,7 @@ fun MainScreen(
                                             )
                                         }
                                         FloatingActionButton(
-                                            onClick = {
-                                                viewModel.setNotesSpeedDialOpen(false)
-                                                when (key) {
-                                                    "new_notebook" -> viewModel.setShowCreateNotebookDialog(true)
-                                                    "search_notebooks" -> viewModel.toggleNotebookSearchActive()
-                                                    "new_note" -> viewModel.createAndOpenNewNote()
-                                                    "search_notes" -> viewModel.toggleNoteSearchActive()
-                                                    "toggle_layout" -> viewModel.setNotesViewMode(if (notesViewMode == "grid") "list" else "grid")
-                                                    "back_to_notebooks" -> viewModel.selectNotebook(null)
-                                                }
-                                            },
+                                            onClick = { triggerOption() },
                                             containerColor = color,
                                             contentColor = Color.White,
                                             modifier = Modifier.size(44.dp),
@@ -1966,7 +1986,7 @@ fun MainScreen(
                         Button(
                             onClick = {
                                 if (pastedJsonText.isNotBlank()) {
-                                    viewModel.importData(pastedJsonText)
+                                    viewModel.prepareBackupImport(pastedJsonText, "Pasted JSON")
                                 }
                                 showImportOptionDialog = false
                                 showPasteInputArea = false
@@ -1975,7 +1995,7 @@ fun MainScreen(
                             colors = ButtonDefaults.buttonColors(containerColor = BrandGreen),
                             shape = RoundedCornerShape(8.dp)
                         ) {
-                            Text("Import data", color = Color.White)
+                            Text("Preview Backup", color = Color.White)
                         }
                     }
                 } else {
@@ -1986,6 +2006,21 @@ fun MainScreen(
                     }
                 }
             }
+        )
+    }
+
+    pendingImportPreview?.let { preview ->
+        BackupImportPreviewDialog(
+            preview = preview,
+            onDismiss = { viewModel.dismissImportPreview() },
+            onConfirmRestore = { viewModel.confirmPendingImport() }
+        )
+    }
+
+    importSummaryResult?.let { summary ->
+        BackupImportSummaryDialog(
+            summary = summary,
+            onDismiss = { viewModel.dismissImportSummary() }
         )
     }
 
@@ -2541,8 +2576,8 @@ fun BottomNavigationBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(bottom = 12.dp, start = 4.dp, end = 4.dp)
+            .safeBottomActionBarPadding(extraBottom = APP_SAFE_BOTTOM_GAP, liftWithKeyboard = false)
+            .padding(start = 4.dp, end = 4.dp)
             .clip(RoundedCornerShape(24.dp))
             .background(barBgColor)
             .border(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.15f), RoundedCornerShape(24.dp))
@@ -2648,8 +2683,10 @@ fun SettingsPanel(viewModel: TrackWiseViewModel) {
     ) {
         Column(
             modifier = Modifier
+                .safeTopStatusBarPadding()
+                .safeBottomActionBarPadding(extraBottom = APP_SAFE_BOTTOM_GAP, liftWithKeyboard = true)
                 .padding(20.dp)
-                .statusBarsPadding(),
+                .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
@@ -2775,6 +2812,7 @@ fun SettingsPanel(viewModel: TrackWiseViewModel) {
             ) {
                 Text("Save Profile Changes", color = Color.White, fontWeight = FontWeight.Bold)
             }
+            Spacer(modifier = Modifier.height(32.dp))
         }
     }
 }
@@ -2846,8 +2884,8 @@ fun LeftDrawerPane(
                 color = MaterialTheme.colorScheme.outline.copy(alpha = 0.15f),
                 shape = RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp)
             )
-            .statusBarsPadding()
-            .navigationBarsPadding(),
+            .safeTopStatusBarPadding()
+            .safeBottomActionBarPadding(extraBottom = APP_SAFE_BOTTOM_GAP, liftWithKeyboard = false),
         shape = RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp)
     ) {
         Column(
@@ -4017,7 +4055,7 @@ fun GlobalSearchDialog(
                         icon = Icons.Default.Favorite,
                         color = BrandViolet,
                         onClick = {
-                            viewModel.setHealthSubTab(1)
+                            viewModel.setHealthSubTab(HealthTab.MEDICINE.index)
                             onNavigate("health")
                             onDismiss()
                         }
@@ -4038,7 +4076,7 @@ fun GlobalSearchDialog(
                         icon = Icons.Default.Info,
                         color = BrandRose,
                         onClick = {
-                            viewModel.setHealthSubTab(0)
+                            viewModel.setHealthSubTab(HealthTab.SYMPTOMS.index)
                             onNavigate("health")
                             onDismiss()
                         }
@@ -4056,8 +4094,9 @@ fun GlobalSearchDialog(
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
+        ConfigureEdgeToEdgeDialogWindow()
         Surface(
             modifier = Modifier
                 .fillMaxSize()
@@ -4067,8 +4106,8 @@ fun GlobalSearchDialog(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .statusBarsPadding()
-                    .navigationBarsPadding()
+                    .safeTopStatusBarPadding()
+                    .safeBottomActionBarPadding(extraBottom = APP_SAFE_BOTTOM_GAP, liftWithKeyboard = true)
                     .padding(16.dp)
             ) {
                 // Top Search Bar
@@ -4292,27 +4331,7 @@ fun ModernLoadingTilesEffect(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
-    var visible by remember(key) { mutableStateOf(false) }
-    LaunchedEffect(key) {
-        visible = true
-    }
-    val alpha by animateFloatAsState(
-        targetValue = if (visible) 1f else 0f,
-        animationSpec = tween(durationMillis = 150, easing = LinearOutSlowInEasing)
-    )
-    val scale by animateFloatAsState(
-        targetValue = if (visible) 1f else 0.98f,
-        animationSpec = tween(durationMillis = 150, easing = LinearOutSlowInEasing)
-    )
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .graphicsLayer {
-                this.alpha = alpha
-                this.scaleX = scale
-                this.scaleY = scale
-            }
-    ) {
+    Box(modifier = modifier.fillMaxSize()) {
         content()
     }
 }
@@ -4322,27 +4341,5 @@ fun StaggeredItem(
     index: Int,
     content: @Composable () -> Unit
 ) {
-    var visible by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        kotlinx.coroutines.delay(index.coerceAtMost(4) * 40L) // Snappy capped delay to prevent blank tiles on scroll
-        visible = true
-    }
-    val alpha by animateFloatAsState(
-        targetValue = if (visible) 1f else 0f,
-        animationSpec = tween(durationMillis = 180, easing = LinearOutSlowInEasing)
-    )
-    val offsetY by animateDpAsState(
-        targetValue = if (visible) 0.dp else 12.dp,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMedium
-        )
-    )
-    Box(
-        modifier = Modifier
-            .graphicsLayer { this.alpha = alpha }
-            .offset(y = offsetY)
-    ) {
-        content()
-    }
+    content()
 }
