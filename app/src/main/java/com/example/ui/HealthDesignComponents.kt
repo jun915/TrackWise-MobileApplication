@@ -54,14 +54,14 @@ enum class HealthTab(
     val icon: ImageVector,
     val accent: Color
 ) {
-    OVERVIEW(0, "Overview", Icons.Default.Dashboard, BrandViolet),
-    VITALS(1, "Vitals & Weight", Icons.Default.MonitorHeart, BrandRose),
-    EXERCISE(2, "Exercise", Icons.Default.DirectionsRun, BrandOrange),
-    SLEEP(3, "Sleep", Icons.Default.Bedtime, BrandIndigo),
-    MEDICINE(4, "Medicine", Icons.Default.Medication, BrandGreen),
-    SYMPTOMS(5, "Symptoms", Icons.Default.HealthAndSafety, BrandAmber),
-    TRENDS(6, "Trends", Icons.Default.ShowChart, BrandCyan),
-    CYCLE(7, "Cycle", Icons.Default.Favorite, BrandPink)
+    OVERVIEW(0, "Overview", AppSectionIcons.HealthOverview, BrandViolet),
+    VITALS(1, "Vitals & Weight", AppSectionIcons.HealthVitals, BrandRose),
+    EXERCISE(2, "Exercise", AppSectionIcons.HealthExercise, BrandOrange),
+    SLEEP(3, "Sleep", AppSectionIcons.HealthSleep, BrandIndigo),
+    MEDICINE(4, "Medicine", AppSectionIcons.HealthMedicine, BrandGreen),
+    SYMPTOMS(5, "Symptoms", AppSectionIcons.HealthSymptoms, BrandAmber),
+    TRENDS(6, "Trends", AppSectionIcons.HealthTrends, BrandCyan),
+    CYCLE(7, "Cycle", AppSectionIcons.HealthCycle, BrandPink)
 }
 
 fun getAvailableHealthTabs(isWoman: Boolean): List<HealthTab> =
@@ -1314,31 +1314,35 @@ fun HealthLogItemOptionsDialog(
         )
     }
 
-    DropdownMenu(
+    AppThemedDropdownMenu(
         expanded = !showDeleteConfirm,
         onDismissRequest = onDismiss
     ) {
-        DropdownMenuItem(
-            text = { Text("Edit Details") },
-            leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+        AppThemedDropdownItem(
+            text = "Edit Details",
+            leadingIcon = Icons.Default.Edit,
+            leadingIconTint = MaterialTheme.colorScheme.primary,
             onClick = {
                 onDismiss()
                 onEdit()
             }
         )
         if (showPinOption) {
-            DropdownMenuItem(
-                text = { Text(if (isPinned) "Unpin from Top" else "Pin to Top") },
-                leadingIcon = { Icon(Icons.Default.PushPin, contentDescription = null, tint = BrandAmber) },
+            AppThemedDropdownItem(
+                text = if (isPinned) "Unpin from Top" else "Pin to Top",
+                leadingIcon = Icons.Default.PushPin,
+                leadingIconTint = BrandAmber,
                 onClick = {
                     onTogglePin()
                     onDismiss()
                 }
             )
         }
-        DropdownMenuItem(
-            text = { Text("Delete Entry", color = MaterialTheme.colorScheme.error) },
-            leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+        AppThemedDropdownDivider()
+        AppThemedDropdownItem(
+            text = "Delete Entry",
+            leadingIcon = Icons.Default.Delete,
+            isDestructive = true,
             onClick = { showDeleteConfirm = true }
         )
     }

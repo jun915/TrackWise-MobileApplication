@@ -810,34 +810,38 @@ fun MoneyTrackerHomeView(
                                     onLongClick = { menuTargetLog = log }
                                 )
 
-                                DropdownMenu(
+                                AppThemedDropdownMenu(
                                     expanded = menuTargetLog?.id == log.id,
                                     onDismissRequest = { menuTargetLog = null }
                                 ) {
-                                    DropdownMenuItem(
-                                        text = { Text("Edit Transaction") },
+                                    AppThemedDropdownItem(
+                                        text = "Edit Transaction",
+                                        leadingIcon = Icons.Default.Edit,
+                                        leadingIconTint = MaterialTheme.colorScheme.primary,
                                         onClick = {
                                             menuTargetLog = null
                                             onEditLog(log)
-                                        },
-                                        leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null, tint = MaterialTheme.colorScheme.primary) }
+                                        }
                                     )
-                                    DropdownMenuItem(
-                                        text = { Text(if (isPinned) "Unpin from Top" else "Pin to Top") },
+                                    AppThemedDropdownItem(
+                                        text = if (isPinned) "Unpin from Top" else "Pin to Top",
+                                        leadingIcon = Icons.Default.PushPin,
+                                        leadingIconTint = Color(0xFFF59E0B),
                                         onClick = {
                                             menuTargetLog = null
                                             onTogglePinLog(log.id)
-                                        },
-                                        leadingIcon = { Icon(Icons.Default.PushPin, contentDescription = null, tint = Color(0xFFF59E0B)) }
+                                        }
                                     )
-                                    DropdownMenuItem(
-                                        text = { Text("Delete Transaction", color = MaterialTheme.colorScheme.error) },
+                                    AppThemedDropdownDivider()
+                                    AppThemedDropdownItem(
+                                        text = "Delete Transaction",
+                                        leadingIcon = Icons.Default.Delete,
+                                        isDestructive = true,
                                         onClick = {
                                             val target = log
                                             menuTargetLog = null
                                             onDeleteLog(target)
-                                        },
-                                        leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) }
+                                        }
                                     )
                                 }
                             }
@@ -1487,7 +1491,7 @@ fun NetWorthAddSheet(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(44.dp)
+                                .heightIn(min = 44.dp)
                                 .background(color, RoundedCornerShape(22.dp))
                                 .clickable { type = typeKey },
                             contentAlignment = Alignment.Center
@@ -1516,45 +1520,31 @@ fun NetWorthAddSheet(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Box(modifier = Modifier.fillMaxWidth()) {
-                        OutlinedTextField(
-                            value = selectedCategory,
-                            onValueChange = {},
-                            readOnly = true,
-                            enabled = false,
-                            colors = OutlinedTextFieldDefaults.colors(
-                                disabledTextColor = MaterialTheme.colorScheme.onSurface,
-                                disabledBorderColor = MaterialTheme.colorScheme.outline,
-                                disabledLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                disabledTrailingIconColor = MaterialTheme.colorScheme.onSurface
-                            ),
-                            trailingIcon = {
-                                Icon(Icons.Default.ArrowDropDown, contentDescription = "Select Category")
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp)
-                        )
-                        Box(
-                            modifier = Modifier
-                                .matchParentSize()
-                                .clickable { dropdownExpanded = true }
-                        )
-                        DropdownMenu(
+                        AppDropdownTriggerField(
+                            valueText = selectedCategory,
                             expanded = dropdownExpanded,
-                            onDismissRequest = { dropdownExpanded = false },
-                            modifier = Modifier
-                                .widthIn(max = 260.dp)
-                                .background(MaterialTheme.colorScheme.surface)
-                        ) {
-                            categoryOptions.forEach { option ->
-                                DropdownMenuItem(
-                                    text = { Text(option, color = MaterialTheme.colorScheme.onSurface) },
-                                    onClick = {
-                                        selectedCategory = option
-                                        dropdownExpanded = false
-                                    }
+                            leadingIcon = FinanceCategoryDefaults.getCategoryIcon(selectedCategory),
+                            leadingIconTint = MaterialTheme.colorScheme.primary,
+                            onClick = { dropdownExpanded = true }
+                        )
+                        AppThemedSelectorSheet(
+                            visible = dropdownExpanded,
+                            title = "Select Category",
+                            subtitle = "Pick a category or choose Others to enter a custom name",
+                            headerIcon = AppSectionIcons.NetWorth,
+                            options = categoryOptions.map { option ->
+                                AppDropdownOption(
+                                    value = option,
+                                    label = option,
+                                    icon = FinanceCategoryDefaults.getCategoryIcon(option),
+                                    iconTint = MaterialTheme.colorScheme.primary
                                 )
-                            }
-                        }
+                            },
+                            selectedValue = selectedCategory,
+                            onSelect = { selectedCategory = it },
+                            onDismiss = { dropdownExpanded = false },
+                            searchPlaceholder = "Search categories..."
+                        )
                     }
 
                     if (selectedCategory == "Others") {
@@ -1599,7 +1589,7 @@ fun NetWorthAddSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .safeBottomActionBarPadding(extraBottom = APP_SAFE_BOTTOM_GAP, liftWithKeyboard = true)
-                        .height(50.dp),
+                        .heightIn(min = 50.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEC4899)),
                     shape = RoundedCornerShape(25.dp)
                 ) {
@@ -1922,7 +1912,7 @@ fun FinanceAddSheet(
                                             shape = RoundedCornerShape(8.dp),
                                             modifier = Modifier
                                                 .weight(weight)
-                                                .height(48.dp)
+                                                .heightIn(min = 48.dp)
                                                 .clickable {
                                                     when (btn) {
                                                         "DATE" -> {
@@ -2146,7 +2136,7 @@ fun FinanceCategorySettingsSheet(
                     .fillMaxWidth()
                     .padding(start = 16.dp, end = 16.dp, top = 12.dp)
                     .safeBottomActionBarPadding(extraBottom = APP_SAFE_BOTTOM_GAP, liftWithKeyboard = true)
-                    .height(48.dp)
+                    .heightIn(min = 48.dp)
             ) {
                 Icon(Icons.Default.Add, contentDescription = null, tint = Color.Black)
                 Spacer(modifier = Modifier.width(8.dp))
@@ -2156,16 +2146,51 @@ fun FinanceCategorySettingsSheet(
 
         // Add Category Dialog
         if (showAddCategoryDialog) {
+            var newCategoryIconKey by remember(showAddCategoryDialog) { mutableStateOf("vec:fin_cash") }
             AlertDialog(
                 onDismissRequest = { showAddCategoryDialog = false },
-                title = { Text("Add New Category", fontWeight = FontWeight.Bold) },
+                containerColor = MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(22.dp),
+                title = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        SectionIconBadge(
+                            icon = FinanceCategoryDefaults.getCategoryIcon(newCategoryIconKey),
+                            tint = Color(0xFFF59E0B),
+                            size = 36.dp,
+                            isActive = true
+                        )
+                        Text("Add New Category", fontWeight = FontWeight.Bold)
+                    }
+                },
                 text = {
-                    OutlinedTextField(
-                        value = newCategoryName,
-                        onValueChange = { newCategoryName = it },
-                        label = { Text("Category Name") },
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        OutlinedTextField(
+                            value = newCategoryName,
+                            onValueChange = { newCategoryName = it },
+                            label = { Text("Category Name") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Text(
+                            text = "Choose Category Icon",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        CuratedSectionIconPicker(
+                            domain = IconPickerDomain.FINANCE,
+                            selectedIcon = newCategoryIconKey,
+                            onIconSelected = { newCategoryIconKey = it },
+                            accentColor = Color(0xFFF59E0B),
+                            externalSearchQuery = newCategoryName,
+                            showInternalSearch = false,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                 },
                 confirmButton = {
                     TextButton(onClick = {
@@ -2174,7 +2199,7 @@ fun FinanceCategorySettingsSheet(
                                 id = "custom_${System.currentTimeMillis()}",
                                 name = newCategoryName,
                                 type = activeTab,
-                                iconKey = "others"
+                                iconKey = newCategoryIconKey
                             )
                             currentCategories.add(newCat)
                             FinanceCategoryDefaults.saveCategories(context)
@@ -2406,7 +2431,7 @@ fun RecurringTransactionsScreen(
                         .fillMaxWidth()
                         .padding(start = 16.dp, end = 16.dp, top = 12.dp)
                         .safeBottomActionBarPadding(extraBottom = APP_SAFE_BOTTOM_GAP, liftWithKeyboard = false)
-                        .height(50.dp)
+                        .heightIn(min = 50.dp)
                 ) {
                     Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(20.dp))
                     Spacer(modifier = Modifier.width(6.dp))
@@ -3202,29 +3227,33 @@ fun NetWorthItemRow(
                 )
             }
 
-            DropdownMenu(
+            AppThemedDropdownMenu(
                 expanded = showMenu,
                 onDismissRequest = { showMenu = false }
             ) {
-                DropdownMenuItem(
-                    text = { Text("Edit Details") },
-                    leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
+                AppThemedDropdownItem(
+                    text = "Edit Details",
+                    leadingIcon = Icons.Default.Edit,
+                    leadingIconTint = MaterialTheme.colorScheme.primary,
                     onClick = {
                         showMenu = false
                         onEdit()
                     }
                 )
-                DropdownMenuItem(
-                    text = { Text(if (isPinned) "Unpin from Top" else "Pin to Top") },
-                    leadingIcon = { Icon(Icons.Default.PushPin, contentDescription = null, tint = BrandAmber) },
+                AppThemedDropdownItem(
+                    text = if (isPinned) "Unpin from Top" else "Pin to Top",
+                    leadingIcon = Icons.Default.PushPin,
+                    leadingIconTint = BrandAmber,
                     onClick = {
                         showMenu = false
                         onTogglePin()
                     }
                 )
-                DropdownMenuItem(
-                    text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
-                    leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                AppThemedDropdownDivider()
+                AppThemedDropdownItem(
+                    text = "Delete",
+                    leadingIcon = Icons.Default.Delete,
+                    isDestructive = true,
                     onClick = {
                         showMenu = false
                         onDelete()

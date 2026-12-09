@@ -64,6 +64,16 @@ val MIGRATION_20_21 = object : Migration(20, 21) {
     }
 }
 
+val MIGRATION_22_23 = object : Migration(22, 23) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        try {
+            db.execSQL("ALTER TABLE birthdays ADD COLUMN customIcon TEXT")
+        } catch (e: Exception) {
+            // Column may already exist
+        }
+    }
+}
+
 @Database(
     entities = [
         UserEntity::class,
@@ -90,7 +100,7 @@ val MIGRATION_20_21 = object : Migration(20, 21) {
         NoteEntity::class,
         StockTradeEntity::class
     ],
-    version = 22,
+    version = 23,
     exportSchema = false
 )
 abstract class TrackWiseDatabase : RoomDatabase() {
@@ -113,7 +123,8 @@ abstract class TrackWiseDatabase : RoomDatabase() {
                     MIGRATION_17_18, 
                     MIGRATION_18_19,
                     MIGRATION_19_20,
-                    MIGRATION_20_21
+                    MIGRATION_20_21,
+                    MIGRATION_22_23
                 )
                 .fallbackToDestructiveMigration()
                 .fallbackToDestructiveMigrationOnDowngrade()

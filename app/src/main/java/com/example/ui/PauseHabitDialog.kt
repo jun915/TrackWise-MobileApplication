@@ -500,7 +500,7 @@ fun PauseHabitDialog(
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = BrandGreen),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(48.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("pause_dialog_resume_now_button")
                         ) {
                             Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
@@ -542,7 +542,7 @@ fun PauseHabitDialog(
                                 shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(48.dp)
+                                    .heightIn(min = 48.dp)
                                     .testTag("pause_habit_cancel_button")
                             ) {
                                 Text("Cancel", fontWeight = FontWeight.SemiBold)
@@ -561,7 +561,7 @@ fun PauseHabitDialog(
                                 shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier
                                     .weight(1.5f)
-                                    .height(48.dp)
+                                    .heightIn(min = 48.dp)
                                     .testTag("pause_habit_confirm_button")
                             ) {
                                 Icon(Icons.Default.Pause, contentDescription = null, modifier = Modifier.size(18.dp))

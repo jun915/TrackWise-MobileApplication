@@ -338,36 +338,24 @@ fun HabitDetailScreen(
                         )
                     }
 
-                    DropdownMenu(
+                    AppThemedDropdownMenu(
                         expanded = showMenu,
                         onDismissRequest = { showMenu = false },
-                        modifier = Modifier
-                            .background(Color.White, RoundedCornerShape(16.dp))
-                            .width(188.dp)
+                        minWidth = 210.dp
                     ) {
-                        DropdownMenuItem(
-                            text = { Text("Edit", color = Color.Black, fontWeight = FontWeight.Medium) },
-                            leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null, tint = Color.DarkGray) },
+                        AppThemedDropdownItem(
+                            text = "Edit Habit",
+                            leadingIcon = Icons.Default.Edit,
+                            leadingIconTint = MaterialTheme.colorScheme.primary,
                             onClick = {
                                 showMenu = false
                                 onEditHabit(habit)
                             }
                         )
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    text = if (pauseInfo != null) "Edit Pause" else "Pause Habit",
-                                    color = Color(0xFF6D28D9),
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    Icons.Default.PauseCircle,
-                                    contentDescription = null,
-                                    tint = Color(0xFF6D28D9)
-                                )
-                            },
+                        AppThemedDropdownItem(
+                            text = if (pauseInfo != null) "Edit Pause" else "Pause Habit",
+                            leadingIcon = Icons.Default.PauseCircle,
+                            leadingIconTint = BrandViolet,
                             onClick = {
                                 showMenu = false
                                 showPauseDialog = true
@@ -375,21 +363,10 @@ fun HabitDetailScreen(
                             modifier = Modifier.testTag("habit_detail_pause_menu_item")
                         )
                         if (pauseInfo != null) {
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = "Resume Habit",
-                                        color = Color(0xFF059669),
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        Icons.Default.PlayArrow,
-                                        contentDescription = null,
-                                        tint = Color(0xFF059669)
-                                    )
-                                },
+                            AppThemedDropdownItem(
+                                text = "Resume Habit",
+                                leadingIcon = Icons.Default.PlayArrow,
+                                leadingIconTint = BrandGreen,
                                 onClick = {
                                     showMenu = false
                                     viewModel.resumeHabit(habit)
@@ -398,26 +375,29 @@ fun HabitDetailScreen(
                                 modifier = Modifier.testTag("habit_detail_resume_menu_item")
                             )
                         }
-                        DropdownMenuItem(
-                            text = { Text("Background", color = Color.Black, fontWeight = FontWeight.Medium) },
-                            leadingIcon = { Icon(Icons.Default.Image, contentDescription = null, tint = Color.DarkGray) },
+                        AppThemedDropdownItem(
+                            text = "Background",
+                            leadingIcon = Icons.Default.Image,
+                            leadingIconTint = BrandCyan,
                             onClick = {
                                 showMenu = false
                                 showBgSelectorDialog = true
                             }
                         )
-                        DropdownMenuItem(
-                            text = { Text("Archive", color = Color.Black, fontWeight = FontWeight.Medium) },
-                            leadingIcon = { Icon(Icons.Default.Archive, contentDescription = null, tint = Color.DarkGray) },
+                        AppThemedDropdownItem(
+                            text = "Archive",
+                            leadingIcon = AppSectionIcons.Archive,
+                            leadingIconTint = MaterialTheme.colorScheme.onSurfaceVariant,
                             onClick = {
                                 showMenu = false
                                 Toast.makeText(context, "Habit archived", Toast.LENGTH_SHORT).show()
                             }
                         )
-                        HorizontalDivider(color = Color.LightGray.copy(alpha = 0.5f))
-                        DropdownMenuItem(
-                            text = { Text("Delete", color = Color.Red, fontWeight = FontWeight.Bold) },
-                            leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = Color.Red) },
+                        AppThemedDropdownDivider()
+                        AppThemedDropdownItem(
+                            text = "Delete",
+                            leadingIcon = Icons.Default.Delete,
+                            isDestructive = true,
                             onClick = {
                                 showMenu = false
                                 showDeleteConfirm = true
@@ -660,7 +640,7 @@ fun HabitDetailScreen(
                                         border = BorderStroke(1.dp, Color(0xFFDDD6FE)),
                                         modifier = Modifier
                                             .weight(1f)
-                                            .height(48.dp)
+                                            .heightIn(min = 48.dp)
                                             .testTag("habit_detail_edit_pause_button")
                                     ) {
                                         Text(
@@ -681,7 +661,7 @@ fun HabitDetailScreen(
                                         ),
                                         modifier = Modifier
                                             .weight(1f)
-                                            .height(48.dp)
+                                            .heightIn(min = 48.dp)
                                             .testTag("habit_detail_resume_button")
                                     ) {
                                         Icon(

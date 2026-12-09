@@ -237,7 +237,7 @@ fun HealthGoalsEditSheet(
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(50.dp)
+                .heightIn(min = 50.dp)
                 .testTag("goals_save_button")
         ) {
             Text("Save Goals", fontWeight = FontWeight.Bold, color = Color.White)
@@ -333,7 +333,7 @@ fun WeightLogSheet(
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(50.dp)
+                .heightIn(min = 50.dp)
                 .testTag("sheet_weight_save")
         ) {
             Text(if (editing == null) "Save Weight" else "Update Weight", fontWeight = FontWeight.Bold, color = Color.White)
@@ -601,7 +601,7 @@ fun VitalLogSheet(
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(50.dp)
+                .heightIn(min = 50.dp)
                 .testTag("sheet_vital_save")
         ) {
             Text(if (editing == null) "Save Vital" else "Update Vital", fontWeight = FontWeight.Bold, color = Color.White)
@@ -750,7 +750,7 @@ fun ExerciseLogSheet(
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(50.dp)
+                .heightIn(min = 50.dp)
                 .testTag("sheet_exercise_save")
         ) {
             Text(if (editing == null) "Save Workout" else "Update Workout", fontWeight = FontWeight.Bold, color = Color.White)
@@ -883,7 +883,7 @@ fun SleepLogSheet(
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(50.dp)
+                .heightIn(min = 50.dp)
                 .testTag("sheet_sleep_save")
         ) {
             Text(if (editing == null) "Save Sleep" else "Update Sleep", fontWeight = FontWeight.Bold, color = Color.White)
@@ -1021,7 +1021,7 @@ fun SymptomLogSheet(
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(50.dp)
+                .heightIn(min = 50.dp)
                 .testTag("sheet_symptom_save")
         ) {
             Text(if (editing == null) "Save Symptom" else "Update Symptom", fontWeight = FontWeight.Bold, color = Color.White)
@@ -1147,7 +1147,7 @@ fun MedicineLogSheet(
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(50.dp)
+                .heightIn(min = 50.dp)
                 .testTag("sheet_med_save")
         ) {
             Text(if (editing == null) "Save Medication" else "Update Medication", fontWeight = FontWeight.Bold, color = Color.White)
@@ -1278,7 +1278,7 @@ fun PeriodCycleSheet(
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(50.dp)
+                .heightIn(min = 50.dp)
                 .testTag("sheet_period_save")
         ) {
             Text(if (editing == null) "Save Cycle" else "Update Cycle", fontWeight = FontWeight.Bold, color = Color.White)

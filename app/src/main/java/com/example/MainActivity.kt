@@ -37,6 +37,14 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     private lateinit var viewModel: TrackWiseViewModel
 
+    override fun onResume() {
+        super.onResume()
+        if (::viewModel.isInitialized) {
+            viewModel.refreshNotificationHealth()
+            viewModel.refreshTasbihZikarsForCurrentPeriod()
+        }
+    }
+
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -49,6 +57,7 @@ class MainActivity : ComponentActivity() {
         val targetSubTab = intent.getIntExtra("target_sub_tab", -1)
         val targetUtilityTab = intent.getIntExtra("target_utility_tab", -1)
         val zikarId = intent.getStringExtra("zikar_id")
+        val quickAction = intent.getStringExtra(com.example.widget.TrackWiseWidgetKit.EXTRA_QUICK_ACTION)
         if (targetTab != null && ::viewModel.isInitialized) {
             viewModel.setNotificationNavigateTab(targetTab)
             if (targetSubTab != -1) {
@@ -63,6 +72,9 @@ class MainActivity : ComponentActivity() {
             }
             if (!zikarId.isNullOrBlank()) {
                 viewModel.selectTasbihZikar(zikarId)
+            }
+            if (!quickAction.isNullOrBlank()) {
+                viewModel.setPendingWidgetQuickAction(quickAction)
             }
         }
     }
@@ -92,9 +104,11 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch(Dispatchers.IO) {
             com.example.data.FinanceCategoryDefaults.loadCategories(applicationContext)
             com.example.receiver.ReminderReceiver.clearNotificationsIfNewDay(applicationContext)
+            com.example.receiver.ReminderReceiver.ensureAllNotificationChannels(applicationContext)
             com.example.receiver.ReminderReceiver.scheduleMidnightClearAlarm(applicationContext)
             com.example.receiver.ReminderReceiver.scheduleBackgroundReminderAlarm(applicationContext)
             com.example.receiver.ReminderReceiver.rescheduleAllActiveRemindersSuspend(applicationContext)
+            com.example.receiver.ReminderReceiver.checkAndTriggerNotifications(applicationContext)
         }
 
         setContent {

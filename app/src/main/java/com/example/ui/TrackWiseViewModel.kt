@@ -102,6 +102,62 @@ class TrackWiseViewModel(
         )
     }
 
+    data class FocusSessionRecord(
+        val date: String, // YYYY-MM-DD
+        val minutes: Int,
+        val timestampMs: Long
+    )
+
+    data class AnalyticsTelemetry(
+        val focusSessionsTotal: Int = 0,
+        val focusMinutesTotal: Int = 0,
+        val focusSessions: List<FocusSessionRecord> = emptyList(),
+        val tasbihLifetimeTaps: Int = 0,
+        val tasbihTargetsCompleted: Int = 0,
+        val dailyTasbihTaps: Map<String, Int> = emptyMap()
+    )
+
+    private fun readFocusSessionRecords(userId: String): List<FocusSessionRecord> {
+        if (userId.isBlank()) return emptyList()
+        val raw = getSignalPrefs().getString("focus_history_json_$userId", "") ?: ""
+        if (raw.isBlank()) return emptyList()
+        return try {
+            val arr = org.json.JSONArray(raw)
+            val list = ArrayList<FocusSessionRecord>(arr.length())
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val d = obj.optString("d", "")
+                val m = obj.optInt("m", 0)
+                val ts = obj.optLong("t", 0L)
+                if (d.isNotBlank() && m > 0) {
+                    list.add(FocusSessionRecord(date = d, minutes = m, timestampMs = ts))
+                }
+            }
+            list
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun readDailyTasbihTaps(userId: String): Map<String, Int> {
+        if (userId.isBlank()) return emptyMap()
+        val raw = getSignalPrefs().getString("tasbih_daily_taps_json_$userId", "") ?: ""
+        if (raw.isBlank()) return emptyMap()
+        return try {
+            val obj = org.json.JSONObject(raw)
+            val map = LinkedHashMap<String, Int>()
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val v = obj.optInt(k, 0)
+                if (v > 0) map[k] = v
+            }
+            map
+        } catch (_: Exception) {
+            emptyMap()
+        }
+    }
+
     private fun recordDailyPillar(userId: String, pillar: String) {
         if (userId.isBlank()) return
         val prefs = getSignalPrefs()
@@ -219,8 +275,17 @@ class TrackWiseViewModel(
     private fun recordTasbihTap(userId: String, reachedTarget: Boolean) {
         if (userId.isBlank()) return
         val prefs = getSignalPrefs()
+        val today = TrackWiseUtils.getTodayString()
+        val dailyObj = try {
+            val raw = prefs.getString("tasbih_daily_taps_json_$userId", "") ?: ""
+            if (raw.isNotBlank()) org.json.JSONObject(raw) else org.json.JSONObject()
+        } catch (_: Exception) {
+            org.json.JSONObject()
+        }
+        dailyObj.put(today, dailyObj.optInt(today, 0) + 1)
         val editor = prefs.edit()
             .putInt("tasbih_taps_$userId", prefs.getInt("tasbih_taps_$userId", 0) + 1)
+            .putString("tasbih_daily_taps_json_$userId", dailyObj.toString())
         if (reachedTarget) {
             editor.putInt("tasbih_targets_$userId", prefs.getInt("tasbih_targets_$userId", 0) + 1)
         }
@@ -232,10 +297,33 @@ class TrackWiseViewModel(
         val userId = _sessionUser.value?.id ?: return
         if (durationSeconds <= 0L) return
         val minutes = maxOf(1, (durationSeconds / 60L).toInt())
+        val today = TrackWiseUtils.getTodayString()
+        val nowMs = System.currentTimeMillis()
         val prefs = getSignalPrefs()
+        val historyArr = try {
+            val raw = prefs.getString("focus_history_json_$userId", "") ?: ""
+            if (raw.isNotBlank()) org.json.JSONArray(raw) else org.json.JSONArray()
+        } catch (_: Exception) {
+            org.json.JSONArray()
+        }
+        historyArr.put(
+            org.json.JSONObject()
+                .put("d", today)
+                .put("m", minutes)
+                .put("t", nowMs)
+        )
+        // Keep last 400 sessions so preferences remain compact and fast
+        val trimmedArr = if (historyArr.length() > 400) {
+            val next = org.json.JSONArray()
+            for (i in (historyArr.length() - 400) until historyArr.length()) {
+                next.put(historyArr.get(i))
+            }
+            next
+        } else historyArr
         prefs.edit()
             .putInt("focus_sessions_$userId", prefs.getInt("focus_sessions_$userId", 0) + 1)
             .putInt("focus_minutes_$userId", prefs.getInt("focus_minutes_$userId", 0) + minutes)
+            .putString("focus_history_json_$userId", trimmedArr.toString())
             .apply()
         recordDailyPillar(userId, "focus")
         bumpAchievementSignals()
@@ -575,6 +663,34 @@ class TrackWiseViewModel(
     private val _tasbihZikars = MutableStateFlow<List<TasbihZikarItem>>(emptyList())
     val tasbihZikars: StateFlow<List<TasbihZikarItem>> = _tasbihZikars.asStateFlow()
 
+    val analyticsTelemetry: StateFlow<AnalyticsTelemetry> = combine(
+        _sessionUser,
+        _achievementSignalVersion,
+        _tasbihZikars
+    ) { user, _, zikars ->
+        val userId = user?.id.orEmpty()
+        if (userId.isBlank()) {
+            AnalyticsTelemetry()
+        } else {
+            val prefs = getSignalPrefs()
+            val focusHistory = readFocusSessionRecords(userId)
+            val focusSessionsTotal = maxOf(prefs.getInt("focus_sessions_$userId", 0), focusHistory.size)
+            val focusMinutesTotal = maxOf(prefs.getInt("focus_minutes_$userId", 0), focusHistory.sumOf { it.minutes })
+            val persistedTaps = prefs.getInt("tasbih_taps_$userId", 0)
+            val currentSessionTaps = zikars.sumOf { it.currentCount }
+            val persistedTargets = prefs.getInt("tasbih_targets_$userId", 0)
+            val historyTargets = zikars.sumOf { it.completedPeriodKeys.size }
+            AnalyticsTelemetry(
+                focusSessionsTotal = focusSessionsTotal,
+                focusMinutesTotal = focusMinutesTotal,
+                focusSessions = focusHistory,
+                tasbihLifetimeTaps = maxOf(persistedTaps, currentSessionTaps),
+                tasbihTargetsCompleted = maxOf(persistedTargets, historyTargets),
+                dailyTasbihTaps = readDailyTasbihTaps(userId)
+            )
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AnalyticsTelemetry())
+
     private val _selectedTasbihZikarId = MutableStateFlow<String?>(null)
     val selectedTasbihZikarId: StateFlow<String?> = _selectedTasbihZikarId.asStateFlow()
 
@@ -583,6 +699,67 @@ class TrackWiseViewModel(
 
     fun setPendingUtilitySubTab(subTab: Int?) {
         _pendingUtilitySubTab.value = subTab
+    }
+
+    private val _pendingWidgetQuickAction = MutableStateFlow<String?>(null)
+    val pendingWidgetQuickAction: StateFlow<String?> = _pendingWidgetQuickAction.asStateFlow()
+
+    fun setPendingWidgetQuickAction(action: String?) {
+        _pendingWidgetQuickAction.value = action
+    }
+
+    private val _pendingStockMarketTab = MutableStateFlow<Int?>(null)
+    val pendingStockMarketTab: StateFlow<Int?> = _pendingStockMarketTab.asStateFlow()
+
+    fun setPendingStockMarketTab(tab: Int?) {
+        _pendingStockMarketTab.value = tab
+    }
+
+    private val _triggerAddWishlist = MutableStateFlow(false)
+    val triggerAddWishlist: StateFlow<Boolean> = _triggerAddWishlist.asStateFlow()
+
+    fun requestAddWishlist() {
+        _triggerAddWishlist.value = true
+    }
+
+    fun consumeAddWishlist() {
+        _triggerAddWishlist.value = false
+    }
+
+    private val _triggerAddGrocery = MutableStateFlow(false)
+    val triggerAddGrocery: StateFlow<Boolean> = _triggerAddGrocery.asStateFlow()
+
+    fun requestAddGrocery() {
+        _triggerAddGrocery.value = true
+    }
+
+    fun consumeAddGrocery() {
+        _triggerAddGrocery.value = false
+    }
+
+    private val _dashboardHiddenCards = MutableStateFlow<Set<String>>(loadDashboardHiddenCards())
+    val dashboardHiddenCards: StateFlow<Set<String>> = _dashboardHiddenCards.asStateFlow()
+
+    private fun loadDashboardHiddenCards(): Set<String> {
+        val prefs = getApplication<Application>().getSharedPreferences("trackwise_session", Context.MODE_PRIVATE)
+        val uid = prefs.getString("saved_user_id", "guest") ?: "guest"
+        return prefs.getStringSet("dashboard_hidden_cards_$uid", emptySet())?.toSet() ?: emptySet()
+    }
+
+    fun toggleDashboardCardVisibility(cardId: String) {
+        val current = _dashboardHiddenCards.value.toMutableSet()
+        if (current.contains(cardId)) current.remove(cardId) else current.add(cardId)
+        _dashboardHiddenCards.value = current.toSet()
+        val prefs = getApplication<Application>().getSharedPreferences("trackwise_session", Context.MODE_PRIVATE)
+        val uid = _sessionUser.value?.id ?: prefs.getString("saved_user_id", "guest") ?: "guest"
+        prefs.edit().putStringSet("dashboard_hidden_cards_$uid", current.toSet()).apply()
+    }
+
+    fun resetDashboardCards() {
+        _dashboardHiddenCards.value = emptySet()
+        val prefs = getApplication<Application>().getSharedPreferences("trackwise_session", Context.MODE_PRIVATE)
+        val uid = _sessionUser.value?.id ?: prefs.getString("saved_user_id", "guest") ?: "guest"
+        prefs.edit().remove("dashboard_hidden_cards_$uid").apply()
     }
 
     fun refreshTasbihZikarsForCurrentPeriod() {
@@ -616,6 +793,8 @@ class TrackWiseViewModel(
         }
         _tasbihZikars.value = current
         TasbihZikarStore.saveZikars(ctx, current)
+        com.example.receiver.NotificationSchedulerHelper.clearDedupKeysWithPrefix(ctx, "zikar-${normalized.id}-")
+        com.example.receiver.NotificationSchedulerHelper.scheduleZikarReminder(ctx, normalized)
         selectTasbihZikar(normalized.id)
     }
 
@@ -624,6 +803,7 @@ class TrackWiseViewModel(
         val updated = _tasbihZikars.value.filterNot { it.id == id }
         _tasbihZikars.value = updated
         TasbihZikarStore.saveZikars(ctx, updated)
+        com.example.receiver.NotificationSchedulerHelper.cancelZikarReminder(ctx, id)
         if (_selectedTasbihZikarId.value == id) {
             selectTasbihZikar(null)
         }
@@ -827,30 +1007,7 @@ class TrackWiseViewModel(
             delay(500L)
             try {
                 val context = getApplication<Application>().applicationContext
-                val appWidgetManager = android.appwidget.AppWidgetManager.getInstance(context)
-
-                // Only broadcast when widgets are actually placed on the home screen
-                val summaryIds = appWidgetManager.getAppWidgetIds(
-                    android.content.ComponentName(context, com.example.widget.TrackWiseWidgetProvider::class.java)
-                )
-                if (summaryIds.isNotEmpty()) {
-                    val summaryIntent = android.content.Intent(context, com.example.widget.TrackWiseWidgetProvider::class.java).apply {
-                        action = android.appwidget.AppWidgetManager.ACTION_APPWIDGET_UPDATE
-                        putExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_IDS, summaryIds)
-                    }
-                    context.sendBroadcast(summaryIntent)
-                }
-
-                val analyticsIds = appWidgetManager.getAppWidgetIds(
-                    android.content.ComponentName(context, com.example.widget.TrackWiseAnalyticsWidgetProvider::class.java)
-                )
-                if (analyticsIds.isNotEmpty()) {
-                    val analyticsIntent = android.content.Intent(context, com.example.widget.TrackWiseAnalyticsWidgetProvider::class.java).apply {
-                        action = android.appwidget.AppWidgetManager.ACTION_APPWIDGET_UPDATE
-                        putExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_IDS, analyticsIds)
-                    }
-                    context.sendBroadcast(analyticsIntent)
-                }
+                com.example.widget.TrackWiseWidgetUpdater.refreshAllWidgets(context)
             } catch (e: Exception) {
                 e.printStackTrace()
             }
@@ -922,6 +1079,12 @@ class TrackWiseViewModel(
 
     private val _notificationSnoozeMinutes = MutableStateFlow(10)
     val notificationSnoozeMinutes: StateFlow<Int> = _notificationSnoozeMinutes.asStateFlow()
+
+    private val _notificationHealth = MutableStateFlow(com.example.receiver.NotificationHealthStatus())
+    val notificationHealth: StateFlow<com.example.receiver.NotificationHealthStatus> = _notificationHealth.asStateFlow()
+
+    private val _hydrationReminderConfig = MutableStateFlow(com.example.receiver.HydrationReminderConfig())
+    val hydrationReminderConfig: StateFlow<com.example.receiver.HydrationReminderConfig> = _hydrationReminderConfig.asStateFlow()
 
     private val _pendingImportPreview = MutableStateFlow<BackupImportPreview?>(null)
     val pendingImportPreview: StateFlow<BackupImportPreview?> = _pendingImportPreview.asStateFlow()
@@ -1322,6 +1485,42 @@ class TrackWiseViewModel(
             current.add(toIndex, item)
             setBottomBarTabs(current)
         }
+    }
+
+    fun toggleTabInBottomBar(tabId: String): Boolean {
+        val current = _bottomBarTabIds.value.toMutableList()
+        return if (current.contains(tabId)) {
+            if (current.size > 2) {
+                current.remove(tabId)
+                setBottomBarTabs(current)
+                true
+            } else {
+                false
+            }
+        } else {
+            if (current.size < 4) {
+                current.add(tabId)
+                setBottomBarTabs(current)
+                true
+            } else {
+                false
+            }
+        }
+    }
+
+    fun swapLastTabInBottomBar(newTabId: String) {
+        val current = _bottomBarTabIds.value.toMutableList()
+        if (current.contains(newTabId) || current.isEmpty()) return
+        if (current.size < 4) {
+            current.add(newTabId)
+        } else {
+            current[current.lastIndex] = newTabId
+        }
+        setBottomBarTabs(current)
+    }
+
+    fun resetBottomBarTabs() {
+        setBottomBarTabs(listOf("dashboard", "tasks", "habits", "countdown"))
     }
 
     fun deleteFolderPermanently(folder: String) {
@@ -2027,6 +2226,9 @@ class TrackWiseViewModel(
         val saved = note.copy(updatedAt = now)
         viewModelScope.launch(Dispatchers.IO) {
             repository.insertNote(saved)
+            val ctx = getApplication<Application>().applicationContext
+            com.example.receiver.NotificationSchedulerHelper.clearDedupKeysWithPrefix(ctx, "note-${saved.id}-")
+            com.example.receiver.NotificationSchedulerHelper.scheduleNoteReminder(ctx, saved)
             recordDailyPillar(note.userId, "notes")
             if (Calendar.getInstance().get(Calendar.HOUR_OF_DAY) >= 22) {
                 recordLateNightNote(note.userId)
@@ -2041,6 +2243,8 @@ class TrackWiseViewModel(
         val saved = note.copy(updatedAt = now)
         viewModelScope.launch(Dispatchers.IO) {
             repository.insertNote(saved)
+            val ctx = getApplication<Application>().applicationContext
+            com.example.receiver.NotificationSchedulerHelper.scheduleNoteReminder(ctx, saved)
             recordDailyPillar(note.userId, "notes")
             if (Calendar.getInstance().get(Calendar.HOUR_OF_DAY) >= 22) {
                 recordLateNightNote(note.userId)
@@ -2087,6 +2291,10 @@ class TrackWiseViewModel(
 
     fun deleteNote(noteId: String) {
         viewModelScope.launch(Dispatchers.IO) {
+            com.example.receiver.NotificationSchedulerHelper.cancelNoteReminder(
+                getApplication<Application>().applicationContext,
+                noteId
+            )
             repository.deleteNote(noteId)
             if (_activeNoteToEdit.value?.id == noteId) {
                 _activeNoteToEdit.value = null
@@ -2462,6 +2670,7 @@ class TrackWiseViewModel(
         _appFontSize.value = size
         val prefs = getApplication<Application>().getSharedPreferences("trackwise_session", Context.MODE_PRIVATE)
         prefs.edit().putString("app_font_size", size).apply()
+        com.example.widget.TrackWiseWidgetUpdater.refreshAllWidgets(getApplication())
     }
 
     fun setAppFontStyle(style: String) {
@@ -2686,6 +2895,17 @@ class TrackWiseViewModel(
         _taskToEdit.value = null
     }
 
+    private val _subtaskTargetTask = MutableStateFlow<TaskEntity?>(null)
+    val subtaskTargetTask: StateFlow<TaskEntity?> = _subtaskTargetTask.asStateFlow()
+
+    fun openAddSubtaskSheet(task: TaskEntity) {
+        _subtaskTargetTask.value = task
+    }
+
+    fun closeAddSubtaskSheet() {
+        _subtaskTargetTask.value = null
+    }
+
     fun addTask(
         title: String,
         description: String,
@@ -2712,6 +2932,13 @@ class TrackWiseViewModel(
                 "medium" -> 30
                 else -> 15
             }
+            val effectiveRemTime = reminderTime?.takeIf { it.isNotBlank() } ?: dueTime?.takeIf { it.isNotBlank() }
+            val effectiveRemindMe = !effectiveRemTime.isNullOrBlank()
+            val effectiveRemDate = when {
+                !effectiveRemindMe -> null
+                !reminderDate.isNullOrBlank() -> reminderDate
+                else -> "On the day (At time of event)"
+            }
             val task = TaskEntity(
                 id = "task-${System.currentTimeMillis()}",
                 userId = user.id,
@@ -2723,7 +2950,7 @@ class TrackWiseViewModel(
                 completed = false,
                 points = taskPoints,
                 subtasksJson = subtasksJson,
-                reminderTime = reminderTime,
+                reminderTime = effectiveRemTime,
                 repeatType = repeatType,
                 customRepeatValue = customRepeatValue,
                 customRepeatUnit = customRepeatUnit,
@@ -2732,12 +2959,13 @@ class TrackWiseViewModel(
                 endDate = endDate,
                 notes = notes,
                 dueTime = dueTime,
-                remindMe = reminderTime != null,
-                reminderDate = reminderDate ?: (if (reminderTime != null) deadline else null)
+                remindMe = effectiveRemindMe,
+                reminderDate = effectiveRemDate
             )
             repository.insertTask(task)
             val context = getApplication<Application>().applicationContext
             if (task.remindMe && !task.completed) {
+                com.example.receiver.NotificationSchedulerHelper.clearDedupKeysWithPrefix(context, "task-${task.id}-")
                 com.example.receiver.ReminderReceiver.scheduleTaskReminder(context, task)
             }
             triggerFakeSync()
@@ -3288,7 +3516,8 @@ class TrackWiseViewModel(
         customFontStyle: String? = null,
         reminderOptions: String? = null,
         repeatPattern: String? = null,
-        countingMode: String? = null
+        countingMode: String? = null,
+        customIcon: String? = null
     ) {
         val user = _sessionUser.value ?: return
         val finalName = formatOccasionName(name, category)
@@ -3309,15 +3538,22 @@ class TrackWiseViewModel(
                 customFontStyle = customFontStyle,
                 reminderOptions = reminderOptions,
                 repeatPattern = repeatPattern,
-                countingMode = countingMode
+                countingMode = countingMode,
+                customIcon = customIcon
             )
             repository.insertBirthday(birthday)
+            val ctx = getApplication<Application>().applicationContext
+            com.example.receiver.NotificationSchedulerHelper.scheduleOccasionReminder(ctx, birthday)
             triggerFakeSync()
         }
     }
 
     fun deleteBirthday(birthdayId: String) {
         viewModelScope.launch(Dispatchers.IO) {
+            com.example.receiver.NotificationSchedulerHelper.cancelOccasionReminder(
+                getApplication<Application>().applicationContext,
+                birthdayId
+            )
             repository.deleteBirthday(birthdayId)
             triggerFakeSync()
         }
@@ -3326,7 +3562,11 @@ class TrackWiseViewModel(
     fun updateBirthday(birthday: BirthdayEntity) {
         val formattedName = formatOccasionName(birthday.name, birthday.category)
         viewModelScope.launch(Dispatchers.IO) {
-            repository.insertBirthday(birthday.copy(name = formattedName))
+            val saved = birthday.copy(name = formattedName)
+            repository.insertBirthday(saved)
+            val ctx = getApplication<Application>().applicationContext
+            com.example.receiver.NotificationSchedulerHelper.clearDedupKeysWithPrefix(ctx, "bday-${saved.id}-")
+            com.example.receiver.NotificationSchedulerHelper.scheduleOccasionReminder(ctx, saved)
             triggerFakeSync()
         }
     }
@@ -3431,6 +3671,8 @@ class TrackWiseViewModel(
                 reminderTime = reminderTime
             )
             repository.insertWishItem(item)
+            val ctx = getApplication<Application>().applicationContext
+            com.example.receiver.NotificationSchedulerHelper.scheduleWishlistReminder(ctx, item)
             triggerFakeSync()
         }
     }
@@ -3439,9 +3681,13 @@ class TrackWiseViewModel(
         viewModelScope.launch(Dispatchers.IO) {
             val updated = item.copy(purchased = !item.purchased)
             repository.insertWishItem(updated)
+            val ctx = getApplication<Application>().applicationContext
             if (updated.purchased) {
                 playTaskCompletionSound()
                 autoDismissNotification(item.id, item.title)
+                com.example.receiver.NotificationSchedulerHelper.cancelWishlistReminder(ctx, updated.id)
+            } else {
+                com.example.receiver.NotificationSchedulerHelper.scheduleWishlistReminder(ctx, updated)
             }
             triggerFakeSync()
         }
@@ -3449,6 +3695,10 @@ class TrackWiseViewModel(
 
     fun deleteWishItem(itemId: String) {
         viewModelScope.launch(Dispatchers.IO) {
+            com.example.receiver.NotificationSchedulerHelper.cancelWishlistReminder(
+                getApplication<Application>().applicationContext,
+                itemId
+            )
             repository.deleteWishItem(itemId)
             triggerFakeSync()
         }
@@ -4136,6 +4386,10 @@ class TrackWiseViewModel(
                 repeatDaysJson = TrackWiseUtils.serializeStringList(repeatDays)
             )
             repository.insertAlarm(alarm)
+            com.example.receiver.NotificationSchedulerHelper.scheduleAlarmReminder(
+                getApplication<Application>().applicationContext,
+                alarm
+            )
             triggerFakeSync()
         }
     }
@@ -4144,12 +4398,23 @@ class TrackWiseViewModel(
         viewModelScope.launch(Dispatchers.IO) {
             val updated = alarm.copy(isEnabled = !alarm.isEnabled, snoozeCount = 0)
             repository.insertAlarm(updated)
+            val ctx = getApplication<Application>().applicationContext
+            if (updated.isEnabled) {
+                com.example.receiver.NotificationSchedulerHelper.clearDedupKeysWithPrefix(ctx, "alarm-${updated.id}-")
+                com.example.receiver.NotificationSchedulerHelper.scheduleAlarmReminder(ctx, updated)
+            } else {
+                com.example.receiver.NotificationSchedulerHelper.cancelAlarmReminder(ctx, updated.id)
+            }
             triggerFakeSync()
         }
     }
 
     fun deleteAlarm(alarmId: String) {
         viewModelScope.launch(Dispatchers.IO) {
+            com.example.receiver.NotificationSchedulerHelper.cancelAlarmReminder(
+                getApplication<Application>().applicationContext,
+                alarmId
+            )
             repository.deleteAlarm(alarmId)
             triggerFakeSync()
         }
@@ -4170,15 +4435,23 @@ class TrackWiseViewModel(
                 snoozeCount = alarm.snoozeCount + 1
             )
             repository.insertAlarm(updated)
+            val ctx = getApplication<Application>().applicationContext
+            com.example.receiver.NotificationSchedulerHelper.clearDedupKeysWithPrefix(ctx, "alarm-${updated.id}-")
+            com.example.receiver.NotificationSchedulerHelper.scheduleAlarmReminder(ctx, updated)
             triggerFakeSync()
         }
     }
 
     fun dismissAlarm(alarm: AlarmEntity) {
         viewModelScope.launch(Dispatchers.IO) {
-            // Turn off alarm or keep enabled but reset snooze count
             val updated = alarm.copy(snoozeCount = 0)
             repository.insertAlarm(updated)
+            val ctx = getApplication<Application>().applicationContext
+            if (updated.isEnabled) {
+                com.example.receiver.NotificationSchedulerHelper.scheduleAlarmReminder(ctx, updated)
+            } else {
+                com.example.receiver.NotificationSchedulerHelper.cancelAlarmReminder(ctx, updated.id)
+            }
             triggerFakeSync()
         }
     }
@@ -4483,6 +4756,93 @@ class TrackWiseViewModel(
         }
     }
 
+    fun sendDelayedBackgroundTestAlarm() {
+        val context = getApplication<Application>().applicationContext
+        val scheduled = com.example.receiver.NotificationSchedulerHelper.scheduleDelayedTestAlarm(context, 5)
+        if (scheduled) {
+            _successMessage.value = "5-second background alarm scheduled! You can lock your phone or leave the app to verify delivery."
+        } else {
+            _authError.value = "Could not schedule background test alarm."
+        }
+    }
+
+    fun refreshNotificationHealth() {
+        val context = getApplication<Application>().applicationContext
+        viewModelScope.launch(Dispatchers.IO) {
+            val (total, bySection) = com.example.receiver.ReminderReceiver.rescheduleAllActiveRemindersDetailed(context)
+            _notificationHealth.value = com.example.receiver.NotificationSchedulerHelper.inspectNotificationHealth(
+                context = context,
+                scheduledTotal = total,
+                sectionSummary = bySection
+            )
+            _hydrationReminderConfig.value = com.example.receiver.NotificationSchedulerHelper.loadHydrationConfig(context)
+        }
+    }
+
+    fun rescheduleAllNotificationsNow() {
+        val context = getApplication<Application>().applicationContext
+        viewModelScope.launch(Dispatchers.IO) {
+            com.example.receiver.ReminderReceiver.ensureAllNotificationChannels(context)
+            com.example.receiver.ReminderReceiver.scheduleBackgroundReminderAlarm(context)
+            com.example.receiver.ReminderReceiver.scheduleMidnightClearAlarm(context)
+            val (total, bySection) = com.example.receiver.ReminderReceiver.rescheduleAllActiveRemindersDetailed(context)
+            com.example.receiver.ReminderReceiver.checkAndTriggerNotifications(context)
+            _notificationHealth.value = com.example.receiver.NotificationSchedulerHelper.inspectNotificationHealth(
+                context = context,
+                scheduledTotal = total,
+                sectionSummary = bySection
+            )
+            _successMessage.value = "Synced $total active alarms & reminders across all sections."
+        }
+    }
+
+    fun updateHydrationReminderConfig(
+        enabled: Boolean,
+        intervalMinutes: Int = _hydrationReminderConfig.value.intervalMinutes,
+        startTime: String = _hydrationReminderConfig.value.startTime,
+        endTime: String = _hydrationReminderConfig.value.endTime
+    ) {
+        val context = getApplication<Application>().applicationContext
+        val newConfig = com.example.receiver.HydrationReminderConfig(
+            enabled = enabled,
+            intervalMinutes = intervalMinutes.coerceIn(15, 240),
+            startTime = startTime,
+            endTime = endTime
+        )
+        com.example.receiver.NotificationSchedulerHelper.saveHydrationConfig(context, newConfig)
+        _hydrationReminderConfig.value = newConfig
+        val user = _sessionUser.value
+        if (user != null) {
+            viewModelScope.launch(Dispatchers.IO) {
+                val todayStr = TrackWiseUtils.getTodayString().take(10)
+                val existing = repository.getWaterLogForDate(user.id, todayStr)
+                val updated = if (existing != null) {
+                    existing.copy(
+                        remindersEnabled = newConfig.enabled,
+                        reminderIntervalMinutes = newConfig.intervalMinutes
+                    )
+                } else {
+                    WaterLogEntity(
+                        id = "${user.id}_$todayStr",
+                        userId = user.id,
+                        date = todayStr,
+                        glasses = 0,
+                        goal = user.waterGoalGlasses.coerceIn(1, 30),
+                        remindersEnabled = newConfig.enabled,
+                        reminderIntervalMinutes = newConfig.intervalMinutes
+                    )
+                }
+                repository.insertWaterLog(updated)
+            }
+        }
+        _successMessage.value = if (enabled) {
+            "Hydration reminders active every ${newConfig.intervalMinutes}m (${newConfig.startTime}–${newConfig.endTime})."
+        } else {
+            "Hydration reminders paused."
+        }
+        refreshNotificationHealth()
+    }
+
     // --- Different Theme Accent Action ---
     fun setAppThemeSelection(themeName: String) {
         _appThemeSelection.value = themeName
@@ -4573,15 +4933,21 @@ class TrackWiseViewModel(
 
     fun updateTask(task: TaskEntity) {
         viewModelScope.launch(Dispatchers.IO) {
-            val taskToSave = if (task.reminderTime != null && !task.remindMe) {
-                task.copy(remindMe = true)
-            } else if (task.reminderTime == null && task.remindMe) {
-                task.copy(remindMe = false)
+            val effectiveRemTime = task.reminderTime?.takeIf { it.isNotBlank() } ?: task.dueTime?.takeIf { it.isNotBlank() }
+            val taskToSave = if (!effectiveRemTime.isNullOrBlank() && !task.remindMe) {
+                task.copy(
+                    remindMe = true,
+                    reminderTime = effectiveRemTime,
+                    reminderDate = task.reminderDate?.takeIf { it.isNotBlank() } ?: "On the day (At time of event)"
+                )
+            } else if (effectiveRemTime.isNullOrBlank() && task.remindMe) {
+                task.copy(remindMe = false, reminderTime = null, reminderDate = null)
             } else {
                 task
             }
             repository.insertTask(taskToSave)
             val context = getApplication<Application>().applicationContext
+            com.example.receiver.NotificationSchedulerHelper.clearDedupKeysWithPrefix(context, "task-${taskToSave.id}-")
             if (taskToSave.remindMe && !taskToSave.completed && !taskToSave.notes.contains("[ARCHIVED]")) {
                 com.example.receiver.ReminderReceiver.scheduleTaskReminder(context, taskToSave)
             } else {
@@ -4718,6 +5084,9 @@ class TrackWiseViewModel(
     fun updateWishItem(item: WishItemEntity) {
         viewModelScope.launch(Dispatchers.IO) {
             repository.insertWishItem(item)
+            val ctx = getApplication<Application>().applicationContext
+            com.example.receiver.NotificationSchedulerHelper.clearDedupKeysWithPrefix(ctx, "wish-${item.id}-")
+            com.example.receiver.NotificationSchedulerHelper.scheduleWishlistReminder(ctx, item)
             triggerFakeSync()
         }
     }
@@ -4725,6 +5094,8 @@ class TrackWiseViewModel(
     fun insertStockTrade(trade: com.example.data.StockTradeEntity) {
         viewModelScope.launch(Dispatchers.IO) {
             repository.insertStockTrade(trade)
+            val ctx = getApplication<Application>().applicationContext
+            com.example.receiver.NotificationSchedulerHelper.rescheduleStockAlertsForTrades(ctx, listOf(trade))
             recordDailyPillar(trade.userId, "finance")
             triggerFakeSync()
         }
@@ -4747,6 +5118,9 @@ class TrackWiseViewModel(
     fun updateTabletReminder(reminder: TabletReminderEntity) {
         viewModelScope.launch(Dispatchers.IO) {
             repository.insertTabletReminder(reminder)
+            val ctx = getApplication<Application>().applicationContext
+            com.example.receiver.NotificationSchedulerHelper.clearDedupKeysWithPrefix(ctx, "tablet-${reminder.id}-")
+            com.example.receiver.ReminderReceiver.scheduleMedicineReminder(ctx, reminder)
             triggerFakeSync()
         }
     }
@@ -4807,6 +5181,9 @@ class TrackWiseViewModel(
                 repeatDaysJson = TrackWiseUtils.serializeStringList(repeatDays)
             )
             repository.insertAlarm(alarm)
+            val ctx = getApplication<Application>().applicationContext
+            com.example.receiver.NotificationSchedulerHelper.clearDedupKeysWithPrefix(ctx, "alarm-${alarm.id}-")
+            com.example.receiver.NotificationSchedulerHelper.scheduleAlarmReminder(ctx, alarm)
             triggerFakeSync()
             addNotification("Alarm Edited", "Alarm '${alarm.label}' was successfully updated.")
         }
@@ -5122,6 +5499,7 @@ class TrackWiseViewModel(
             obj.put("reminderOptions", item.reminderOptions ?: "")
             obj.put("repeatPattern", item.repeatPattern ?: "")
             obj.put("countingMode", item.countingMode ?: "")
+            obj.put("customIcon", item.customIcon ?: "")
             birthdaysArray.put(obj)
         }
         rootJson.put("birthdays", birthdaysArray)
@@ -6446,7 +6824,8 @@ class TrackWiseViewModel(
                             customFontStyle = obj.optNullableString("customFontStyle"),
                             reminderOptions = obj.optNullableString("reminderOptions"),
                             repeatPattern = obj.optNullableString("repeatPattern"),
-                            countingMode = obj.optNullableString("countingMode")
+                            countingMode = obj.optNullableString("countingMode"),
+                            customIcon = obj.optNullableString("customIcon")
                         )
                         repository.insertBirthday(entity)
                         occasionsCount++
@@ -6984,6 +7363,8 @@ class TrackWiseViewModel(
         _quietHoursEnd.value = prefs.getString(com.example.receiver.ReminderReceiver.PREF_QUIET_HOURS_END, "07:00") ?: "07:00"
         _quietHoursAllowMeds.value = prefs.getBoolean(com.example.receiver.ReminderReceiver.PREF_QUIET_HOURS_ALLOW_MEDS, true)
         _notificationSnoozeMinutes.value = prefs.getInt(com.example.receiver.ReminderReceiver.PREF_SNOOZE_MINUTES, 10).coerceIn(5, 60)
+        _hydrationReminderConfig.value = com.example.receiver.NotificationSchedulerHelper.loadHydrationConfig(application)
+        _notificationHealth.value = com.example.receiver.NotificationSchedulerHelper.inspectNotificationHealth(application)
         val savedPinnedHealth = prefs.getString("pinned_health_log_ids", "") ?: ""
         if (savedPinnedHealth.isNotBlank()) {
             _pinnedHealthLogIds.value = savedPinnedHealth.split(",").map { it.trim() }.filter { it.isNotEmpty() }

@@ -195,7 +195,7 @@ fun TasbihSubSection(viewModel: TrackWiseViewModel) {
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Icon(
-                                imageVector = Icons.Default.AllInclusive,
+                                imageVector = AppSectionIcons.Tasbih,
                                 contentDescription = "Free Counter",
                                 tint = if (isFreeSelected) Color.White else BrandViolet,
                                 modifier = Modifier.size(22.dp)
@@ -570,7 +570,7 @@ fun TasbihSubSection(viewModel: TrackWiseViewModel) {
                 },
                 modifier = Modifier
                     .weight(1f)
-                    .height(48.dp)
+                    .heightIn(min = 48.dp)
                     .testTag("tasbih_undo_button"),
                 shape = RoundedCornerShape(12.dp),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
@@ -591,7 +591,7 @@ fun TasbihSubSection(viewModel: TrackWiseViewModel) {
                 },
                 modifier = Modifier
                     .weight(1f)
-                    .height(48.dp)
+                    .heightIn(min = 48.dp)
                     .testTag("tasbih_reset_button"),
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                 shape = RoundedCornerShape(12.dp)
@@ -1421,7 +1421,7 @@ fun AddEditZikarDialog(
                             onClick = onDismiss,
                             modifier = Modifier
                                 .weight(1f)
-                                .height(48.dp),
+                                .heightIn(min = 48.dp),
                             shape = RoundedCornerShape(14.dp)
                         ) {
                             Text("Cancel")
@@ -1494,7 +1494,7 @@ fun AddEditZikarDialog(
                             },
                             modifier = Modifier
                                 .weight(1.5f)
-                                .height(48.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("save_zikar_button"),
                             colors = ButtonDefaults.buttonColors(containerColor = BrandViolet),
                             shape = RoundedCornerShape(14.dp)

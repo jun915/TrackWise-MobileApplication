@@ -2,6 +2,7 @@
 
 package com.example.ui
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -101,7 +102,7 @@ private fun HealthModuleHeader(
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .weight(1f)
-                        .height(46.dp)
+                        .heightIn(min = 46.dp)
                         .testTag(primaryTestTag)
                 ) {
                     Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color.White)
@@ -114,7 +115,7 @@ private fun HealthModuleHeader(
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .weight(1f)
-                        .height(46.dp)
+                        .heightIn(min = 46.dp)
                         .let { if (secondaryTestTag != null) it.testTag(secondaryTestTag) else it }
                 ) {
                     Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp), tint = accentColor)
@@ -147,7 +148,9 @@ fun HealthOverviewDashboard(
     onAdjustWater: (Int) -> Unit,
     onToggleMedicine: (TabletReminderEntity, String) -> Unit,
     onOpenSheet: (HealthSheetRequest) -> Unit,
-    onJumpToTab: (HealthTab) -> Unit
+    onJumpToTab: (HealthTab) -> Unit,
+    hydrationConfig: com.example.receiver.HydrationReminderConfig = com.example.receiver.HydrationReminderConfig(),
+    onUpdateHydrationReminder: (Boolean, Int) -> Unit = { _, _ -> }
 ) {
     val today = remember { TrackWiseUtils.getTodayString() }
 
@@ -191,7 +194,9 @@ fun HealthOverviewDashboard(
             glasses = summary.waterGlasses,
             goal = summary.waterGoal,
             onAdjustWater = onAdjustWater,
-            onEditGoal = { onOpenSheet(HealthSheetRequest.EditGoals) }
+            onEditGoal = { onOpenSheet(HealthSheetRequest.EditGoals) },
+            hydrationConfig = hydrationConfig,
+            onUpdateHydrationReminder = onUpdateHydrationReminder
         )
 
         // 4. Quick-Log Action Dock
@@ -415,7 +420,9 @@ private fun HydrationQuickCard(
     glasses: Int,
     goal: Int,
     onAdjustWater: (Int) -> Unit,
-    onEditGoal: () -> Unit
+    onEditGoal: () -> Unit,
+    hydrationConfig: com.example.receiver.HydrationReminderConfig = com.example.receiver.HydrationReminderConfig(),
+    onUpdateHydrationReminder: (Boolean, Int) -> Unit = { _, _ -> }
 ) {
     val safeGoal = goal.coerceAtLeast(1)
     val rawProgress = (glasses.toFloat() / safeGoal.toFloat()).coerceIn(0f, 1f)
@@ -522,7 +529,7 @@ private fun HydrationQuickCard(
                     enabled = glasses > 0,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
-                        .height(48.dp)
+                        .heightIn(min = 48.dp)
                         .testTag("water_minus_button")
                 ) {
                     Icon(Icons.Default.Remove, contentDescription = "Remove one glass", modifier = Modifier.size(18.dp))
@@ -536,12 +543,85 @@ private fun HydrationQuickCard(
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp)
+                        .heightIn(min = 48.dp)
                         .testTag("water_plus_button")
                 ) {
                     Icon(Icons.Default.Add, contentDescription = "Add one glass", tint = Color.White, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("Drink +1 Glass (250 ml)", fontWeight = FontWeight.Bold, color = Color.White)
+                }
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.1f))
+
+            // Hydration Mobile Notification Controls
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = if (hydrationConfig.enabled) Icons.Default.NotificationsActive else Icons.Default.NotificationsNone,
+                            contentDescription = "Hydration reminders",
+                            tint = if (hydrationConfig.enabled) BrandCyan else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Column {
+                            Text(
+                                text = "Hydration Reminders",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = if (hydrationConfig.enabled) {
+                                    "Every ${hydrationConfig.intervalMinutes}m • ${hydrationConfig.startTime}–${hydrationConfig.endTime} (stops at goal)"
+                                } else {
+                                    "Auto-pauses when daily goal is reached"
+                                },
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+                            )
+                        }
+                    }
+                    Switch(
+                        checked = hydrationConfig.enabled,
+                        onCheckedChange = { enabled ->
+                            onUpdateHydrationReminder(enabled, hydrationConfig.intervalMinutes)
+                        },
+                        modifier = Modifier.testTag("hydration_reminder_toggle")
+                    )
+                }
+
+                AnimatedVisibility(visible = hydrationConfig.enabled) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(30 to "30m", 60 to "1 hr", 90 to "1.5 hr", 120 to "2 hr").forEach { (mins, label) ->
+                            val selected = hydrationConfig.intervalMinutes == mins
+                            FilterChip(
+                                selected = selected,
+                                onClick = { onUpdateHydrationReminder(true, mins) },
+                                label = {
+                                    Text(
+                                        text = label,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("hydration_interval_${mins}_chip")
+                            )
+                        }
+                    }
                 }
             }
         }

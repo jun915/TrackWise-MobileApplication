@@ -3,6 +3,7 @@ package com.example.data
 import android.content.Context
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -219,60 +220,62 @@ object FinanceCategoryDefaults {
     }
 
     fun getCategoryIcon(key: String): ImageVector {
+        com.example.ui.CuratedIconCatalog.resolveVectorOrNull(key)?.let { return it }
         val allCategories = expenseCategories + incomeCategories + savingsCategories
         val resolvedKey = allCategories.find { it.name.equals(key, ignoreCase = true) }?.iconKey ?: key
+        com.example.ui.CuratedIconCatalog.resolveVectorOrNull(resolvedKey)?.let { return it }
         return when (resolvedKey.lowercase()) {
-            "shopping" -> Icons.Default.ShoppingCart
-            "food" -> Icons.Default.Restaurant
-            "phone" -> Icons.Default.Smartphone
-            "entertainment" -> Icons.Default.SportsEsports
-            "education" -> Icons.Default.School
-            "beauty" -> Icons.Default.ContentCut
-            "sports" -> Icons.Default.DirectionsRun
-            "social" -> Icons.Default.People
-            "transportation" -> Icons.Default.DirectionsBus
-            "clothing" -> Icons.Default.Checkroom
-            "car" -> Icons.Default.DirectionsCar
-            "alcohol" -> Icons.Default.LocalBar
-            "cigarettes" -> Icons.Default.SmokingRooms
-            "electronics" -> Icons.Default.Computer
-            "travel" -> Icons.Default.Flight
-            "health" -> Icons.Default.Favorite
-            "pets" -> Icons.Default.Pets
-            "repairs" -> Icons.Default.Build
-            "housing" -> Icons.Default.HomeWork
-            "home" -> Icons.Default.Home
-            "gifts" -> Icons.Default.CardGiftcard
-            "donations" -> Icons.Default.VolunteerActivism
-            "lottery" -> Icons.Default.Casino
-            "snacks" -> Icons.Default.Fastfood
-            "kids" -> Icons.Default.ChildCare
-            "vegetables" -> Icons.Default.Agriculture
-            "fruits" -> Icons.Default.Eco
-            "salary" -> Icons.Default.Work
-            "investments" -> Icons.Default.TrendingUp
-            "part_time" -> Icons.Default.PanTool
-            "bonus" -> Icons.Default.EmojiEvents
-            "emergency" -> Icons.Default.Shield
-            "fd" -> Icons.Default.AccountBalance
-            "retirement" -> Icons.Default.BeachAccess
-            "mutual_funds" -> Icons.Default.ShowChart
-            "gold" -> Icons.Default.MonetizationOn
-            "real_estate" -> Icons.Default.LocationCity
-            "savings_account" -> Icons.Default.AccountBalanceWallet
-            "piggy_bank" -> Icons.Default.Savings
-            "stocks" -> Icons.Default.SsidChart
-            "crypto" -> Icons.Default.CurrencyBitcoin
-            "silver" -> Icons.Default.MonetizationOn
-            "epf" -> Icons.Default.BeachAccess
-            "nps" -> Icons.Default.BeachAccess
-            "ppf" -> Icons.Default.BeachAccess
-            "savings_bank_account" -> Icons.Default.AccountBalanceWallet
-            "property" -> Icons.Default.LocationCity
-            "rd" -> Icons.Default.AccountBalance
-            "lic" -> Icons.Default.Shield
-            "settings" -> Icons.Default.Add
-            else -> Icons.Default.Category
+            "shopping" -> Icons.Rounded.ShoppingBag
+            "food" -> Icons.Rounded.Restaurant
+            "phone" -> Icons.Rounded.Smartphone
+            "entertainment" -> Icons.Rounded.SportsEsports
+            "education" -> Icons.Rounded.School
+            "beauty" -> Icons.Rounded.ContentCut
+            "sports" -> Icons.Rounded.FitnessCenter
+            "social" -> Icons.Rounded.Groups
+            "transportation" -> Icons.Rounded.DirectionsBus
+            "clothing" -> Icons.Rounded.Checkroom
+            "car" -> Icons.Rounded.DirectionsCar
+            "alcohol" -> Icons.Rounded.LocalBar
+            "cigarettes" -> Icons.Rounded.SmokingRooms
+            "electronics" -> Icons.Rounded.Devices
+            "travel" -> Icons.Rounded.FlightTakeoff
+            "health" -> com.example.ui.AppCustomGlyphs.MedicineCapsule
+            "pets" -> Icons.Rounded.Pets
+            "repairs" -> Icons.Rounded.Handyman
+            "housing" -> Icons.Rounded.HomeWork
+            "home" -> Icons.Rounded.House
+            "gifts" -> com.example.ui.AppCustomGlyphs.WishlistGift
+            "donations" -> Icons.Rounded.VolunteerActivism
+            "lottery" -> Icons.Rounded.Casino
+            "snacks" -> Icons.Rounded.Fastfood
+            "kids" -> Icons.Rounded.ChildFriendly
+            "vegetables" -> com.example.ui.AppCustomGlyphs.GroceryBasket
+            "fruits" -> Icons.Rounded.Eco
+            "salary" -> Icons.Rounded.Work
+            "investments" -> Icons.Rounded.TrendingUp
+            "part_time" -> Icons.Rounded.WorkHistory
+            "bonus" -> Icons.Rounded.WorkspacePremium
+            "emergency" -> Icons.Rounded.VerifiedUser
+            "fd" -> com.example.ui.AppCustomGlyphs.NetWorthVault
+            "retirement" -> Icons.Rounded.BeachAccess
+            "mutual_funds" -> Icons.Rounded.PieChart
+            "gold" -> Icons.Rounded.Diamond
+            "real_estate" -> Icons.Rounded.Apartment
+            "savings_account" -> Icons.Rounded.AccountBalance
+            "piggy_bank" -> Icons.Rounded.Savings
+            "stocks" -> com.example.ui.AppCustomGlyphs.StockCandlesticks
+            "crypto" -> Icons.Rounded.CurrencyBitcoin
+            "silver" -> Icons.Rounded.Toll
+            "epf" -> Icons.Rounded.Badge
+            "nps" -> Icons.Rounded.Elderly
+            "ppf" -> Icons.Rounded.AssuredWorkload
+            "savings_bank_account" -> com.example.ui.AppCustomGlyphs.FinanceBanknote
+            "property" -> Icons.Rounded.Villa
+            "rd" -> Icons.Rounded.Autorenew
+            "lic" -> Icons.Rounded.HealthAndSafety
+            "settings" -> Icons.Rounded.AddCircleOutline
+            else -> Icons.Rounded.GridView
         }
     }
 }

@@ -189,12 +189,13 @@ fun computeFundsSettledMillis(sellDate: Date): Long {
 fun scheduleStockAlert(context: Context, title: String, message: String, triggerTimeMillis: Long) {
     if (triggerTimeMillis <= System.currentTimeMillis()) return
 
-    val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+    val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+    val reqCode = ("stock_" + title + "_" + triggerTimeMillis).hashCode()
     val intent = Intent(context, ReminderReceiver::class.java).apply {
-        action = "com.example.action.TRIGGER_STOCK_ALERT"
+        action = ReminderReceiver.ACTION_TRIGGER_STOCK_ALERT
         putExtra("title", title)
         putExtra("message", message)
-        putExtra("notification_id", (triggerTimeMillis % Integer.MAX_VALUE).toInt())
+        putExtra("notification_id", reqCode)
     }
 
     val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -205,20 +206,12 @@ fun scheduleStockAlert(context: Context, title: String, message: String, trigger
 
     val pendingIntent = PendingIntent.getBroadcast(
         context,
-        (triggerTimeMillis % Integer.MAX_VALUE).toInt(),
+        reqCode,
         intent,
         flags
     )
 
-    try {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerTimeMillis, pendingIntent)
-        } else {
-            alarmManager.set(AlarmManager.RTC_WAKEUP, triggerTimeMillis, pendingIntent)
-        }
-    } catch (e: Exception) {
-        e.printStackTrace()
-    }
+    ReminderReceiver.scheduleExactOrFallback(alarmManager, triggerTimeMillis, pendingIntent)
 }
 
 fun getTrancheState(

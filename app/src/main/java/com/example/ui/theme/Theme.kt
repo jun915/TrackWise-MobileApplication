@@ -8,21 +8,22 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.material3.Typography
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 
 fun createTypography(fontSize: String, fontStyle: String): Typography {
-    val multiplier = when (fontSize) {
-        "Small" -> 0.85f
-        "Large" -> 1.2f
-        else -> 1.0f // Medium
-    }
+    // Unified scaling is now applied cleanly via LocalDensity.fontScale in MyApplicationTheme
+    // so both MaterialTheme.typography and explicit .sp sizes scale identically without double-scaling.
+    val multiplier = 1.0f
 
     val family = when (fontStyle) {
         "Sans Serif" -> FontFamily.SansSerif
@@ -443,10 +444,26 @@ fun MyApplicationTheme(
       createTypography(fontSize, fontStyle)
   }
 
-  MaterialTheme(
-      colorScheme = colorScheme,
-      typography = typography,
-      shapes = trackWiseShapes,
-      content = content
-  )
+  val baseDensity = LocalDensity.current
+  val systemFontScale = baseDensity.fontScale
+  val inAppMultiplier = com.example.ui.fontSizePresetMultiplier(fontSize)
+  val effectiveFontScale = (systemFontScale * inAppMultiplier).coerceIn(0.82f, 1.85f)
+  val adaptiveDensity = androidx.compose.runtime.remember(baseDensity.density, effectiveFontScale) {
+      Density(density = baseDensity.density, fontScale = effectiveFontScale)
+  }
+
+  CompositionLocalProvider(
+      LocalDensity provides adaptiveDensity,
+      com.example.ui.LocalSystemFontScale provides systemFontScale,
+      com.example.ui.LocalEffectiveFontScale provides effectiveFontScale,
+      com.example.ui.LocalIsLargeFont provides (effectiveFontScale >= 1.25f),
+      com.example.ui.LocalIsExtraLargeFont provides (effectiveFontScale >= 1.45f)
+  ) {
+      MaterialTheme(
+          colorScheme = colorScheme,
+          typography = typography,
+          shapes = trackWiseShapes,
+          content = content
+      )
+  }
 }

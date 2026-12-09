@@ -40,6 +40,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDown
+import com.example.ui.theme.*
 import com.example.utils.TrackWiseUtils
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -516,7 +517,7 @@ fun HabitCreationFlowDialog(
                                             shape = RoundedCornerShape(24.dp),
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .height(50.dp)
+                                                .heightIn(min = 50.dp)
                                         ) {
                                             Text(
                                                 text = "Create a new habit",
@@ -635,6 +636,7 @@ fun HabitCreationFlowDialog(
                                                 onIconSelected = { selectedIcon = it },
                                                 accentColor = primaryColor,
                                                 searchQuery = habitName,
+                                                domain = IconPickerDomain.HABITS,
                                                 modifier = Modifier.fillMaxWidth()
                                             )
                                         }
@@ -719,7 +721,7 @@ fun HabitCreationFlowDialog(
                                         shape = RoundedCornerShape(24.dp),
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .height(50.dp)
+                                            .heightIn(min = 50.dp)
                                             .testTag("habit_primary_action_button")
                                     ) {
                                         Text(
@@ -1173,7 +1175,7 @@ fun HabitCreationFlowDialog(
                                          shape = RoundedCornerShape(24.dp),
                                          modifier = Modifier
                                              .fillMaxWidth()
-                                             .height(50.dp)
+                                             .heightIn(min = 50.dp)
                                              .testTag("habit_primary_action_button")
                                      ) {
                                          Text(
@@ -1731,20 +1733,18 @@ fun HabitCreationFlowDialog(
                                     }
                                 }
 
-                                DropdownMenu(
+                                AppThemedOptionsMenu(
                                     expanded = unitDropdownExpanded,
-                                    onDismissRequest = { unitDropdownExpanded = false }
-                                ) {
-                                    listOf("days", "weeks", "months", "years").forEach { unitOpt ->
-                                        DropdownMenuItem(
-                                            text = { Text(unitOpt, fontSize = 15.sp) },
-                                            onClick = {
-                                                tempUnit = unitOpt
-                                                unitDropdownExpanded = false
-                                            }
-                                        )
-                                    }
-                                }
+                                    onDismissRequest = { unitDropdownExpanded = false },
+                                    options = listOf(
+                                        AppDropdownOption("days", "Days", subtitle = "Repeat every N days", icon = Icons.Default.Today, iconTint = BrandViolet),
+                                        AppDropdownOption("weeks", "Weeks", subtitle = "Choose days of the week", icon = AppSectionIcons.Calendar, iconTint = BrandPink),
+                                        AppDropdownOption("months", "Months", subtitle = "Monthly habit cadence", icon = Icons.Default.CalendarMonth, iconTint = BrandCyan),
+                                        AppDropdownOption("years", "Years", subtitle = "Annual milestone rhythm", icon = AppSectionIcons.Countdown, iconTint = BrandOrange)
+                                    ),
+                                    selectedValue = tempUnit,
+                                    onSelect = { tempUnit = it }
+                                )
                             }
                         }
 

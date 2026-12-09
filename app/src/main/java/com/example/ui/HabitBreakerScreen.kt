@@ -770,13 +770,15 @@ fun AvoidItemCard(
             }
         }
 
-        DropdownMenu(
+        AppThemedDropdownMenu(
             expanded = showLongPressMenu,
             onDismissRequest = { showLongPressMenu = false }
         ) {
-            DropdownMenuItem(
-                text = { Text("Edit Details") },
-                leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+            AppThemedDropdownItem(
+                text = "Edit Details",
+                subtitle = "Update goal, icon & triggers",
+                leadingIcon = Icons.Default.Edit,
+                leadingIconTint = MaterialTheme.colorScheme.primary,
                 onClick = {
                     showLongPressMenu = false
                     if (onEdit != null) {
@@ -786,17 +788,20 @@ fun AvoidItemCard(
                     }
                 }
             )
-            DropdownMenuItem(
-                text = { Text(if (isPinned) "Unpin from Top" else "Pin to Top") },
-                leadingIcon = { Icon(Icons.Default.PushPin, contentDescription = null, tint = BrandAmber) },
+            AppThemedDropdownItem(
+                text = if (isPinned) "Unpin from Top" else "Pin to Top",
+                leadingIcon = Icons.Default.PushPin,
+                leadingIconTint = BrandAmber,
                 onClick = {
                     showLongPressMenu = false
                     onTogglePin()
                 }
             )
-            DropdownMenuItem(
-                text = { Text("Delete Habit Breaker", color = MaterialTheme.colorScheme.error) },
-                leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+            AppThemedDropdownDivider()
+            AppThemedDropdownItem(
+                text = "Delete Habit Breaker",
+                leadingIcon = Icons.Default.Delete,
+                isDestructive = true,
                 onClick = {
                     showLongPressMenu = false
                     showDeleteConfirm = true
@@ -1185,6 +1190,7 @@ fun FullPageAddAvoidItem(
                     onIconSelected = { iconName = it },
                     accentColor = BrandRose,
                     searchQuery = name,
+                    domain = IconPickerDomain.HABIT_BREAKER,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -1352,7 +1358,7 @@ fun FullPageAddAvoidItem(
                                     shape = RoundedCornerShape(12.dp),
                                     color = activeBg,
                                     border = BorderStroke(1.dp, if (isSelected) Color(0xFF00A3FF) else MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)),
-                                    modifier = Modifier.height(42.dp)
+                                    modifier = Modifier.heightIn(min = 42.dp)
                                 ) {
                                     Row(
                                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
@@ -1448,7 +1454,7 @@ fun FullPageAddAvoidItem(
                     shape = RoundedCornerShape(24.dp),
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp)
+                        .heightIn(min = 48.dp)
                         .testTag("cancel_avoid_item_btn")
                 ) {
                     Text("Cancel", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
@@ -1475,7 +1481,7 @@ fun FullPageAddAvoidItem(
                     shape = RoundedCornerShape(24.dp),
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp)
+                        .heightIn(min = 48.dp)
                         .testTag("save_avoid_item_btn")
                 ) {
                     Text("Save", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White)
@@ -1527,6 +1533,7 @@ fun HabitBreakerIconView(
 }
 
 fun getHabitBreakerIcon(iconName: String, avoidType: String): ImageVector {
+    CuratedIconCatalog.resolveVectorOrNull(iconName)?.let { return it }
     return when (iconName.lowercase()) {
         "smokefree", "smoke" -> Icons.Default.SmokeFree
         "nofood", "food" -> Icons.Default.NoFood
@@ -1542,13 +1549,13 @@ fun getHabitBreakerIcon(iconName: String, avoidType: String): ImageVector {
         "attachmoney", "money" -> Icons.Default.AttachMoney
         "shield" -> Icons.Default.Shield
         "autoawesome", "sparkle" -> Icons.Default.AutoAwesome
-        "block" -> Icons.Default.Block
+        "block" -> AppSectionIcons.HabitBreaker
         else -> when (avoidType.lowercase()) {
             "person" -> Icons.Default.PersonOff
             "event" -> Icons.Default.EventBusy
             "place" -> Icons.Default.Place
             "trigger" -> Icons.Default.FlashOn
-            else -> Icons.Default.Block
+            else -> AppSectionIcons.HabitBreaker
         }
     }
 }
@@ -1909,7 +1916,7 @@ fun LogTodayUpdateBottomSheet(
                 shape = RoundedCornerShape(24.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(54.dp)
+                    .heightIn(min = 54.dp)
             ) {
                 Icon(
                     imageVector = Icons.Default.AutoAwesome,
@@ -1937,7 +1944,7 @@ fun LogTodayUpdateBottomSheet(
                 shape = RoundedCornerShape(24.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(54.dp)
+                    .heightIn(min = 54.dp)
                     .padding(bottom = 12.dp)
             ) {
                 Icon(
@@ -2201,7 +2208,7 @@ fun IconPickerBottomSheet(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Text("🎨 Choose Icon for ${item.name}", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text("Choose Icon for ${item.name}", fontSize = 17.sp, fontWeight = FontWeight.Bold)
 
             FlatColorIconPicker(
                 selectedIcon = item.iconName,
@@ -2211,6 +2218,7 @@ fun IconPickerBottomSheet(
                 },
                 accentColor = BrandRose,
                 searchQuery = item.name,
+                domain = IconPickerDomain.HABIT_BREAKER,
                 modifier = Modifier.fillMaxWidth()
             )
         }

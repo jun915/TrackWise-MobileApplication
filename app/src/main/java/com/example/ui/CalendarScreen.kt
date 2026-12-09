@@ -1535,172 +1535,180 @@ fun CalendarGrid(
             .fillMaxWidth()
             .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.15f), RoundedCornerShape(20.dp))
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            // Weekday labels
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                weekDays.forEach { day ->
-                    Text(
-                        text = day,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = BrandViolet,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.weight(1f)
-                    )
+        CompactChromeScope(maxFontScale = 1.18f) {
+            Column(modifier = Modifier.padding(12.dp)) {
+                // Weekday labels
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    weekDays.forEach { day ->
+                        Text(
+                            text = day,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = BrandViolet,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
-            }
 
-            Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(8.dp))
 
-            // Calculate grid rows
-            val totalCells = daysInMonth + (firstDayOfWeek - 1)
-            val numRows = (totalCells + 6) / 7
+                // Calculate grid rows
+                val totalCells = daysInMonth + (firstDayOfWeek - 1)
+                val numRows = (totalCells + 6) / 7
 
-            for (row in 0 until numRows) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    for (col in 1..7) {
-                        val cellIndex = row * 7 + col
-                        val dayNumber = cellIndex - (firstDayOfWeek - 1)
+                for (row in 0 until numRows) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        for (col in 1..7) {
+                            val cellIndex = row * 7 + col
+                            val dayNumber = cellIndex - (firstDayOfWeek - 1)
 
-                        if (dayNumber in 1..daysInMonth) {
-                            val temp = currentDate.clone() as Calendar
-                            temp.set(Calendar.DAY_OF_MONTH, dayNumber)
-                            val dayStr = TrackWiseUtils.formatDate(temp.time, "yyyy-MM-dd")
+                            if (dayNumber in 1..daysInMonth) {
+                                val temp = currentDate.clone() as Calendar
+                                temp.set(Calendar.DAY_OF_MONTH, dayNumber)
+                                val dayStr = TrackWiseUtils.formatDate(temp.time, "yyyy-MM-dd")
 
-                            val hasTasks = tasks.any { TrackWiseUtils.shouldShowTaskOnDate(it, dayStr) }
-                            val hasBirthdays = birthdays.any { it.date.endsWith(dayStr.substring(5)) }
-                            val festivals = TrackWiseUtils.getIndianFestivalsForDate(dayStr)
+                                val hasTasks = tasks.any { TrackWiseUtils.shouldShowTaskOnDate(it, dayStr) }
+                                val hasBirthdays = birthdays.any { it.date.endsWith(dayStr.substring(5)) }
+                                val festivals = TrackWiseUtils.getIndianFestivalsForDate(dayStr)
 
-                            val isToday = dayStr == todayDateStr
-                            val isSelected = dayStr == selectedDateStr
+                                val isToday = dayStr == todayDateStr
+                                val isSelected = dayStr == selectedDateStr
 
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .aspectRatio(1f)
-                                    .padding(2.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(
-                                        if (isSelected) BrandViolet.copy(alpha = 0.3f)
-                                        else if (isToday) BrandViolet.copy(alpha = 0.12f)
-                                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f)
-                                    )
-                                    .border(
-                                        width = if (isSelected) 2.dp else if (isToday) 1.5.dp else 1.dp,
-                                        color = if (isSelected) BrandViolet else if (isToday) BrandViolet.copy(alpha = 0.5f) else if (festivals.isNotEmpty()) BrandRose.copy(alpha = 0.4f) else Color.Transparent,
-                                        shape = RoundedCornerShape(8.dp)
-                                    )
-                                    .clickable {
-                                        onDayClick(dayStr)
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (overlayMode == "islamic") {
-                                    Box(modifier = Modifier.fillMaxSize().padding(4.dp)) {
-                                        // Gregorian Day Number (Top Left)
-                                        Text(
-                                            text = "$dayNumber",
-                                            fontSize = 8.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            color = if (isToday) BrandViolet else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f),
-                                            modifier = Modifier.align(Alignment.TopStart)
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .aspectRatio(1f)
+                                        .padding(2.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(
+                                            if (isSelected) BrandViolet.copy(alpha = 0.3f)
+                                            else if (isToday) BrandViolet.copy(alpha = 0.12f)
+                                            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f)
                                         )
-
-                                        // Urdu Hijri Day (Center/Bottom Right)
-                                        val hijriInfo = TrackWiseUtils.getHijriInfo(dayStr)
-                                        val hasSeerahEvents = remember(hijriInfo.month) {
-                                            getSeerahEvents().any { it.hijriMonth == hijriInfo.month }
-                                        }
-                                        if (hasSeerahEvents) {
+                                        .border(
+                                            width = if (isSelected) 2.dp else if (isToday) 1.5.dp else 1.dp,
+                                            color = if (isSelected) BrandViolet else if (isToday) BrandViolet.copy(alpha = 0.5f) else if (festivals.isNotEmpty()) BrandRose.copy(alpha = 0.4f) else Color.Transparent,
+                                            shape = RoundedCornerShape(8.dp)
+                                        )
+                                        .clickable {
+                                            onDayClick(dayStr)
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (overlayMode == "islamic") {
+                                        Box(modifier = Modifier.fillMaxSize().padding(4.dp)) {
+                                            // Gregorian Day Number (Top Left)
                                             Text(
-                                                text = "📖",
+                                                text = "$dayNumber",
                                                 fontSize = 8.sp,
-                                                modifier = Modifier.align(Alignment.BottomEnd)
+                                                fontWeight = FontWeight.Medium,
+                                                maxLines = 1,
+                                                color = if (isToday) BrandViolet else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f),
+                                                modifier = Modifier.align(Alignment.TopStart)
+                                            )
+
+                                            // Urdu Hijri Day (Center/Bottom Right)
+                                            val hijriInfo = TrackWiseUtils.getHijriInfo(dayStr)
+                                            val hasSeerahEvents = remember(hijriInfo.month) {
+                                                getSeerahEvents().any { it.hijriMonth == hijriInfo.month }
+                                            }
+                                            if (hasSeerahEvents) {
+                                                Text(
+                                                    text = "📖",
+                                                    fontSize = 8.sp,
+                                                    modifier = Modifier.align(Alignment.BottomEnd)
+                                                )
+                                            }
+                                            val hasSunniEvent = remember(hijriInfo.month, hijriInfo.day) {
+                                                getSunniIslamicEvents().any { it.hijriMonth == hijriInfo.month && it.hijriDay == hijriInfo.day }
+                                            }
+                                            if (hasSunniEvent) {
+                                                Text(
+                                                    text = "🕌",
+                                                    fontSize = 8.sp,
+                                                    modifier = Modifier.align(Alignment.BottomStart)
+                                                )
+                                            }
+                                            Text(
+                                                text = TrackWiseUtils.toUrduNumerals(hijriInfo.day),
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                color = BrandCyan,
+                                                modifier = Modifier.align(Alignment.Center)
                                             )
                                         }
-                                        val hasSunniEvent = remember(hijriInfo.month, hijriInfo.day) {
-                                            getSunniIslamicEvents().any { it.hijriMonth == hijriInfo.month && it.hijriDay == hijriInfo.day }
-                                        }
-                                        if (hasSunniEvent) {
+                                    } else if (overlayMode == "hindu") {
+                                        Box(modifier = Modifier.fillMaxSize().padding(4.dp)) {
+                                            // Gregorian Day Number (Top Left)
                                             Text(
-                                                text = "🕌",
+                                                text = "$dayNumber",
                                                 fontSize = 8.sp,
-                                                modifier = Modifier.align(Alignment.BottomStart)
+                                                fontWeight = FontWeight.Medium,
+                                                maxLines = 1,
+                                                color = if (isToday) BrandViolet else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f),
+                                                modifier = Modifier.align(Alignment.TopStart)
+                                            )
+
+                                            // Hindu Tithi Info
+                                            val hinduInfo = TrackWiseUtils.getHinduCalendarInfo(dayStr)
+                                            val displayStr = if (hinduInfo.isPurnima) "🌕"
+                                                else if (hinduInfo.isAmavasya) "🌑"
+                                                else if (hinduInfo.tithi == "Ekadashi") "🕉️"
+                                                else hinduInfo.tithi.take(4)
+
+                                            Text(
+                                                text = displayStr,
+                                                fontSize = if (hinduInfo.isPurnima || hinduInfo.isAmavasya || hinduInfo.tithi == "Ekadashi") 12.sp else 7.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                color = if (hinduInfo.isPurnima || hinduInfo.isAmavasya) BrandAmber else BrandPink,
+                                                modifier = Modifier.align(Alignment.Center)
                                             )
                                         }
-                                        Text(
-                                            text = TrackWiseUtils.toUrduNumerals(hijriInfo.day),
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = BrandCyan,
-                                            modifier = Modifier.align(Alignment.Center)
-                                        )
-                                    }
-                                } else if (overlayMode == "hindu") {
-                                    Box(modifier = Modifier.fillMaxSize().padding(4.dp)) {
-                                        // Gregorian Day Number (Top Left)
-                                        Text(
-                                            text = "$dayNumber",
-                                            fontSize = 8.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            color = if (isToday) BrandViolet else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f),
-                                            modifier = Modifier.align(Alignment.TopStart)
-                                        )
-
-                                        // Hindu Tithi Info
-                                        val hinduInfo = TrackWiseUtils.getHinduCalendarInfo(dayStr)
-                                        val displayStr = if (hinduInfo.isPurnima) "🌕"
-                                            else if (hinduInfo.isAmavasya) "🌑"
-                                            else if (hinduInfo.tithi == "Ekadashi") "🕉️"
-                                            else hinduInfo.tithi.take(4)
-
-                                        Text(
-                                            text = displayStr,
-                                            fontSize = if (hinduInfo.isPurnima || hinduInfo.isAmavasya || hinduInfo.tithi == "Ekadashi") 12.sp else 7.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (hinduInfo.isPurnima || hinduInfo.isAmavasya) BrandAmber else BrandPink,
-                                            modifier = Modifier.align(Alignment.Center)
-                                        )
-                                    }
-                                } else {
-                                    // Standard Mode (Gregorian centered + dots)
-                                    Column(
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.Center,
-                                        modifier = Modifier.fillMaxSize()
-                                    ) {
-                                        Text(
-                                            text = "$dayNumber",
-                                            fontSize = 11.sp,
-                                            fontWeight = if (isToday) FontWeight.ExtraBold else FontWeight.Bold,
-                                            color = if (isToday) BrandViolet else if (festivals.isNotEmpty()) BrandRose else MaterialTheme.colorScheme.onBackground
-                                        )
-
-                                        Row(
-                                            horizontalArrangement = Arrangement.Center,
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier.padding(top = 2.dp)
+                                    } else {
+                                        // Standard Mode (Gregorian centered + dots)
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.Center,
+                                            modifier = Modifier.fillMaxSize()
                                         ) {
-                                            if (hasTasks) {
-                                                Box(modifier = Modifier.size(3.dp).clip(CircleShape).background(BrandViolet))
-                                            }
-                                            if (hasBirthdays) {
-                                                Spacer(modifier = Modifier.width(2.dp))
-                                                Box(modifier = Modifier.size(3.dp).clip(CircleShape).background(BrandPink))
-                                            }
-                                            if (festivals.isNotEmpty()) {
-                                                Spacer(modifier = Modifier.width(2.dp))
-                                                Box(modifier = Modifier.size(3.dp).clip(CircleShape).background(BrandRose))
+                                            Text(
+                                                text = "$dayNumber",
+                                                fontSize = 11.sp,
+                                                maxLines = 1,
+                                                fontWeight = if (isToday) FontWeight.ExtraBold else FontWeight.Bold,
+                                                color = if (isToday) BrandViolet else if (festivals.isNotEmpty()) BrandRose else MaterialTheme.colorScheme.onBackground
+                                            )
+
+                                            Row(
+                                                horizontalArrangement = Arrangement.Center,
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                modifier = Modifier.padding(top = 2.dp)
+                                            ) {
+                                                if (hasTasks) {
+                                                    Box(modifier = Modifier.size(3.dp).clip(CircleShape).background(BrandViolet))
+                                                }
+                                                if (hasBirthdays) {
+                                                    Spacer(modifier = Modifier.width(2.dp))
+                                                    Box(modifier = Modifier.size(3.dp).clip(CircleShape).background(BrandPink))
+                                                }
+                                                if (festivals.isNotEmpty()) {
+                                                    Spacer(modifier = Modifier.width(2.dp))
+                                                    Box(modifier = Modifier.size(3.dp).clip(CircleShape).background(BrandRose))
+                                                }
                                             }
                                         }
                                     }
                                 }
+                            } else {
+                                Spacer(modifier = Modifier.weight(1f).aspectRatio(1f))
                             }
-                        } else {
-                            Spacer(modifier = Modifier.weight(1f).aspectRatio(1f))
                         }
                     }
                 }

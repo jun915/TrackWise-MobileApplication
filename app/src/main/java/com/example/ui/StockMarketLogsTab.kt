@@ -149,7 +149,7 @@ fun TradeLogsTab(
                     )
                     Button(
                         onClick = onNavigateToBuy,
-                        modifier = Modifier.height(48.dp).testTag("logs_empty_buy_btn")
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("logs_empty_buy_btn")
                     ) {
                         Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
@@ -652,7 +652,7 @@ private fun TradeLogItemCard(
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                         modifier = Modifier
                             .weight(1f)
-                            .height(44.dp)
+                            .heightIn(min = 44.dp)
                             .testTag("log_quick_sell_btn_${trade.id}")
                     ) {
                         Icon(Icons.Default.Sell, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -667,7 +667,7 @@ private fun TradeLogItemCard(
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                     modifier = Modifier
                         .weight(1f)
-                        .height(44.dp)
+                        .heightIn(min = 44.dp)
                         .testTag("log_edit_btn_${trade.id}")
                 ) {
                     Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(15.dp))

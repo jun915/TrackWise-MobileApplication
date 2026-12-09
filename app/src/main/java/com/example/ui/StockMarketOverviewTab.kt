@@ -1186,7 +1186,7 @@ private fun TrancheSettlementDetailDialog(
                     ) {
                         OutlinedButton(
                             onClick = { onEditBuy(trade) },
-                            modifier = Modifier.weight(1f).height(48.dp)
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                         ) {
                             Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
@@ -1195,7 +1195,7 @@ private fun TrancheSettlementDetailDialog(
                         if (sellDone) {
                             Button(
                                 onClick = { onSellNow(trade) },
-                                modifier = Modifier.weight(1f).height(48.dp)
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                             ) {
                                 Text("Sell Now", fontWeight = FontWeight.Bold)
                             }
@@ -1226,7 +1226,7 @@ private fun TrancheSettlementDetailDialog(
                     }
                     Button(
                         onClick = onDismiss,
-                        modifier = Modifier.fillMaxWidth().height(48.dp)
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                     ) {
                         Text("Got It", fontWeight = FontWeight.Bold)
                     }
@@ -1379,7 +1379,7 @@ fun TrancheCapitalSettingsDialog(
                                     }
                                 }
                             },
-                            modifier = Modifier.height(52.dp)
+                            modifier = Modifier.heightIn(min = 52.dp)
                         ) {
                             Text("Apply", fontWeight = FontWeight.Bold)
                         }
@@ -1412,7 +1412,7 @@ fun TrancheCapitalSettingsDialog(
                 ) {
                     OutlinedButton(
                         onClick = onDismiss,
-                        modifier = Modifier.weight(1f).height(48.dp)
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                     ) {
                         Text("Cancel", fontWeight = FontWeight.Bold)
                     }
@@ -1421,7 +1421,7 @@ fun TrancheCapitalSettingsDialog(
                         enabled = isValid,
                         modifier = Modifier
                             .weight(1f)
-                            .height(48.dp)
+                            .heightIn(min = 48.dp)
                             .testTag("save_tranche_capitals_btn")
                     ) {
                         Text("Save Capital", fontWeight = FontWeight.Bold)

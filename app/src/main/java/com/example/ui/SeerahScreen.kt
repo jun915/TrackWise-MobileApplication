@@ -300,7 +300,7 @@ fun SeerahScreen(
                             ),
                             shape = RoundedCornerShape(10.dp),
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                            modifier = Modifier.height(32.dp)
+                            modifier = Modifier.heightIn(min = 32.dp)
                         ) {
                             Text(
                                 text = "${selectedLanguage.flag} ${selectedLanguage.label}",
@@ -310,25 +310,26 @@ fun SeerahScreen(
                             Icon(Icons.Default.ArrowDropDown, contentDescription = null, modifier = Modifier.size(14.dp))
                         }
 
-                        DropdownMenu(
+                        AppThemedOptionsMenu(
                             expanded = langMenuExpanded,
                             onDismissRequest = { langMenuExpanded = false },
-                            modifier = Modifier.background(MaterialTheme.colorScheme.surface)
-                        ) {
-                            SeerahLanguage.values().forEach { lang ->
-                                DropdownMenuItem(
-                                    text = { Text("${lang.flag} ${lang.label}", fontSize = 13.sp) },
-                                    onClick = {
-                                        selectedLanguage = lang
-                                        langMenuExpanded = false
-                                        // Update AI Greeting as well when language changes
-                                        aiChatHistory = listOf(
-                                            ChatMessage("ai", getLocalString("ai_greeting", lang))
-                                        )
-                                    }
+                            options = SeerahLanguage.values().map { lang ->
+                                AppDropdownOption(
+                                    value = lang,
+                                    label = lang.label,
+                                    badgeText = lang.flag,
+                                    icon = Icons.Default.Translate,
+                                    iconTint = BrandGreen
+                                )
+                            },
+                            selectedValue = selectedLanguage,
+                            onSelect = { lang ->
+                                selectedLanguage = lang
+                                aiChatHistory = listOf(
+                                    ChatMessage("ai", getLocalString("ai_greeting", lang))
                                 )
                             }
-                        }
+                        )
                     }
                 }
 
@@ -340,17 +341,17 @@ fun SeerahScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     val subTabs = listOf(
-                        Triple("timeline", "📜", "tab_timeline"),
-                        Triple("months", "📅", "tab_months"),
-                        Triple("daily", "🕌", "tab_daily"),
-                        Triple("battles", "⚔️", "tab_battles"),
-                        Triple("family", "🌳", "tab_family"),
-                        Triple("map", "🗺️", "tab_map"),
-                        Triple("ai", "💬", "tab_ai"),
-                        Triple("bookmarks", "🔖", "tab_bookmarks")
+                        Triple("timeline", AppSectionIcons.Seerah, "tab_timeline"),
+                        Triple("months", AppSectionIcons.Calendar, "tab_months"),
+                        Triple("daily", Icons.Default.Mosque, "tab_daily"),
+                        Triple("battles", Icons.Default.Shield, "tab_battles"),
+                        Triple("family", Icons.Default.AccountTree, "tab_family"),
+                        Triple("map", Icons.Default.Map, "tab_map"),
+                        Triple("ai", Icons.Default.Forum, "tab_ai"),
+                        Triple("bookmarks", Icons.Default.Bookmark, "tab_bookmarks")
                     )
 
-                    items(subTabs) { (id, emoji, labelKey) ->
+                    items(subTabs) { (id, tabIcon, labelKey) ->
                         val isSelected = activeSubTab == id
                         Card(
                             colors = CardDefaults.cardColors(
@@ -365,7 +366,12 @@ fun SeerahScreen(
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(text = emoji, fontSize = 14.sp)
+                                Icon(
+                                    imageVector = tabIcon,
+                                    contentDescription = null,
+                                    tint = if (isSelected) Color.White else BrandGreen,
+                                    modifier = Modifier.size(16.dp)
+                                )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = getLocalString(labelKey, selectedLanguage),
@@ -426,7 +432,7 @@ fun SeerahScreen(
                                 singleLine = true,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(52.dp),
+                                    .heightIn(min = 52.dp),
                                 shape = RoundedCornerShape(12.dp)
                             )
 
@@ -441,7 +447,7 @@ fun SeerahScreen(
                                     ),
                                     shape = RoundedCornerShape(12.dp),
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                                    modifier = Modifier.height(48.dp)
+                                    modifier = Modifier.heightIn(min = 48.dp)
                                 ) {
                                     val periodLabel = when (periodFilter) {
                                         "Makkah" -> getLocalString("period_makkah", selectedLanguage)
@@ -452,27 +458,17 @@ fun SeerahScreen(
                                     Icon(Icons.Default.FilterList, contentDescription = null, modifier = Modifier.size(14.dp).padding(start = 4.dp))
                                 }
 
-                                DropdownMenu(
+                                AppThemedOptionsMenu(
                                     expanded = showPeriodMenu,
-                                    onDismissRequest = { showPeriodMenu = false }
-                                ) {
-                                    listOf("All", "Makkah", "Madinah").forEach { p ->
-                                        DropdownMenuItem(
-                                            text = {
-                                                val pLabel = when (p) {
-                                                    "Makkah" -> getLocalString("period_makkah", selectedLanguage)
-                                                    "Madinah" -> getLocalString("period_madinah", selectedLanguage)
-                                                    else -> getLocalString("filter_all", selectedLanguage)
-                                                }
-                                                Text(pLabel)
-                                            },
-                                            onClick = {
-                                                periodFilter = p
-                                                showPeriodMenu = false
-                                            }
-                                        )
-                                    }
-                                }
+                                    onDismissRequest = { showPeriodMenu = false },
+                                    options = listOf(
+                                        AppDropdownOption("All", getLocalString("filter_all", selectedLanguage), subtitle = "Full prophetic timeline", icon = AppSectionIcons.Seerah, iconTint = BrandGreen),
+                                        AppDropdownOption("Makkah", getLocalString("period_makkah", selectedLanguage), subtitle = "Early revelation era", icon = Icons.Default.WbSunny, iconTint = BrandAmber),
+                                        AppDropdownOption("Madinah", getLocalString("period_madinah", selectedLanguage), subtitle = "Community & state era", icon = Icons.Default.Mosque, iconTint = BrandCyan)
+                                    ),
+                                    selectedValue = periodFilter,
+                                    onSelect = { periodFilter = it }
+                                )
                             }
                         }
 

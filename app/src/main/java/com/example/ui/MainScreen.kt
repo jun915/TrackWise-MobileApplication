@@ -44,6 +44,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -79,22 +80,22 @@ data class HealthOptionSpec(
 )
 
 val ALL_NAV_TABS = listOf(
-    NavTabItemSpec("dashboard", "Dashboard", Icons.Default.Dashboard, BrandViolet, "dashboard", -1),
-    NavTabItemSpec("notes", "Notes", Icons.Default.Book, BrandOrange, "notes", -1),
-    NavTabItemSpec("tasks", "Tasks", Icons.Default.Assignment, BrandViolet, "workspace", 0),
-    NavTabItemSpec("habits", "Habits", Icons.Default.Repeat, BrandPink, "workspace", 1),
-    NavTabItemSpec("countdown", "Countdown", Icons.Default.HourglassEmpty, BrandOrange, "workspace", 3),
-    NavTabItemSpec("habit_breaker", "Habit Breaker", Icons.Default.Block, BrandRose, "habit_breaker", -1),
-    NavTabItemSpec("finance", "Finance", Icons.Default.AttachMoney, BrandOrange, "finance", -1),
-    NavTabItemSpec("net_worth", "Net Worth", Icons.Default.AccountBalanceWallet, BrandPink, "net_worth", -1),
-    NavTabItemSpec("wishlist", "Wishlist", Icons.Default.Star, BrandPink, "workspace", 2),
-    NavTabItemSpec("focus", "Focus", Icons.Default.Timer, BrandIndigo, "workspace", 4),
-    NavTabItemSpec("grocery", "Grocery List", Icons.Default.ShoppingCart, BrandGreen, "workspace", 5),
-    NavTabItemSpec("health", "Health", Icons.Default.Favorite, BrandRose, "health", -1),
-    NavTabItemSpec("calendar", "Calendar", Icons.Default.DateRange, BrandViolet, "calendar", -1),
-    NavTabItemSpec("social", "Social", Icons.Default.People, BrandViolet, "social", -1),
-    NavTabItemSpec("stock_market", "Stock Market", Icons.Default.TrendingUp, BrandGreen, "stock_market", -1),
-    NavTabItemSpec("missed_items", "Missed Items", Icons.Default.FolderOpen, BrandViolet, "missed_items", -1)
+    NavTabItemSpec("dashboard", "Dashboard", AppSectionIcons.Dashboard, BrandViolet, "dashboard", -1),
+    NavTabItemSpec("notes", "Notes", AppSectionIcons.Notes, BrandOrange, "notes", -1),
+    NavTabItemSpec("tasks", "Tasks", AppSectionIcons.Tasks, BrandViolet, "workspace", 0),
+    NavTabItemSpec("habits", "Habits", AppSectionIcons.Habits, BrandPink, "workspace", 1),
+    NavTabItemSpec("countdown", "Countdown", AppSectionIcons.Countdown, BrandOrange, "workspace", 3),
+    NavTabItemSpec("habit_breaker", "Habit Breaker", AppSectionIcons.HabitBreaker, BrandRose, "habit_breaker", -1),
+    NavTabItemSpec("finance", "Finance", AppSectionIcons.Finance, BrandOrange, "finance", -1),
+    NavTabItemSpec("net_worth", "Net Worth", AppSectionIcons.NetWorth, BrandPink, "net_worth", -1),
+    NavTabItemSpec("wishlist", "Wishlist", AppSectionIcons.Wishlist, BrandPink, "workspace", 2),
+    NavTabItemSpec("focus", "Focus", AppSectionIcons.Focus, BrandIndigo, "workspace", 4),
+    NavTabItemSpec("grocery", "Grocery List", AppSectionIcons.Grocery, BrandGreen, "workspace", 5),
+    NavTabItemSpec("health", "Health", AppSectionIcons.Health, BrandRose, "health", -1),
+    NavTabItemSpec("calendar", "Calendar", AppSectionIcons.Calendar, BrandViolet, "calendar", -1),
+    NavTabItemSpec("social", "Social", AppSectionIcons.Social, BrandViolet, "social", -1),
+    NavTabItemSpec("stock_market", "Stock Market", AppSectionIcons.StockMarket, BrandGreen, "stock_market", -1),
+    NavTabItemSpec("missed_items", "Missed Items", AppSectionIcons.MissedItems, BrandRose, "missed_items", -1)
 )
 
 @Composable
@@ -105,8 +106,7 @@ fun MainScreen(
     var navigationHistory by remember { mutableStateOf(listOf("dashboard")) }
     val activeTab = navigationHistory.lastOrNull() ?: "dashboard"
 
-    var isFinanceSpeedDialOpen by remember { mutableStateOf(false) }
-    var isNetWorthSpeedDialOpen by remember { mutableStateOf(false) }
+    var showQuickActionsMenu by remember { mutableStateOf(false) }
     var financeViewMode by remember { mutableStateOf("home") }
     var isFinanceSearchActive by remember { mutableStateOf(false) }
     var financePresetTab by remember { mutableStateOf("expense") }
@@ -158,15 +158,15 @@ fun MainScreen(
     LaunchedEffect(activeTab) {
         viewModel.closeNetWorthAddSheet()
         viewModel.closeAddFinanceSheet()
+        viewModel.closeAddSubtaskSheet()
+        showQuickActionsMenu = false
         if (activeTab == "dashboard") {
             viewModel.closeCustomTaskSheet()
         }
         if (activeTab == "finance") {
             financeViewMode = "home"
             isFinanceSearchActive = false
-            isFinanceSpeedDialOpen = false
         }
-        isNetWorthSpeedDialOpen = false
     }
 
     fun navigateBack() {
@@ -181,6 +181,51 @@ fun MainScreen(
             navigateTo(it)
             viewModel.setNotificationNavigateTab(null)
         }
+    }
+
+    val widgetQuickAction by viewModel.pendingWidgetQuickAction.collectAsState()
+    LaunchedEffect(widgetQuickAction) {
+        val action = widgetQuickAction ?: return@LaunchedEffect
+        when (action) {
+            com.example.widget.TrackWiseWidgetKit.QUICK_ADD_TASK -> {
+                navigateTo("tasks")
+                kotlinx.coroutines.delay(90L)
+                viewModel.openAddTaskSheet()
+            }
+            com.example.widget.TrackWiseWidgetKit.QUICK_ADD_HABIT -> {
+                navigateTo("habits")
+                kotlinx.coroutines.delay(90L)
+                viewModel.openHabitCreationSheet()
+            }
+            com.example.widget.TrackWiseWidgetKit.QUICK_ADD_EXPENSE -> {
+                navigateTo("finance")
+                financePresetTab = "expense"
+                kotlinx.coroutines.delay(90L)
+                viewModel.openAddFinanceSheet()
+            }
+            com.example.widget.TrackWiseWidgetKit.QUICK_ADD_TRADE -> {
+                navigateTo("stock_market")
+            }
+            com.example.widget.TrackWiseWidgetKit.QUICK_ADD_NOTE -> {
+                navigateTo("notes")
+                kotlinx.coroutines.delay(90L)
+                viewModel.setShowCreateNotebookDialog(true)
+            }
+            com.example.widget.TrackWiseWidgetKit.QUICK_ADD_OCCASION -> {
+                navigateTo("occasions")
+                kotlinx.coroutines.delay(90L)
+                viewModel.triggerAddOccasion("Birthday")
+            }
+            com.example.widget.TrackWiseWidgetKit.QUICK_OPEN_FOCUS -> {
+                navigateTo("focus")
+                viewModel.setPendingUtilitySubTab(0)
+            }
+            com.example.widget.TrackWiseWidgetKit.QUICK_OPEN_TASBIH -> {
+                navigateTo("focus")
+                viewModel.setPendingUtilitySubTab(2)
+            }
+        }
+        viewModel.setPendingWidgetQuickAction(null)
     }
 
     val habitToEdit by viewModel.habitToEdit.collectAsState()
@@ -452,10 +497,9 @@ fun MainScreen(
     var showMoreMenu by remember { mutableStateOf(false) }
     var isConfiguringBottomBar by remember { mutableStateOf(false) }
     var showAddChoiceDialog by remember { mutableStateOf(false) }
-    var showOccasionSpeedDial by remember { mutableStateOf(false) }
-    var showMainSpeedDial by remember { mutableStateOf(false) }
 
     val showCustomTaskSheet by viewModel.showCustomTaskSheet.collectAsState()
+    val subtaskTargetTask by viewModel.subtaskTargetTask.collectAsState()
     val showHabitCreationSheet by viewModel.showHabitCreationSheet.collectAsState()
     val activeDetailHabit by viewModel.activeDetailHabit.collectAsState()
     val taskToEdit by viewModel.taskToEdit.collectAsState()
@@ -488,14 +532,12 @@ fun MainScreen(
     val focusManager = LocalFocusManager.current
 
     val isShowAddFinanceSheet by viewModel.showAddFinanceSheet.collectAsState()
-    val showHealthOptionsOverlay by viewModel.showHealthOptionsOverlay.collectAsState()
     val selectedNotebook by viewModel.selectedNotebook.collectAsState()
     val activeNoteToEdit by viewModel.activeNoteToEdit.collectAsState()
     val isFullScreenNoteEditor = activeTab == "notes" && activeNoteToEdit != null
-    val isNotesSpeedDialOpen by viewModel.isNotesSpeedDialOpen.collectAsState()
     val isNotebookSearchActive by viewModel.isNotebookSearchActive.collectAsState()
     val isNoteSearchActive by viewModel.isNoteSearchActive.collectAsState()
-    val isAnyPopupOpen = activeDetailHabit != null || showCustomTaskSheet || showHabitCreationSheet || showAddChoiceDialog || leftDrawerOpen || showMoreMenu || showSettings || showMainSpeedDial || showOccasionSpeedDial || isFinanceSpeedDialOpen || isShowAddFinanceSheet || isNetWorthSpeedDialOpen || showHealthOptionsOverlay || isNotesSpeedDialOpen
+    val isAnyPopupOpen = activeDetailHabit != null || showCustomTaskSheet || subtaskTargetTask != null || showHabitCreationSheet || showAddChoiceDialog || leftDrawerOpen || showMoreMenu || showSettings || showQuickActionsMenu || isShowAddFinanceSheet
     val isSubViewActive = (activeTab == "finance" && (financeViewMode != "home" || isFinanceSearchActive)) ||
                           (activeTab == "habit_breaker" && habitBreakerView != "list") ||
                           (activeTab == "notes" && (selectedNotebook != null || isNotebookSearchActive || isNoteSearchActive))
@@ -508,30 +550,26 @@ fun MainScreen(
             focusManager.clearFocus()
         } else if (activeDetailHabit != null) {
             viewModel.setActiveDetailHabit(null)
+        } else if (subtaskTargetTask != null) {
+            viewModel.closeAddSubtaskSheet()
         } else if (showCustomTaskSheet) {
             viewModel.closeCustomTaskSheet()
         } else if (showHabitCreationSheet) {
             viewModel.closeHabitCreationSheet()
         } else if (showAddChoiceDialog) {
             showAddChoiceDialog = false
-        } else if (showMainSpeedDial) {
-            showMainSpeedDial = false
-        } else if (showOccasionSpeedDial) {
-            showOccasionSpeedDial = false
-        } else if (isFinanceSpeedDialOpen) {
-            isFinanceSpeedDialOpen = false
-        } else if (isNetWorthSpeedDialOpen) {
-            isNetWorthSpeedDialOpen = false
-        } else if (showHealthOptionsOverlay) {
-            viewModel.setShowHealthOptionsOverlay(false)
-        } else if (isNotesSpeedDialOpen) {
-            viewModel.setNotesSpeedDialOpen(false)
+        } else if (showQuickActionsMenu) {
+            showQuickActionsMenu = false
         } else if (isShowAddFinanceSheet) {
             viewModel.closeAddFinanceSheet()
         } else if (leftDrawerOpen) {
             leftDrawerOpen = false
         } else if (showMoreMenu) {
-            showMoreMenu = false
+            if (isConfiguringBottomBar) {
+                isConfiguringBottomBar = false
+            } else {
+                showMoreMenu = false
+            }
         } else if (showSettings) {
             viewModel.setSettingsPanelOpen(false)
         } else if (activeTab == "notes" && isNoteSearchActive) {
@@ -627,42 +665,69 @@ fun MainScreen(
                             viewModel.setWorkspaceSubTab(subTab)
                         },
                         onSearchClick = { showGlobalSearchDialog = true },
-                        showMenuIcon = !isTablet
+                        showMenuIcon = !isTablet,
+                        showQuickActionInToolbar = isTablet,
+                        isQuickActionsOpen = showQuickActionsMenu,
+                        onQuickActionClick = {
+                            showMoreMenu = false
+                            isConfiguringBottomBar = false
+                            showQuickActionsMenu = !showQuickActionsMenu
+                        }
                     )
                 }
             },
             bottomBar = {
                 if (!isFullScreenNoteEditor && !isTablet && activeDetailHabit == null && (activeTab != "habit_breaker" || habitBreakerView == "list")) {
-                    BottomNavigationBar(
-                        activeTab = activeTab,
-                        viewModel = viewModel,
-                        onTabSelected = {
-                            viewModel.setActiveDetailHabit(null)
-                            navigateTo(it)
-                            showMoreMenu = false
-                            showMainSpeedDial = false
-                            showOccasionSpeedDial = false
-                            viewModel.setSettingsPanelOpen(false) // Auto-close settings on tab swap
-                        },
-                        onSubTabSelected = { tab, subTab ->
-                            viewModel.setActiveDetailHabit(null)
-                            navigateTo(tab)
-                            viewModel.setWorkspaceSubTab(subTab)
-                            showMoreMenu = false
-                            showMainSpeedDial = false
-                            showOccasionSpeedDial = false
-                            viewModel.setSettingsPanelOpen(false)
-                        },
-                        onMoreMenuClick = {
-                            val next = !showMoreMenu
-                            showMoreMenu = next
-                            if (next) {
-                                showMainSpeedDial = false
-                                showOccasionSpeedDial = false
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .safeBottomActionBarPadding(extraBottom = APP_SAFE_BOTTOM_GAP, liftWithKeyboard = false)
+                            .padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        BottomNavigationBar(
+                            activeTab = activeTab,
+                            viewModel = viewModel,
+                            onTabSelected = {
+                                viewModel.setActiveDetailHabit(null)
+                                navigateTo(it)
+                                showMoreMenu = false
+                                isConfiguringBottomBar = false
+                                showQuickActionsMenu = false
+                                viewModel.setSettingsPanelOpen(false)
+                            },
+                            onSubTabSelected = { tab, subTab ->
+                                viewModel.setActiveDetailHabit(null)
+                                navigateTo(tab)
+                                viewModel.setWorkspaceSubTab(subTab)
+                                showMoreMenu = false
+                                isConfiguringBottomBar = false
+                                showQuickActionsMenu = false
+                                viewModel.setSettingsPanelOpen(false)
+                            },
+                            onMoreMenuClick = {
+                                val next = !showMoreMenu
+                                showMoreMenu = next
+                                if (!next) {
+                                    isConfiguringBottomBar = false
+                                } else {
+                                    showQuickActionsMenu = false
+                                }
+                            },
+                            isMoreMenuActive = isMoreMenuActive,
+                            modifier = Modifier.weight(1f)
+                        )
+
+                        DockedQuickActionFab(
+                            isOpen = showQuickActionsMenu,
+                            onClick = {
+                                showMoreMenu = false
+                                isConfiguringBottomBar = false
+                                showQuickActionsMenu = !showQuickActionsMenu
                             }
-                        },
-                        isMoreMenuActive = isMoreMenuActive
-                    )
+                        )
+                    }
                 }
             },
             containerColor = Color.Transparent
@@ -672,7 +737,7 @@ fun MainScreen(
                     .fillMaxSize()
                     .padding(innerPadding)
                     .nestedScroll(nestedScrollConnection)
-                    .blur(if (isFinanceSpeedDialOpen || showMainSpeedDial || showOccasionSpeedDial || isNetWorthSpeedDialOpen) 16.dp else 0.dp)
+                    .blur(if (showQuickActionsMenu) 14.dp else 0.dp)
                     .then(
                         if (!isFullScreenNoteEditor) {
                             Modifier
@@ -724,8 +789,8 @@ fun MainScreen(
                         "calendar" -> CalendarScreen(viewModel = viewModel, onNavigateToSeerah = { navigateTo("seerah") })
                         "finance" -> FinanceScreen(
                             viewModel = viewModel,
-                            isSpeedDialOpen = isFinanceSpeedDialOpen,
-                            onSpeedDialOpenChange = { isFinanceSpeedDialOpen = it },
+                            isSpeedDialOpen = showQuickActionsMenu,
+                            onSpeedDialOpenChange = { showQuickActionsMenu = it },
                             currentViewMode = financeViewMode,
                             onViewModeChange = { financeViewMode = it },
                             isSearchActive = isFinanceSearchActive,
@@ -742,7 +807,7 @@ fun MainScreen(
                         )
                         "settings" -> SettingsScreen(viewModel = viewModel, onBack = { navigateBack() }, onImportClick = { showImportOptionDialog = true })
                         "social" -> SocialScreen(viewModel = viewModel)
-                        "help" -> HelpScreen(onBack = { navigateBack() })
+                        "help" -> HelpScreen(onBack = { navigateBack() }, userEmail = currentUser?.email)
                         "archive" -> ArchiveScreen(viewModel = viewModel, onBack = { navigateBack() })
                         "seerah" -> SeerahScreen(viewModel = viewModel, onBack = { navigateBack() })
                         "habit_breaker" -> HabitBreakerScreen(viewModel = viewModel, onBack = { navigateBack() })
@@ -877,8 +942,8 @@ fun MainScreen(
             }
         }
 
-        // --- Full Screen Backdrop Scrim when Speed Dial or Add Popup is active ---
-        if (showMainSpeedDial || showOccasionSpeedDial || showAddChoiceDialog) {
+        // --- Full Screen Backdrop Scrim when Add Choice Popup is active ---
+        if (showAddChoiceDialog) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -887,8 +952,6 @@ fun MainScreen(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null
                     ) {
-                        showMainSpeedDial = false
-                        showOccasionSpeedDial = false
                         showAddChoiceDialog = false
                     }
             )
@@ -947,7 +1010,7 @@ fun MainScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                             Text(
                                 text = if (isConfiguringBottomBar) "CUSTOMIZE BOTTOM BAR" else "MORE TOOLS",
                                 fontSize = 11.sp,
@@ -955,40 +1018,62 @@ fun MainScreen(
                                 color = BrandViolet,
                                 letterSpacing = 1.2.sp
                             )
-                            if (isConfiguringBottomBar) {
-                                Text(
-                                    text = "Pin 2 to 5 tabs to bottom bar • Reorder or unpin",
-                                    fontSize = 10.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                            Text(
+                                text = if (isConfiguringBottomBar) {
+                                    "Pin 2 to 4 favorite tabs • Reorder or swap"
+                                } else {
+                                    "Jump to any tool or personalize your bar"
+                                },
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            IconButton(
+                            Surface(
                                 onClick = { isConfiguringBottomBar = !isConfiguringBottomBar },
-                                modifier = Modifier.size(28.dp)
+                                shape = RoundedCornerShape(999.dp),
+                                color = if (isConfiguringBottomBar) BrandRose.copy(alpha = 0.14f) else BrandViolet.copy(alpha = 0.14f),
+                                border = BorderStroke(
+                                    1.dp,
+                                    (if (isConfiguringBottomBar) BrandRose else BrandViolet).copy(alpha = 0.35f)
+                                ),
+                                modifier = Modifier.testTag("toggle_customize_bottom_bar_button")
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.Tune,
-                                    contentDescription = "Customize Bottom Bar",
-                                    tint = if (isConfiguringBottomBar) BrandRose else BrandViolet,
-                                    modifier = Modifier.size(18.dp)
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (isConfiguringBottomBar) Icons.Default.Apps else Icons.Default.Tune,
+                                        contentDescription = if (isConfiguringBottomBar) "Back to tools" else "Customize Bottom Bar",
+                                        tint = if (isConfiguringBottomBar) BrandRose else BrandViolet,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = if (isConfiguringBottomBar) "Tools" else "Customize",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isConfiguringBottomBar) BrandRose else BrandViolet
+                                    )
+                                }
                             }
                             IconButton(
                                 onClick = {
                                     showMoreMenu = false
                                     isConfiguringBottomBar = false
                                 },
-                                modifier = Modifier.size(28.dp)
+                                modifier = Modifier.size(32.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Close,
                                     contentDescription = "Close Menu",
-                                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+                                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
@@ -1055,20 +1140,12 @@ fun MainScreen(
                                                     verticalAlignment = Alignment.CenterVertically,
                                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                                 ) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .size(32.dp)
-                                                            .clip(CircleShape)
-                                                            .background(item.color.copy(alpha = 0.12f)),
-                                                        contentAlignment = Alignment.Center
-                                                    ) {
-                                                        Icon(
-                                                            imageVector = item.icon,
-                                                            contentDescription = null,
-                                                            tint = item.color,
-                                                            modifier = Modifier.size(16.dp)
-                                                        )
-                                                    }
+                                                    SectionIconBadge(
+                                                        icon = item.icon,
+                                                        tint = item.color,
+                                                        size = 34.dp,
+                                                        isActive = isActive
+                                                    )
                                                     Text(
                                                         text = item.label,
                                                         fontSize = 12.sp,
@@ -1085,198 +1162,14 @@ fun MainScreen(
                             }
                         }
                     } else {
-                        // --- BOTTOM BAR CONFIGURATOR MODE ---
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(
-                                text = "Pinned to Bottom Bar (${bottomBarIds.size} / 4)",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            LazyRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                itemsIndexed(bottomBarIds) { index, id ->
-                                    val spec = ALL_NAV_TABS.find { it.id == id } ?: return@itemsIndexed
-                                    Card(
-                                        colors = CardDefaults.cardColors(
-                                            containerColor = spec.color.copy(alpha = 0.12f)
-                                        ),
-                                        shape = RoundedCornerShape(12.dp),
-                                        border = BorderStroke(1.dp, spec.color.copy(alpha = 0.3f))
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = spec.icon,
-                                                contentDescription = null,
-                                                tint = spec.color,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                            Text(
-                                                text = spec.label,
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.onSurface
-                                            )
-
-
-
-                                            if (bottomBarIds.size > 2) {
-                                                IconButton(
-                                                    onClick = { viewModel.removeTabFromBottomBar(id) },
-                                                    modifier = Modifier.size(20.dp)
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Default.Close,
-                                                        contentDescription = "Unpin Tab",
-                                                        tint = BrandRose,
-                                                        modifier = Modifier.size(12.dp)
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
-
-                        Text(
-                            text = "All Trackers & Features",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
+                        BottomBarCustomizerSection(
+                            bottomBarIds = bottomBarIds,
+                            onTogglePin = { viewModel.toggleTabInBottomBar(it) },
+                            onSwapLast = { viewModel.swapLastTabInBottomBar(it) },
+                            onMoveTab = { from, to -> viewModel.moveTabInBottomBar(from, to) },
+                            onResetDefaults = { viewModel.resetBottomBarTabs() },
+                            onDone = { isConfiguringBottomBar = false }
                         )
-
-                        LazyColumn(
-                            modifier = Modifier.heightIn(max = 220.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            items(ALL_NAV_TABS) { spec ->
-                                val isPinned = bottomBarIds.contains(spec.id)
-                                val isActive = if (spec.subTab == -1) {
-                                    activeTab == spec.tab
-                                } else {
-                                    activeTab == spec.tab && activeSubTabVal == spec.subTab
-                                }
-
-                                Card(
-                                    colors = CardDefaults.cardColors(
-                                        containerColor = if (isActive) spec.color.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
-                                    ),
-                                    shape = RoundedCornerShape(12.dp),
-                                    border = if (isActive) BorderStroke(1.dp, spec.color.copy(alpha = 0.4f)) else null,
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .clickable {
-                                                    if (spec.subTab == -1) {
-                                                        navigateTo(spec.tab)
-                                                    } else {
-                                                        navigateTo(spec.tab)
-                                                        viewModel.setWorkspaceSubTab(spec.subTab)
-                                                    }
-                                                    showMoreMenu = false
-                                                    isConfiguringBottomBar = false
-                                                }
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(32.dp)
-                                                    .clip(CircleShape)
-                                                    .background(spec.color.copy(alpha = 0.12f)),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Icon(
-                                                    imageVector = spec.icon,
-                                                    contentDescription = null,
-                                                    tint = spec.color,
-                                                    modifier = Modifier.size(16.dp)
-                                                )
-                                            }
-                                            Text(
-                                                text = spec.label,
-                                                fontSize = 13.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = if (isActive) spec.color else MaterialTheme.colorScheme.onSurface
-                                            )
-                                        }
-
-                                        if (isPinned) {
-                                            TextButton(
-                                                onClick = {
-                                                    if (bottomBarIds.size > 2) {
-                                                        viewModel.removeTabFromBottomBar(spec.id)
-                                                    }
-                                                },
-                                                enabled = bottomBarIds.size > 2,
-                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.PushPin,
-                                                    contentDescription = null,
-                                                    tint = BrandViolet,
-                                                    modifier = Modifier.size(14.dp)
-                                                )
-                                                Spacer(modifier = Modifier.width(4.dp))
-                                                Text("Pinned", fontSize = 11.sp, color = BrandViolet, fontWeight = FontWeight.Bold)
-                                            }
-                                        } else {
-                                            Button(
-                                                onClick = {
-                                                    if (bottomBarIds.size < 4) {
-                                                        viewModel.addTabToBottomBar(spec.id)
-                                                    }
-                                                },
-                                                enabled = bottomBarIds.size < 4,
-                                                colors = ButtonDefaults.buttonColors(
-                                                    containerColor = BrandViolet.copy(alpha = 0.12f),
-                                                    contentColor = BrandViolet
-                                                ),
-                                                shape = RoundedCornerShape(8.dp),
-                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                                                modifier = Modifier.height(28.dp)
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.Add,
-                                                    contentDescription = null,
-                                                    modifier = Modifier.size(12.dp)
-                                                )
-                                                Spacer(modifier = Modifier.width(2.dp))
-                                                Text("Pin to Bar", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        Button(
-                            onClick = { isConfiguringBottomBar = false },
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = ButtonDefaults.buttonColors(containerColor = BrandViolet),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Text("Done Customizing", fontWeight = FontWeight.Bold)
-                        }
                     }
                 }
             }
@@ -1334,565 +1227,40 @@ fun MainScreen(
             )
         }
 
-        // --- Full Screen Dim Backdrop for Speed Dial Options ---
-        if ((showMainSpeedDial || showOccasionSpeedDial || isFinanceSpeedDialOpen || isNetWorthSpeedDialOpen || showHealthOptionsOverlay || isNotesSpeedDialOpen) && activeDetailHabit == null && !needsOnboarding) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.55f))
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null
-                    ) {
-                        showMainSpeedDial = false
-                        showOccasionSpeedDial = false
-                        isFinanceSpeedDialOpen = false
-                        isNetWorthSpeedDialOpen = false
-                        viewModel.setShowHealthOptionsOverlay(false)
-                        viewModel.setNotesSpeedDialOpen(false)
-                    }
+        // --- Contextual Quick-Actions Overlay (triggered by non-overlapping docked '+' button) ---
+        val notesViewMode by viewModel.notesViewMode.collectAsState()
+        val isWomanUser = currentUser?.gender?.equals("Female", ignoreCase = true) == true
+        val contextualFabConfig = remember(activeTab, activeSubTab, isWomanUser, selectedNotebook, notesViewMode) {
+            buildContextualFabConfig(
+                activeTab = activeTab,
+                activeSubTab = activeSubTab,
+                isWoman = isWomanUser,
+                hasSelectedNotebook = selectedNotebook != null,
+                notesViewMode = notesViewMode,
+                viewModel = viewModel,
+                navigateTo = { navigateTo(it) },
+                onOpenFinanceAdd = { preset ->
+                    financePresetTab = preset
+                    viewModel.openAddFinanceSheet()
+                },
+                onSetFinanceViewMode = { mode ->
+                    financeViewMode = mode
+                },
+                onStartFinanceSearch = {
+                    isFinanceSearchActive = true
+                },
+                onOpenCustomizeBottomBar = {
+                    showMoreMenu = true
+                    isConfiguringBottomBar = true
+                }
             )
         }
 
-        // --- Floating Action Button & Speed Dials Rendered at Root level above the Scrims ---
-        val showNetWorthAddSheet by viewModel.showNetWorthAddSheet.collectAsState()
-        if (!isFullScreenNoteEditor && activeDetailHabit == null && !needsOnboarding && !showNetWorthAddSheet && (!isShowAddFinanceSheet || activeTab != "finance") && !leftDrawerOpen && activeTab != "stock_market") {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(end = 16.dp)
-                    .safeBottomActionBarPadding(extraBottom = 104.dp, liftWithKeyboard = false),
-                contentAlignment = Alignment.BottomEnd
-            ) {
-                if (activeTab == "workspace" && activeSubTab == 3) {
-                    Column(
-                        horizontalAlignment = Alignment.End,
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        if (showOccasionSpeedDial) {
-                            val speedDialOptions = listOf(
-                                Triple("countdown", "Countdown", Icons.Default.HourglassEmpty),
-                                Triple("marriage anniversary", "Marriage Anniversary", Icons.Default.Favorite),
-                                Triple("death anniversary", "Death Anniversary", Icons.Default.LocalFlorist),
-                                Triple("birthday", "Birthday", Icons.Default.Cake),
-                                Triple("holiday", "Holiday", Icons.Default.Star)
-                            )
-
-                            speedDialOptions.forEach { (key, label, icon) ->
-                                val color = when (key) {
-                                    "countdown" -> MaterialTheme.colorScheme.secondary
-                                    "marriage anniversary" -> MaterialTheme.colorScheme.tertiary
-                                    "death anniversary" -> MaterialTheme.colorScheme.primary
-                                    "birthday" -> BrandAmber
-                                    else -> MaterialTheme.colorScheme.primary
-                                }
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    modifier = Modifier.clickable {
-                                        viewModel.triggerAddOccasion(label)
-                                        showOccasionSpeedDial = false
-                                    }
-                                ) {
-                                    Surface(
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = MaterialTheme.colorScheme.surface,
-                                        tonalElevation = 4.dp,
-                                        modifier = Modifier.padding(horizontal = 4.dp)
-                                    ) {
-                                        Text(
-                                            text = label,
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                    }
-                                    FloatingActionButton(
-                                        onClick = {
-                                            viewModel.triggerAddOccasion(label)
-                                            showOccasionSpeedDial = false
-                                        },
-                                        containerColor = color,
-                                        contentColor = Color.White,
-                                        modifier = Modifier.size(44.dp),
-                                        shape = CircleShape
-                                    ) {
-                                        Icon(icon, contentDescription = label, modifier = Modifier.size(20.dp))
-                                    }
-                                }
-                            }
-                        }
-
-                        FloatingActionButton(
-                            onClick = {
-                                showMoreMenu = false
-                                showOccasionSpeedDial = !showOccasionSpeedDial
-                            },
-                            containerColor = Color.Transparent,
-                            contentColor = Color.White,
-                            shape = CircleShape,
-                            elevation = FloatingActionButtonDefaults.elevation(
-                                defaultElevation = 0.dp,
-                                pressedElevation = 0.dp,
-                                hoveredElevation = 0.dp,
-                                focusedElevation = 0.dp
-                            ),
-                            modifier = Modifier
-                                .size(56.dp)
-                                .shadow(elevation = 6.dp, shape = CircleShape)
-                                .background(Brush.linearGradient(colors = listOf(BrandViolet, BrandCyan)), CircleShape)
-                                .testTag("occasion_speed_dial_button")
-                        ) {
-                            Icon(
-                                imageVector = if (showOccasionSpeedDial) Icons.Default.Close else Icons.Default.Add,
-                                contentDescription = "Add Occasion",
-                                modifier = Modifier.size(24.dp)
-                            )
-                        }
-                    }
-                } else if (activeTab == "workspace" && activeSubTab == 0) {
-                    FloatingActionButton(
-                        onClick = {
-                            showMoreMenu = false
-                            viewModel.openAddTaskSheet()
-                        },
-                        containerColor = Color.Transparent,
-                        contentColor = Color.White,
-                        shape = CircleShape,
-                        elevation = FloatingActionButtonDefaults.elevation(
-                            defaultElevation = 0.dp,
-                            pressedElevation = 0.dp,
-                            hoveredElevation = 0.dp,
-                            focusedElevation = 0.dp
-                        ),
-                        modifier = Modifier
-                            .offset(y = 8.dp)
-                            .shadow(elevation = 6.dp, shape = CircleShape)
-                            .background(Brush.linearGradient(colors = listOf(BrandViolet, BrandCyan)), CircleShape)
-                            .testTag("floating_add_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Add,
-                            contentDescription = "Quick Add",
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
-                } else if (activeTab == "workspace" && activeSubTab == 1) {
-                    FloatingActionButton(
-                        onClick = {
-                            showMoreMenu = false
-                            viewModel.openHabitCreationSheet()
-                        },
-                        containerColor = Color.Transparent,
-                        contentColor = Color.White,
-                        shape = CircleShape,
-                        elevation = FloatingActionButtonDefaults.elevation(
-                            defaultElevation = 0.dp,
-                            pressedElevation = 0.dp,
-                            hoveredElevation = 0.dp,
-                            focusedElevation = 0.dp
-                        ),
-                        modifier = Modifier
-                            .offset(y = 8.dp)
-                            .shadow(elevation = 6.dp, shape = CircleShape)
-                            .background(Brush.linearGradient(colors = listOf(BrandViolet, BrandCyan)), CircleShape)
-                            .testTag("floating_add_habit_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Add,
-                            contentDescription = "Add Habit",
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
-
-                } else {
-                    if (activeTab != "habit_breaker" || habitBreakerView == "list") {
-                        Column(
-                            horizontalAlignment = Alignment.End,
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            if (showMainSpeedDial && activeTab != "habit_breaker" && activeTab != "finance") {
-                                val mainSpeedDialOptions = listOf(
-                                    Triple("analytics", "Analytics Center", Icons.Default.BarChart),
-                                    Triple("social", "Friends & Achievements", Icons.Default.EmojiEvents),
-                                    Triple("settings", "Settings", Icons.Default.Settings),
-                                    Triple("archive", "Completed & Archived Items", Icons.Default.Archive)
-                                )
-
-                                mainSpeedDialOptions.forEach { (key, label, icon) ->
-                                    val color = when (key) {
-                                        "analytics" -> BrandCyan
-                                        "social" -> BrandOrange
-                                        "settings" -> BrandViolet
-                                        "archive" -> BrandPink
-                                        else -> MaterialTheme.colorScheme.primary
-                                    }
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        modifier = Modifier.clickable {
-                                            showMoreMenu = false
-                                            showMainSpeedDial = false
-                                            navigateTo(key)
-                                        }
-                                    ) {
-                                        Surface(
-                                            shape = RoundedCornerShape(8.dp),
-                                            color = MaterialTheme.colorScheme.surface,
-                                            tonalElevation = 4.dp,
-                                            modifier = Modifier.padding(horizontal = 4.dp)
-                                        ) {
-                                            Text(
-                                                text = label,
-                                                fontSize = 12.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                                color = MaterialTheme.colorScheme.onSurface
-                                            )
-                                        }
-                                        FloatingActionButton(
-                                            onClick = {
-                                                showMoreMenu = false
-                                                showMainSpeedDial = false
-                                                navigateTo(key)
-                                            },
-                                            containerColor = color,
-                                            contentColor = Color.White,
-                                            modifier = Modifier.size(44.dp),
-                                            shape = CircleShape
-                                        ) {
-                                            Icon(icon, contentDescription = label, modifier = Modifier.size(20.dp))
-                                        }
-                                    }
-                                }
-                            }
-
-                            if (isNetWorthSpeedDialOpen && activeTab == "net_worth") {
-                                val netWorthSpeedDialOptions = listOf(
-                                    Triple("asset", "Add Asset", Icons.Default.TrendingUp),
-                                    Triple("liability", "Add Liability", Icons.Default.TrendingDown),
-                                    Triple("loan", "Add Loan", Icons.Default.CreditCard)
-                                )
-
-                                netWorthSpeedDialOptions.forEach { (typeKey, label, icon) ->
-                                    val color = when (typeKey) {
-                                        "asset" -> Color(0xFF10B981) // Emerald Green
-                                        "liability" -> Color(0xFFEF4444) // Red
-                                        "loan" -> Color(0xFFF59E0B) // Amber
-                                        else -> MaterialTheme.colorScheme.primary
-                                    }
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        modifier = Modifier.clickable {
-                                            isNetWorthSpeedDialOpen = false
-                                            viewModel.openNetWorthAddSheet(typeKey)
-                                        }
-                                    ) {
-                                        Surface(
-                                            shape = RoundedCornerShape(8.dp),
-                                            color = MaterialTheme.colorScheme.surface,
-                                            tonalElevation = 4.dp,
-                                            modifier = Modifier.padding(horizontal = 4.dp)
-                                        ) {
-                                            Text(
-                                                text = label,
-                                                fontSize = 12.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                                color = MaterialTheme.colorScheme.onSurface
-                                            )
-                                        }
-                                        FloatingActionButton(
-                                            onClick = {
-                                                isNetWorthSpeedDialOpen = false
-                                                viewModel.openNetWorthAddSheet(typeKey)
-                                            },
-                                            containerColor = color,
-                                            contentColor = Color.White,
-                                            modifier = Modifier.size(44.dp),
-                                            shape = CircleShape
-                                        ) {
-                                            Icon(icon, contentDescription = label, modifier = Modifier.size(20.dp), tint = Color.White)
-                                        }
-                                    }
-                                }
-                            }
-
-                            if (isFinanceSpeedDialOpen && activeTab == "finance") {
-                                val financeSpeedDialOptions = listOf(
-                                    Triple("add_transaction", "Add transaction", Icons.Default.Add),
-                                    Triple("report", "Report", Icons.Default.Assessment),
-                                    Triple("calendar", "Calendar", Icons.Default.CalendarToday),
-                                    Triple("search", "Search", Icons.Default.Search)
-                                )
-
-                                financeSpeedDialOptions.forEach { (key, label, icon) ->
-                                    val color = when (key) {
-                                        "add_transaction" -> Color(0xFF3B82F6)
-                                        "report" -> Color(0xFF8B5CF6)
-                                        "calendar" -> Color(0xFFF59E0B)
-                                        "search" -> Color(0xFF06B6D4)
-                                        else -> MaterialTheme.colorScheme.primary
-                                    }
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        modifier = Modifier.clickable {
-                                            isFinanceSpeedDialOpen = false
-                                            when (key) {
-                                                "add_transaction" -> {
-                                                    financePresetTab = "expense"
-                                                    viewModel.openAddFinanceSheet()
-                                                }
-                                                "report" -> {
-                                                    navigateTo("finance")
-                                                    financeViewMode = "reports"
-                                                }
-                                                "calendar" -> {
-                                                    navigateTo("finance")
-                                                    financeViewMode = "calendar"
-                                                }
-                                                "search" -> {
-                                                    navigateTo("finance")
-                                                    isFinanceSearchActive = true
-                                                    financeViewMode = "home"
-                                                }
-                                            }
-                                        }
-                                    ) {
-                                        Surface(
-                                            shape = RoundedCornerShape(8.dp),
-                                            color = MaterialTheme.colorScheme.surface,
-                                            tonalElevation = 4.dp,
-                                            modifier = Modifier.padding(horizontal = 4.dp)
-                                        ) {
-                                            Text(
-                                                text = label,
-                                                fontSize = 12.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                                color = MaterialTheme.colorScheme.onSurface
-                                            )
-                                        }
-                                        FloatingActionButton(
-                                            onClick = {
-                                                isFinanceSpeedDialOpen = false
-                                                when (key) {
-                                                    "add_transaction" -> {
-                                                        financePresetTab = "expense"
-                                                        viewModel.openAddFinanceSheet()
-                                                    }
-                                                    "report" -> {
-                                                        navigateTo("finance")
-                                                        financeViewMode = "reports"
-                                                    }
-                                                    "calendar" -> {
-                                                        navigateTo("finance")
-                                                        financeViewMode = "calendar"
-                                                    }
-                                                    "search" -> {
-                                                        navigateTo("finance")
-                                                        isFinanceSearchActive = true
-                                                        financeViewMode = "home"
-                                                    }
-                                                }
-                                            },
-                                            containerColor = color,
-                                            contentColor = Color.White,
-                                            modifier = Modifier.size(44.dp),
-                                            shape = CircleShape
-                                        ) {
-                                            Icon(icon, contentDescription = label, modifier = Modifier.size(20.dp), tint = Color.White)
-                                        }
-                                    }
-                                }
-                            }
-
-                            if (showHealthOptionsOverlay && activeTab == "health") {
-                                val healthSpeedDialOptions = remember(isWoman) {
-                                    getAvailableHealthTabs(isWoman).map { tab ->
-                                        HealthOptionSpec(tab.index, tab.label, tab.icon, tab.accent)
-                                    }
-                                }
-
-                                healthSpeedDialOptions.forEach { opt ->
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        modifier = Modifier.clickable {
-                                            viewModel.setShowHealthOptionsOverlay(false)
-                                            viewModel.setHealthSubTab(opt.index)
-                                        }
-                                    ) {
-                                        Surface(
-                                            shape = RoundedCornerShape(8.dp),
-                                            color = MaterialTheme.colorScheme.surface,
-                                            tonalElevation = 4.dp,
-                                            modifier = Modifier.padding(horizontal = 4.dp)
-                                        ) {
-                                            Text(
-                                                text = opt.label,
-                                                fontSize = 12.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                                color = MaterialTheme.colorScheme.onSurface
-                                            )
-                                        }
-                                        FloatingActionButton(
-                                            onClick = {
-                                                viewModel.setShowHealthOptionsOverlay(false)
-                                                viewModel.setHealthSubTab(opt.index)
-                                            },
-                                            containerColor = opt.color,
-                                            contentColor = Color.White,
-                                            modifier = Modifier.size(44.dp),
-                                            shape = CircleShape
-                                        ) {
-                                            Icon(opt.icon, contentDescription = opt.label, modifier = Modifier.size(20.dp), tint = Color.White)
-                                        }
-                                    }
-                                }
-                            }
-
-                            val isNotesSpeedDialOpen by viewModel.isNotesSpeedDialOpen.collectAsState()
-                            val selectedNotebook by viewModel.selectedNotebook.collectAsState()
-                            val notesViewMode by viewModel.notesViewMode.collectAsState()
-
-                            if (isNotesSpeedDialOpen && activeTab == "notes") {
-                                val notesOptions = if (selectedNotebook == null) {
-                                    listOf(
-                                        Triple("new_note", "Quick Note", Icons.Default.NoteAdd),
-                                        Triple("from_template", "From Template", Icons.Default.AutoAwesome),
-                                        Triple("new_notebook", "New Notebook", Icons.Default.Book),
-                                        Triple(
-                                            "toggle_layout",
-                                            if (notesViewMode == "grid") "List View" else "Grid View",
-                                            if (notesViewMode == "grid") Icons.Default.ViewAgenda else Icons.Default.GridView
-                                        )
-                                    )
-                                } else {
-                                    listOf(
-                                        Triple("new_note", "New Note", Icons.Default.NoteAdd),
-                                        Triple("from_template", "From Template", Icons.Default.AutoAwesome),
-                                        Triple("search_notes", "Search Notes", Icons.Default.Search),
-                                        Triple(
-                                            "toggle_layout",
-                                            if (notesViewMode == "grid") "List View" else "Grid View",
-                                            if (notesViewMode == "grid") Icons.Default.ViewAgenda else Icons.Default.GridView
-                                        )
-                                    )
-                                }
-
-                                notesOptions.forEach { (key, label, icon) ->
-                                    val color = when (key) {
-                                        "new_note" -> BrandViolet
-                                        "from_template" -> BrandAmber
-                                        "new_notebook" -> BrandGreen
-                                        "search_notebooks", "search_notes" -> Color(0xFF06B6D4)
-                                        "toggle_layout" -> Color(0xFF8B5CF6)
-                                        else -> Color(0xFFEF4444)
-                                    }
-                                    val triggerOption = {
-                                        viewModel.setNotesSpeedDialOpen(false)
-                                        when (key) {
-                                            "new_notebook" -> viewModel.setShowCreateNotebookDialog(true)
-                                            "from_template" -> viewModel.setShowNoteTemplatePicker(true)
-                                            "search_notebooks" -> viewModel.toggleNotebookSearchActive()
-                                            "new_note" -> viewModel.quickCreateNote()
-                                            "search_notes" -> viewModel.toggleNoteSearchActive()
-                                            "toggle_layout" -> viewModel.setNotesViewMode(if (notesViewMode == "grid") "list" else "grid")
-                                            "back_to_notebooks" -> viewModel.selectNotebook(null)
-                                        }
-                                    }
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        modifier = Modifier.clickable { triggerOption() }
-                                    ) {
-                                        Surface(
-                                            shape = RoundedCornerShape(8.dp),
-                                            color = MaterialTheme.colorScheme.surface,
-                                            tonalElevation = 4.dp,
-                                            modifier = Modifier.padding(horizontal = 4.dp)
-                                        ) {
-                                            Text(
-                                                text = label,
-                                                fontSize = 12.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                                color = MaterialTheme.colorScheme.onSurface
-                                            )
-                                        }
-                                        FloatingActionButton(
-                                            onClick = { triggerOption() },
-                                            containerColor = color,
-                                            contentColor = Color.White,
-                                            modifier = Modifier.size(44.dp),
-                                            shape = CircleShape
-                                        ) {
-                                            Icon(icon, contentDescription = label, modifier = Modifier.size(20.dp), tint = Color.White)
-                                        }
-                                    }
-                                }
-                            }
-
-                            FloatingActionButton(
-                                onClick = {
-                                    if (activeTab == "habit_breaker") {
-                                        viewModel.setHabitBreakerViewState("gallery")
-                                    } else if (activeTab == "notes") {
-                                        showMoreMenu = false
-                                        viewModel.onMainFabClickInNotes()
-                                    } else if (activeTab == "finance") {
-                                        showMoreMenu = false
-                                        isFinanceSpeedDialOpen = !isFinanceSpeedDialOpen
-                                    } else if (activeTab == "net_worth") {
-                                        showMoreMenu = false
-                                        isNetWorthSpeedDialOpen = !isNetWorthSpeedDialOpen
-                                    } else if (activeTab == "health") {
-                                        showMoreMenu = false
-                                        viewModel.setShowHealthOptionsOverlay(!viewModel.showHealthOptionsOverlay.value)
-                                    } else {
-                                        showMoreMenu = false
-                                        showMainSpeedDial = !showMainSpeedDial
-                                    }
-                                },
-                                containerColor = Color.Transparent,
-                                contentColor = Color.White,
-                                shape = CircleShape,
-                                elevation = FloatingActionButtonDefaults.elevation(
-                                    defaultElevation = 0.dp,
-                                    pressedElevation = 0.dp,
-                                    hoveredElevation = 0.dp,
-                                    focusedElevation = 0.dp
-                                ),
-                                modifier = Modifier
-                                    .size(56.dp)
-                                    .offset(y = 8.dp)
-                                    .shadow(elevation = 6.dp, shape = CircleShape)
-                                    .background(Brush.linearGradient(colors = listOf(BrandViolet, BrandCyan)), CircleShape)
-                                    .testTag("floating_add_button")
-                            ) {
-                                val isOpen = when (activeTab) {
-                                    "finance" -> isFinanceSpeedDialOpen
-                                    "net_worth" -> isNetWorthSpeedDialOpen
-                                    "health" -> viewModel.showHealthOptionsOverlay.collectAsState().value
-                                    "notes" -> viewModel.isNotesSpeedDialOpen.collectAsState().value
-                                    else -> showMainSpeedDial
-                                }
-                                Icon(
-                                    imageVector = if (isOpen && activeTab != "habit_breaker") Icons.Default.Close else Icons.Default.Add,
-                                    contentDescription = "Quick Add",
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        ContextualQuickActionsOverlay(
+            visible = showQuickActionsMenu && !isFullScreenNoteEditor && activeDetailHabit == null && !needsOnboarding && !leftDrawerOpen,
+            config = contextualFabConfig,
+            onDismiss = { showQuickActionsMenu = false }
+        )
     }
 
     // Backup Restore Option Dialog
@@ -2235,6 +1603,20 @@ fun MainScreen(
         initialTags = initialTagsList
     )
 
+    QuickAddSubtaskBottomSheet(
+        parentTask = subtaskTargetTask,
+        onDismiss = { viewModel.closeAddSubtaskSheet() },
+        onAddSubtask = { parent, subTitle, dueDate, dueTime ->
+            viewModel.addSubTask(
+                task = parent,
+                subTitle = subTitle,
+                dueDate = dueDate,
+                dueTime = dueTime
+            )
+            viewModel.closeAddSubtaskSheet()
+        }
+    )
+
     if (showHabitCreationSheet) {
         HabitCreationFlowDialog(
             viewModel = viewModel,
@@ -2259,7 +1641,10 @@ fun HeaderToolbar(
     onNavigateToDashboard: () -> Unit,
     onNavigateToSubTab: (String, Int) -> Unit,
     onSearchClick: () -> Unit,
-    showMenuIcon: Boolean = true
+    showMenuIcon: Boolean = true,
+    showQuickActionInToolbar: Boolean = false,
+    isQuickActionsOpen: Boolean = false,
+    onQuickActionClick: () -> Unit = {}
 ) {
     val activeSubTab by viewModel.workspaceSubTab.collectAsState()
     val currentTitle = when (activeTab) {
@@ -2303,6 +1688,9 @@ fun HeaderToolbar(
     ) {
         // Left Side: Hamburger Menu & Dynamic Title
         Row(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (showMenuIcon) {
@@ -2323,11 +1711,13 @@ fun HeaderToolbar(
             } else {
                 Spacer(modifier = Modifier.width(16.dp))
             }
-            Text(
+            AutoFitText(
                 text = currentTitle,
-                fontSize = 20.sp,
+                maxFontSize = 20.sp,
+                minFontSize = 14.sp,
                 fontWeight = FontWeight.Black,
-                color = MaterialTheme.colorScheme.onBackground
+                color = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.weight(1f, fill = false)
             )
         }
 
@@ -2379,6 +1769,15 @@ fun HeaderToolbar(
                     contentDescription = "Open Calendar",
                     tint = BrandViolet,
                     modifier = Modifier.size(22.dp)
+                )
+            }
+
+            if (showQuickActionInToolbar) {
+                Spacer(modifier = Modifier.width(4.dp))
+                DockedQuickActionFab(
+                    isOpen = isQuickActionsOpen,
+                    onClick = onQuickActionClick,
+                    modifier = Modifier.size(40.dp)
                 )
             }
         }
@@ -2567,55 +1966,57 @@ fun BottomNavigationBar(
     onTabSelected: (String) -> Unit,
     onSubTabSelected: (String, Int) -> Unit,
     onMoreMenuClick: () -> Unit,
-    isMoreMenuActive: Boolean
+    isMoreMenuActive: Boolean,
+    modifier: Modifier = Modifier
 ) {
-    val barBgColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
+    val barBgColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f)
     val activeSubTab by viewModel.workspaceSubTab.collectAsState()
     val bottomBarIds by viewModel.bottomBarTabIds.collectAsState()
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .safeBottomActionBarPadding(extraBottom = APP_SAFE_BOTTOM_GAP, liftWithKeyboard = false)
-            .padding(start = 4.dp, end = 4.dp)
-            .clip(RoundedCornerShape(24.dp))
-            .background(barBgColor)
-            .border(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.15f), RoundedCornerShape(24.dp))
-            .padding(vertical = 8.dp, horizontal = 4.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        bottomBarIds.forEach { id ->
-            val spec = ALL_NAV_TABS.find { it.id == id }
-            if (spec != null) {
-                val isActive = if (spec.subTab == -1) {
-                    activeTab == spec.tab && !isMoreMenuActive
-                } else {
-                    activeTab == spec.tab && activeSubTab == spec.subTab && !isMoreMenuActive
-                }
-                BottomTabItem(
-                    label = spec.label,
-                    icon = spec.icon,
-                    isActive = isActive,
-                    isActiveColor = spec.color,
-                    onClick = {
-                        if (spec.subTab == -1) {
-                            onTabSelected(spec.tab)
-                        } else {
-                            onSubTabSelected(spec.tab, spec.subTab)
-                        }
+    CompactChromeScope(maxFontScale = 1.18f) {
+        Row(
+            modifier = modifier
+                .clip(RoundedCornerShape(24.dp))
+                .background(barBgColor)
+                .border(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.15f), RoundedCornerShape(24.dp))
+                .padding(vertical = 8.dp, horizontal = 4.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            bottomBarIds.forEach { id ->
+                val spec = ALL_NAV_TABS.find { it.id == id }
+                if (spec != null) {
+                    val isActive = if (spec.subTab == -1) {
+                        activeTab == spec.tab && !isMoreMenuActive
+                    } else {
+                        activeTab == spec.tab && activeSubTab == spec.subTab && !isMoreMenuActive
                     }
-                )
+                    BottomTabItem(
+                        label = spec.label,
+                        icon = spec.icon,
+                        isActive = isActive,
+                        isActiveColor = spec.color,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            if (spec.subTab == -1) {
+                                onTabSelected(spec.tab)
+                            } else {
+                                onSubTabSelected(spec.tab, spec.subTab)
+                            }
+                        }
+                    )
+                }
             }
-        }
 
-        BottomTabItem(
-            label = "More tools",
-            icon = Icons.Default.MoreHoriz,
-            isActive = isMoreMenuActive,
-            isActiveColor = BrandViolet,
-            onClick = onMoreMenuClick
-        )
+            BottomTabItem(
+                label = "More",
+                icon = AppSectionIcons.MoreTools,
+                isActive = isMoreMenuActive,
+                isActiveColor = BrandViolet,
+                modifier = Modifier.weight(1f),
+                onClick = onMoreMenuClick
+            )
+        }
     }
 }
 
@@ -2625,29 +2026,46 @@ fun BottomTabItem(
     icon: ImageVector,
     isActive: Boolean,
     isActiveColor: Color = BrandViolet,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
-        modifier = Modifier
+        modifier = modifier
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null
             ) { onClick() }
-            .padding(horizontal = 4.dp, vertical = 6.dp)
+            .padding(horizontal = 2.dp, vertical = 4.dp)
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = if (isActive) isActiveColor else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
-            modifier = Modifier.size(20.dp)
-        )
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(width = 38.dp, height = 28.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(if (isActive) isActiveColor.copy(alpha = 0.16f) else Color.Transparent)
+                .border(
+                    width = if (isActive) 1.dp else 0.dp,
+                    color = if (isActive) isActiveColor.copy(alpha = 0.35f) else Color.Transparent,
+                    shape = RoundedCornerShape(10.dp)
+                )
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = if (isActive) isActiveColor else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+                modifier = Modifier.size(19.dp)
+            )
+        }
         Text(
             text = label,
             fontSize = 9.sp,
             fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
-            color = if (isActive) isActiveColor else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+            color = if (isActive) isActiveColor else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 2.dp)
         )
     }
@@ -3000,9 +2418,9 @@ fun LeftDrawerPane(
                         modifier = Modifier.size(36.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Settings,
+                            imageVector = AppSectionIcons.Settings,
                             contentDescription = "Settings",
-                            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -3241,13 +2659,13 @@ fun LeftDrawerPane(
                     .fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                // --- Friends & Achievements Navigation Link (Moved to top) ---
+                // --- Friends & Achievements Navigation Link ---
                 item {
                     Card(
                         colors = CardDefaults.cardColors(
                             containerColor = if (activeTab == "social") BrandViolet.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant
                         ),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable {
@@ -3263,10 +2681,15 @@ fun LeftDrawerPane(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Default.Group, contentDescription = null, tint = BrandViolet)
+                                SectionIconBadge(
+                                    icon = AppSectionIcons.Social,
+                                    tint = BrandViolet,
+                                    size = 34.dp,
+                                    isActive = activeTab == "social"
+                                )
                                 Text(
                                     text = "FRIENDS & ACHIEVEMENTS",
                                     fontSize = 12.sp,
@@ -3287,9 +2710,9 @@ fun LeftDrawerPane(
                 item {
                     Card(
                         colors = CardDefaults.cardColors(
-                            containerColor = if (activeTab == "analytics") BrandViolet.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant
+                            containerColor = if (activeTab == "analytics") BrandCyan.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant
                         ),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable {
@@ -3305,21 +2728,26 @@ fun LeftDrawerPane(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Default.BarChart, contentDescription = null, tint = BrandViolet)
+                                SectionIconBadge(
+                                    icon = AppSectionIcons.Analytics,
+                                    tint = BrandCyan,
+                                    size = 34.dp,
+                                    isActive = activeTab == "analytics"
+                                )
                                 Text(
                                     text = "ANALYTICS CENTER",
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = if (activeTab == "analytics") BrandViolet else MaterialTheme.colorScheme.onSurface
+                                    color = if (activeTab == "analytics") BrandCyan else MaterialTheme.colorScheme.onSurface
                                 )
                             }
                             Icon(
                                 imageVector = Icons.Default.ChevronRight,
                                 contentDescription = null,
-                                tint = if (activeTab == "analytics") BrandViolet else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+                                tint = if (activeTab == "analytics") BrandCyan else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
                             )
                         }
                     }
@@ -3329,9 +2757,9 @@ fun LeftDrawerPane(
                 item {
                     Card(
                         colors = CardDefaults.cardColors(
-                            containerColor = if (activeTab == "archive") BrandViolet.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant
+                            containerColor = if (activeTab == "archive") BrandGreen.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant
                         ),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable {
@@ -3347,21 +2775,26 @@ fun LeftDrawerPane(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Default.Archive, contentDescription = null, tint = BrandViolet)
+                                SectionIconBadge(
+                                    icon = AppSectionIcons.Archive,
+                                    tint = BrandGreen,
+                                    size = 34.dp,
+                                    isActive = activeTab == "archive"
+                                )
                                 Text(
                                     text = "COMPLETED ARCHIVE",
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = if (activeTab == "archive") BrandViolet else MaterialTheme.colorScheme.onSurface
+                                    color = if (activeTab == "archive") BrandGreen else MaterialTheme.colorScheme.onSurface
                                 )
                             }
                             Icon(
                                 imageVector = Icons.Default.ChevronRight,
                                 contentDescription = null,
-                                tint = if (activeTab == "archive") BrandViolet else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+                                tint = if (activeTab == "archive") BrandGreen else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
                             )
                         }
                     }
@@ -3371,9 +2804,9 @@ fun LeftDrawerPane(
                 item {
                     Card(
                         colors = CardDefaults.cardColors(
-                            containerColor = if (activeTab == "folders") BrandViolet.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant
+                            containerColor = if (activeTab == "folders") BrandAmber.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant
                         ),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable {
@@ -3389,21 +2822,26 @@ fun LeftDrawerPane(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Default.Folder, contentDescription = null, tint = BrandViolet)
+                                SectionIconBadge(
+                                    icon = AppSectionIcons.Folders,
+                                    tint = BrandAmber,
+                                    size = 34.dp,
+                                    isActive = activeTab == "folders"
+                                )
                                 Text(
                                     text = "TASK & HABIT FOLDERS",
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = if (activeTab == "folders") BrandViolet else MaterialTheme.colorScheme.onSurface
+                                    color = if (activeTab == "folders") BrandAmber else MaterialTheme.colorScheme.onSurface
                                 )
                             }
                             Icon(
                                 imageVector = Icons.Default.ChevronRight,
                                 contentDescription = null,
-                                tint = if (activeTab == "folders") BrandViolet else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+                                tint = if (activeTab == "folders") BrandAmber else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
                             )
                         }
                     }
@@ -3413,9 +2851,9 @@ fun LeftDrawerPane(
                 item {
                     Card(
                         colors = CardDefaults.cardColors(
-                            containerColor = if (activeTab == "missed_items") BrandViolet.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant
+                            containerColor = if (activeTab == "missed_items") BrandRose.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant
                         ),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable {
@@ -3431,21 +2869,26 @@ fun LeftDrawerPane(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Default.FolderOpen, contentDescription = null, tint = BrandViolet)
+                                SectionIconBadge(
+                                    icon = AppSectionIcons.MissedItems,
+                                    tint = BrandRose,
+                                    size = 34.dp,
+                                    isActive = activeTab == "missed_items"
+                                )
                                 Text(
                                     text = "MISSED & UNDONE ITEMS",
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = if (activeTab == "missed_items") BrandViolet else MaterialTheme.colorScheme.onSurface
+                                    color = if (activeTab == "missed_items") BrandRose else MaterialTheme.colorScheme.onSurface
                                 )
                             }
                             Icon(
                                 imageVector = Icons.Default.ChevronRight,
                                 contentDescription = null,
-                                tint = if (activeTab == "missed_items") BrandViolet else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+                                tint = if (activeTab == "missed_items") BrandRose else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
                             )
                         }
                     }
@@ -3714,85 +3157,49 @@ fun OnboardingOverlay(
                 }
 
                 Box(modifier = Modifier.fillMaxWidth()) {
-                    OutlinedTextField(
-                        value = gender,
-                        onValueChange = {},
-                        label = { Text("Gender *") },
-                        leadingIcon = { Icon(Icons.Default.Face, contentDescription = null, tint = BrandViolet) },
-                        readOnly = true,
-                        trailingIcon = {
-                            Icon(Icons.Default.ArrowDropDown, contentDescription = null, tint = BrandViolet)
-                        },
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = BrandViolet,
-                            focusedLabelColor = BrandViolet
-                        ),
-                        modifier = Modifier.fillMaxWidth()
+                    AppDropdownTriggerField(
+                        label = "Gender *",
+                        valueText = gender,
+                        expanded = genderDropdownExpanded,
+                        leadingIcon = Icons.Default.Face,
+                        leadingIconTint = MaterialTheme.colorScheme.primary,
+                        onClick = { genderDropdownExpanded = !genderDropdownExpanded }
                     )
-                    Box(
-                        modifier = Modifier
-                            .matchParentSize()
-                            .clickable { genderDropdownExpanded = !genderDropdownExpanded }
-                    )
-                    DropdownMenu(
+                    AppThemedOptionsMenu(
                         expanded = genderDropdownExpanded,
                         onDismissRequest = { genderDropdownExpanded = false },
-                        modifier = Modifier
-                            .widthIn(min = 180.dp, max = 280.dp)
-                            .background(MaterialTheme.colorScheme.surface)
-                            .border(1.dp, BrandViolet.copy(alpha = 0.2f), RoundedCornerShape(12.dp))
-                    ) {
-                        listOf("Male", "Female", "Prefer not to say").forEach { g ->
-                            DropdownMenuItem(
-                                text = { Text(g) },
-                                onClick = {
-                                    gender = g
-                                    genderDropdownExpanded = false
-                                }
-                            )
-                        }
-                    }
+                        options = listOf(
+                            AppDropdownOption("Male", "Male", icon = Icons.Default.Male, iconTint = BrandCyan),
+                            AppDropdownOption("Female", "Female", subtitle = "Enables optional cycle tracking in Health", icon = Icons.Default.Female, iconTint = BrandPink),
+                            AppDropdownOption("Prefer not to say", "Prefer not to say", icon = Icons.Default.Person, iconTint = MaterialTheme.colorScheme.primary)
+                        ),
+                        selectedValue = gender,
+                        onSelect = { gender = it }
+                    )
                 }
 
                 Box(modifier = Modifier.fillMaxWidth()) {
-                    OutlinedTextField(
-                        value = religion,
-                        onValueChange = {},
-                        label = { Text("Religion *") },
-                        leadingIcon = { Icon(Icons.Default.Book, contentDescription = null, tint = BrandViolet) },
-                        readOnly = true,
-                        trailingIcon = {
-                            Icon(Icons.Default.ArrowDropDown, contentDescription = null, tint = BrandViolet)
-                        },
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = BrandViolet,
-                            focusedLabelColor = BrandViolet
-                        ),
-                        modifier = Modifier.fillMaxWidth()
+                    AppDropdownTriggerField(
+                        label = "Religion *",
+                        valueText = religion,
+                        expanded = religionDropdownExpanded,
+                        leadingIcon = AppSectionIcons.Seerah,
+                        leadingIconTint = MaterialTheme.colorScheme.primary,
+                        onClick = { religionDropdownExpanded = !religionDropdownExpanded }
                     )
-                    Box(
-                        modifier = Modifier
-                            .matchParentSize()
-                            .clickable { religionDropdownExpanded = !religionDropdownExpanded }
-                    )
-                    DropdownMenu(
+                    AppThemedOptionsMenu(
                         expanded = religionDropdownExpanded,
                         onDismissRequest = { religionDropdownExpanded = false },
-                        modifier = Modifier
-                            .widthIn(min = 180.dp, max = 280.dp)
-                            .background(MaterialTheme.colorScheme.surface)
-                            .border(1.dp, BrandViolet.copy(alpha = 0.2f), RoundedCornerShape(12.dp))
-                    ) {
-                        listOf("Islam", "Hindu", "Christian", "Sikh", "Others").forEach { r ->
-                            DropdownMenuItem(
-                                text = { Text(r) },
-                                onClick = {
-                                    religion = r
-                                    religionDropdownExpanded = false
-                                }
-                            )
-                        }
-                    }
+                        options = listOf(
+                            AppDropdownOption("Islam", "Islam", subtitle = "Enables Hijri Calendar, Tasbih & Seerah", icon = AppSectionIcons.Seerah, iconTint = BrandGreen),
+                            AppDropdownOption("Hindu", "Hindu", icon = Icons.Default.AutoAwesome, iconTint = BrandOrange),
+                            AppDropdownOption("Christian", "Christian", icon = Icons.Default.VolunteerActivism, iconTint = BrandCyan),
+                            AppDropdownOption("Sikh", "Sikh", icon = Icons.Default.Stars, iconTint = BrandAmber),
+                            AppDropdownOption("Others", "Others", icon = Icons.Default.Public, iconTint = MaterialTheme.colorScheme.primary)
+                        ),
+                        selectedValue = religion,
+                        onSelect = { religion = it }
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(8.dp))
@@ -3823,7 +3230,7 @@ fun OnboardingOverlay(
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(52.dp)
+                        .heightIn(min = 52.dp)
                 ) {
                     Text("COMPLETE PROFILE SETUP", fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 }

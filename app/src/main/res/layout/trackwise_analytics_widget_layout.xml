@@ -1,192 +1,275 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/widget_analytics_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/widget_background"
+    android:background="@drawable/widget_background_light"
     android:orientation="vertical"
-    android:padding="10dp">
+    android:padding="13dp">
 
-    <!-- Top Header: Title + Timestamp -->
+    <!-- Top Header -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="horizontal"
         android:gravity="center_vertical"
-        android:layout_marginBottom="6dp">
+        android:orientation="horizontal"
+        android:layout_marginBottom="8dp">
 
-        <TextView
-            android:id="@+id/txt_analytics_widget_title"
+        <ImageView
+            android:id="@+id/img_analytics_badge"
+            android:layout_width="30dp"
+            android:layout_height="30dp"
+            android:layout_marginEnd="8dp"
+            android:contentDescription="Analytics Hub" />
+
+        <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="📊 TrackWise Analytics"
-            android:textColor="#0F172A"
-            android:textSize="13sp"
-            android:textStyle="bold" />
+            android:orientation="vertical">
 
-        <TextView
-            android:id="@+id/txt_analytics_timestamp"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Live Sync"
-            android:textColor="#64748B"
-            android:textSize="10sp"
-            android:textStyle="bold" />
+            <TextView
+                android:id="@+id/txt_analytics_widget_title"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="TrackWise Analytics"
+                android:textColor="#0F172A"
+                android:textSize="14sp"
+                android:textStyle="bold"
+                android:maxLines="1"
+                android:ellipsize="end" />
+
+            <TextView
+                android:id="@+id/txt_analytics_timestamp"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Live sync"
+                android:textColor="#64748B"
+                android:textSize="10sp"
+                android:maxLines="1"
+                android:ellipsize="end" />
+        </LinearLayout>
+
+        <ImageView
+            android:id="@+id/img_analytics_refresh"
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:contentDescription="Refresh charts" />
     </LinearLayout>
 
-    <!-- Tab Strip Row: Habits | Tasks | Finance | Health | Breakers -->
+    <!-- 6 Interactive Section Tab Pills -->
     <LinearLayout
         android:id="@+id/layout_analytics_tabs"
         android:layout_width="match_parent"
-        android:layout_height="28dp"
-        android:orientation="horizontal"
+        android:layout_height="wrap_content"
+        android:minHeight="28dp"
         android:gravity="center_vertical"
-        android:layout_marginBottom="6dp">
+        android:orientation="horizontal"
+        android:layout_marginBottom="8dp">
+
+        <TextView
+            android:id="@+id/tab_btn_finance"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:minHeight="28dp"
+            android:layout_weight="1"
+            android:layout_marginEnd="3dp"
+            android:paddingStart="2dp"
+            android:paddingEnd="2dp"
+            android:paddingTop="4dp"
+            android:paddingBottom="4dp"
+            android:background="@drawable/widget_accent_violet"
+            android:gravity="center"
+            android:text="Money"
+            android:textColor="#FFFFFF"
+            android:textSize="10sp"
+            android:textStyle="bold"
+            android:maxLines="1"
+            android:ellipsize="end" />
 
         <TextView
             android:id="@+id/tab_btn_stocks"
             android:layout_width="0dp"
-            android:layout_height="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="28dp"
             android:layout_weight="1"
-            android:background="@drawable/widget_tab_active"
+            android:layout_marginEnd="3dp"
+            android:paddingStart="2dp"
+            android:paddingEnd="2dp"
+            android:paddingTop="4dp"
+            android:paddingBottom="4dp"
+            android:background="@drawable/widget_pill_light"
             android:gravity="center"
             android:text="Stocks"
-            android:textColor="#FFFFFF"
-            android:textSize="10sp"
-            android:textStyle="bold"
-            android:layout_marginEnd="2dp" />
-
-        <TextView
-            android:id="@+id/tab_btn_habits"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="1"
-            android:background="@drawable/widget_tab_inactive"
-            android:gravity="center"
-            android:text="Habits"
             android:textColor="#64748B"
             android:textSize="10sp"
             android:textStyle="bold"
-            android:layout_marginEnd="2dp" />
+            android:maxLines="1"
+            android:ellipsize="end" />
 
         <TextView
             android:id="@+id/tab_btn_tasks"
             android:layout_width="0dp"
-            android:layout_height="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="28dp"
             android:layout_weight="1"
-            android:background="@drawable/widget_tab_inactive"
+            android:layout_marginEnd="3dp"
+            android:paddingStart="2dp"
+            android:paddingEnd="2dp"
+            android:paddingTop="4dp"
+            android:paddingBottom="4dp"
+            android:background="@drawable/widget_pill_light"
             android:gravity="center"
             android:text="Tasks"
             android:textColor="#64748B"
             android:textSize="10sp"
             android:textStyle="bold"
-            android:layout_marginEnd="2dp" />
+            android:maxLines="1"
+            android:ellipsize="end" />
 
         <TextView
-            android:id="@+id/tab_btn_finance"
+            android:id="@+id/tab_btn_habits"
             android:layout_width="0dp"
-            android:layout_height="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="28dp"
             android:layout_weight="1"
-            android:background="@drawable/widget_tab_inactive"
+            android:layout_marginEnd="3dp"
+            android:paddingStart="2dp"
+            android:paddingEnd="2dp"
+            android:paddingTop="4dp"
+            android:paddingBottom="4dp"
+            android:background="@drawable/widget_pill_light"
             android:gravity="center"
-            android:text="Finance"
+            android:text="Habits"
             android:textColor="#64748B"
             android:textSize="10sp"
             android:textStyle="bold"
-            android:layout_marginEnd="2dp" />
+            android:maxLines="1"
+            android:ellipsize="end" />
 
         <TextView
             android:id="@+id/tab_btn_health"
             android:layout_width="0dp"
-            android:layout_height="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="28dp"
             android:layout_weight="1"
-            android:background="@drawable/widget_tab_inactive"
+            android:layout_marginEnd="3dp"
+            android:paddingStart="2dp"
+            android:paddingEnd="2dp"
+            android:paddingTop="4dp"
+            android:paddingBottom="4dp"
+            android:background="@drawable/widget_pill_light"
             android:gravity="center"
             android:text="Health"
             android:textColor="#64748B"
             android:textSize="10sp"
             android:textStyle="bold"
-            android:layout_marginEnd="2dp" />
+            android:maxLines="1"
+            android:ellipsize="end" />
 
         <TextView
-            android:id="@+id/tab_btn_breakers"
+            android:id="@+id/tab_btn_focus"
             android:layout_width="0dp"
-            android:layout_height="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="28dp"
             android:layout_weight="1"
-            android:background="@drawable/widget_tab_inactive"
+            android:paddingStart="2dp"
+            android:paddingEnd="2dp"
+            android:paddingTop="4dp"
+            android:paddingBottom="4dp"
+            android:background="@drawable/widget_pill_light"
             android:gravity="center"
-            android:text="Breaker"
+            android:text="Focus"
             android:textColor="#64748B"
             android:textSize="10sp"
-            android:textStyle="bold" />
+            android:textStyle="bold"
+            android:maxLines="1"
+            android:ellipsize="end" />
     </LinearLayout>
 
-    <!-- Key Metrics Summary Banner -->
+    <!-- Chart Surface Tile -->
     <LinearLayout
-        android:id="@+id/layout_analytics_banner"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
-        android:layout_marginBottom="4dp">
-
-        <TextView
-            android:id="@+id/txt_analytics_headline"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="7-Day Consistency: 88%"
-            android:textColor="#7C3AED"
-            android:textSize="12sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/txt_analytics_subtext"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="6/7 Days Met"
-            android:textColor="#0EA5E9"
-            android:textSize="10sp"
-            android:textStyle="bold" />
-    </LinearLayout>
-
-    <!-- Dynamic Chart Canvas Canvas (ImageView) -->
-    <ImageView
-        android:id="@+id/img_analytics_chart"
+        android:id="@+id/tile_analytics_chart"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:scaleType="fitCenter"
-        android:contentDescription="Analytics Chart"
-        android:layout_marginBottom="4dp" />
+        android:background="@drawable/widget_tile_light"
+        android:orientation="vertical"
+        android:padding="10dp">
 
-    <!-- Bottom Insights / Key Stat Indicators -->
+        <LinearLayout
+            android:id="@+id/layout_analytics_banner"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:layout_marginBottom="4dp">
+
+            <TextView
+                android:id="@+id/txt_analytics_headline"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Net Balance: ₹0"
+                android:textColor="#10B981"
+                android:textSize="13sp"
+                android:textStyle="bold"
+                android:maxLines="1"
+                android:ellipsize="end" />
+
+            <TextView
+                android:id="@+id/txt_analytics_subtext"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:text="This month"
+                android:textColor="#64748B"
+                android:textSize="10sp"
+                android:textStyle="bold"
+                android:maxLines="1"
+                android:ellipsize="end" />
+        </LinearLayout>
+
+        <ImageView
+            android:id="@+id/img_analytics_chart"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:contentDescription="Analytics Chart"
+            android:scaleType="fitCenter" />
+    </LinearLayout>
+
+    <!-- Footer Insights Row -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:gravity="center_vertical">
+        android:layout_marginTop="7dp">
 
         <TextView
             android:id="@+id/txt_analytics_footer_left"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="🔥 Streak: 12 Days"
+            android:text="Tap chart to explore"
             android:textColor="#64748B"
-            android:textSize="9sp"
-            android:singleLine="true"
+            android:textSize="10sp"
+            android:maxLines="1"
             android:ellipsize="end" />
 
         <TextView
             android:id="@+id/txt_analytics_footer_right"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Tap to open app"
-            android:textColor="#94A3B8"
-            android:textSize="9sp"
-            android:gravity="end" />
+            android:layout_marginStart="6dp"
+            android:text="Open Analytics"
+            android:textColor="#7C3AED"
+            android:textSize="10sp"
+            android:textStyle="bold"
+            android:maxLines="1"
+            android:ellipsize="end" />
     </LinearLayout>
 
 </LinearLayout>

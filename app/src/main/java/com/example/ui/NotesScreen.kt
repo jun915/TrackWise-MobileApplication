@@ -296,29 +296,20 @@ private fun UnifiedNotesHubScreen(
                                     )
                                 }
                             }
-                            DropdownMenu(
+                            AppThemedOptionsMenu(
                                 expanded = showSortMenu,
-                                onDismissRequest = { showSortMenu = false }
-                            ) {
-                                NoteSortMode.values().forEach { mode ->
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                mode.label,
-                                                fontWeight = if (sortMode == mode) FontWeight.Bold else FontWeight.Normal,
-                                                color = if (sortMode == mode) BrandViolet else MaterialTheme.colorScheme.onSurface
-                                            )
-                                        },
-                                        onClick = {
-                                            sortMode = mode
-                                            showSortMenu = false
-                                        },
-                                        trailingIcon = if (sortMode == mode) {
-                                            { Icon(Icons.Default.Check, contentDescription = null, tint = BrandViolet, modifier = Modifier.size(16.dp)) }
-                                        } else null
+                                onDismissRequest = { showSortMenu = false },
+                                options = NoteSortMode.values().map { mode ->
+                                    AppDropdownOption(
+                                        value = mode,
+                                        label = mode.label,
+                                        icon = Icons.AutoMirrored.Default.Sort,
+                                        iconTint = MaterialTheme.colorScheme.primary
                                     )
-                                }
-                            }
+                                },
+                                selectedValue = sortMode,
+                                onSelect = { sortMode = it }
+                            )
                         }
 
                         // Grid / List Toggle
@@ -396,42 +387,46 @@ private fun UnifiedNotesHubScreen(
                                     onClick = { onNotebookClick(notebook) },
                                     onLongClick = { menuExpanded = true }
                                 )
-                                DropdownMenu(
+                                AppThemedDropdownMenu(
                                     expanded = menuExpanded,
-                                    onDismissRequest = { menuExpanded = false }
+                                    onDismissRequest = { menuExpanded = false },
+                                    minWidth = 216.dp
                                 ) {
-                                    DropdownMenuItem(
-                                        text = { Text("Open Notebook") },
+                                    AppThemedDropdownItem(
+                                        text = "Open Notebook",
+                                        leadingIcon = Icons.Default.Book,
+                                        leadingIconTint = MaterialTheme.colorScheme.primary,
                                         onClick = {
                                             menuExpanded = false
                                             onNotebookClick(notebook)
-                                        },
-                                        leadingIcon = { Icon(Icons.Default.Book, contentDescription = null) }
+                                        }
                                     )
-                                    DropdownMenuItem(
-                                        text = { Text("New Note Here") },
+                                    AppThemedDropdownItem(
+                                        text = "New Note Here",
+                                        leadingIcon = AppSectionIcons.Notes,
+                                        leadingIconTint = BrandViolet,
                                         onClick = {
                                             menuExpanded = false
                                             viewModel.quickCreateNote(notebookId = notebook.id)
-                                        },
-                                        leadingIcon = { Icon(Icons.Default.NoteAdd, contentDescription = null) }
+                                        }
                                     )
-                                    DropdownMenuItem(
-                                        text = { Text("Edit Title & Cover") },
+                                    AppThemedDropdownItem(
+                                        text = "Edit Title & Cover",
+                                        leadingIcon = Icons.Default.Edit,
+                                        leadingIconTint = BrandCyan,
                                         onClick = {
                                             menuExpanded = false
                                             notebookToEdit = notebook
-                                        },
-                                        leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) }
+                                        }
                                     )
-                                    DropdownMenuItem(
-                                        text = { Text("Delete Notebook", color = MaterialTheme.colorScheme.error) },
+                                    AppThemedDropdownDivider()
+                                    AppThemedDropdownItem(
+                                        text = "Delete Notebook",
+                                        leadingIcon = Icons.Default.Delete,
+                                        isDestructive = true,
                                         onClick = {
                                             menuExpanded = false
                                             notebookToDelete = notebook
-                                        },
-                                        leadingIcon = {
-                                            Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
                                         }
                                     )
                                 }
@@ -883,23 +878,20 @@ fun NotebookDetailScreen(
                                 Icon(Icons.AutoMirrored.Default.Sort, contentDescription = "Sort Notes", modifier = Modifier.size(20.dp))
                             }
                         }
-                        DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
-                            NoteSortMode.values().forEach { mode ->
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            mode.label,
-                                            fontWeight = if (sortMode == mode) FontWeight.Bold else FontWeight.Normal,
-                                            color = if (sortMode == mode) BrandViolet else MaterialTheme.colorScheme.onSurface
-                                        )
-                                    },
-                                    onClick = {
-                                        sortMode = mode
-                                        showSortMenu = false
-                                    }
+                        AppThemedOptionsMenu(
+                            expanded = showSortMenu,
+                            onDismissRequest = { showSortMenu = false },
+                            options = NoteSortMode.values().map { mode ->
+                                AppDropdownOption(
+                                    value = mode,
+                                    label = mode.label,
+                                    icon = Icons.AutoMirrored.Default.Sort,
+                                    iconTint = MaterialTheme.colorScheme.primary
                                 )
-                            }
-                        }
+                            },
+                            selectedValue = sortMode,
+                            onSelect = { sortMode = it }
+                        )
                     }
 
                     Surface(
@@ -1366,48 +1358,56 @@ private fun EditorialNoteCardContent(
                         modifier = Modifier.size(17.dp)
                     )
                 }
-                DropdownMenu(
+                AppThemedDropdownMenu(
                     expanded = showMenu,
-                    onDismissRequest = { onMenuChange(false) }
+                    onDismissRequest = { onMenuChange(false) },
+                    minWidth = 216.dp
                 ) {
-                    DropdownMenuItem(
-                        text = { Text("Edit Note") },
-                        onClick = { onMenuChange(false); onEdit() },
-                        leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) }
+                    AppThemedDropdownItem(
+                        text = "Edit Note",
+                        leadingIcon = Icons.Default.Edit,
+                        leadingIconTint = MaterialTheme.colorScheme.primary,
+                        onClick = { onMenuChange(false); onEdit() }
                     )
-                    DropdownMenuItem(
-                        text = { Text(if (note.isPinned) "Unpin" else "Pin Note") },
-                        onClick = { onMenuChange(false); onTogglePin() },
-                        leadingIcon = { Icon(Icons.Default.PushPin, contentDescription = null) }
+                    AppThemedDropdownItem(
+                        text = if (note.isPinned) "Unpin" else "Pin Note",
+                        leadingIcon = Icons.Default.PushPin,
+                        leadingIconTint = BrandAmber,
+                        onClick = { onMenuChange(false); onTogglePin() }
                     )
                     if (hasMultipleNotebooks) {
-                        DropdownMenuItem(
-                            text = { Text("Move to Notebook") },
-                            onClick = { onMenuChange(false); onMoveRequest() },
-                            leadingIcon = { Icon(Icons.AutoMirrored.Default.DriveFileMove, contentDescription = null) }
+                        AppThemedDropdownItem(
+                            text = "Move to Notebook",
+                            leadingIcon = Icons.AutoMirrored.Default.DriveFileMove,
+                            leadingIconTint = BrandViolet,
+                            onClick = { onMenuChange(false); onMoveRequest() }
                         )
                     }
-                    DropdownMenuItem(
-                        text = { Text("Duplicate") },
-                        onClick = { onMenuChange(false); onDuplicate() },
-                        leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null) }
+                    AppThemedDropdownItem(
+                        text = "Duplicate",
+                        leadingIcon = Icons.Default.ContentCopy,
+                        leadingIconTint = BrandCyan,
+                        onClick = { onMenuChange(false); onDuplicate() }
                     )
-                    HorizontalDivider()
-                    DropdownMenuItem(
-                        text = { Text("Copy Clean Text") },
-                        onClick = { onMenuChange(false); onCopyClean() },
-                        leadingIcon = { Icon(Icons.Default.Assignment, contentDescription = null) }
+                    AppThemedDropdownDivider()
+                    AppThemedDropdownItem(
+                        text = "Copy Clean Text",
+                        leadingIcon = Icons.Default.Assignment,
+                        leadingIconTint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        onClick = { onMenuChange(false); onCopyClean() }
                     )
-                    DropdownMenuItem(
-                        text = { Text("Share") },
-                        onClick = { onMenuChange(false); onShare() },
-                        leadingIcon = { Icon(Icons.Default.Share, contentDescription = null) }
+                    AppThemedDropdownItem(
+                        text = "Share",
+                        leadingIcon = Icons.Default.Share,
+                        leadingIconTint = BrandGreen,
+                        onClick = { onMenuChange(false); onShare() }
                     )
-                    HorizontalDivider()
-                    DropdownMenuItem(
-                        text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
-                        onClick = { onMenuChange(false); onDeleteRequest() },
-                        leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) }
+                    AppThemedDropdownDivider()
+                    AppThemedDropdownItem(
+                        text = "Delete",
+                        leadingIcon = Icons.Default.Delete,
+                        isDestructive = true,
+                        onClick = { onMenuChange(false); onDeleteRequest() }
                     )
                 }
             }

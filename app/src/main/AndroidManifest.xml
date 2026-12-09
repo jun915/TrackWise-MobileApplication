@@ -47,6 +47,8 @@
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
                 <action android:name="com.example.widget.ACTION_TAB_CLICK" />
+                <action android:name="com.example.widget.ACTION_OVERVIEW_REFRESH" />
+                <action android:name="com.example.widget.ACTION_OVERVIEW_ADD_WATER" />
                 <action android:name="com.example.widget.ACTION_WIDGET_AUTOREFRESH" />
             </intent-filter>
             <meta-data
@@ -61,11 +63,80 @@
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
                 <action android:name="com.example.widget.ACTION_CHANGE_ANALYTICS_TAB" />
+                <action android:name="com.example.widget.ACTION_CYCLE_HEALTH_DAY" />
+                <action android:name="com.example.widget.ACTION_REFRESH_ANALYTICS" />
                 <action android:name="com.example.widget.ACTION_ANALYTICS_WIDGET_AUTOREFRESH" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/trackwise_analytics_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name="com.example.widget.TasksHabitsWidgetProvider"
+            android:label="@string/widget_checklist_label"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.example.widget.ACTION_CHECKLIST_SWITCH_MODE" />
+                <action android:name="com.example.widget.ACTION_CHECKLIST_TOGGLE_ITEM" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_tasks_habits_info" />
+        </receiver>
+
+        <receiver
+            android:name="com.example.widget.HydrationHealthWidgetProvider"
+            android:label="@string/widget_hydration_label"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.example.widget.ACTION_HYDRATION_WATER_DELTA" />
+                <action android:name="com.example.widget.ACTION_HYDRATION_TAKE_MED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_hydration_health_info" />
+        </receiver>
+
+        <receiver
+            android:name="com.example.widget.FinanceStocksWidgetProvider"
+            android:label="@string/widget_finance_label"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_finance_stocks_info" />
+        </receiver>
+
+        <receiver
+            android:name="com.example.widget.OccasionsNotesWidgetProvider"
+            android:label="@string/widget_occasions_notes_label"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_occasions_notes_info" />
+        </receiver>
+
+        <receiver
+            android:name="com.example.widget.TasbihFocusWidgetProvider"
+            android:label="@string/widget_tasbih_focus_label"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.example.widget.ACTION_TASBIH_TAP" />
+                <action android:name="com.example.widget.ACTION_TASBIH_PREV" />
+                <action android:name="com.example.widget.ACTION_TASBIH_NEXT" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_tasbih_focus_info" />
         </receiver>
 
         <receiver
@@ -76,6 +147,7 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
                 <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
                 <action android:name="com.example.action.NOTIFICATION_COMPLETE" />
                 <action android:name="com.example.action.NOTIFICATION_SNOOZE" />
                 <action android:name="com.example.action.NOTIFICATION_DISMISS" />
@@ -84,6 +156,16 @@
                 <action android:name="com.example.action.TASK_REMINDER" />
                 <action android:name="com.example.action.HABIT_REMINDER" />
                 <action android:name="com.example.action.MEDICINE_REMINDER" />
+                <action android:name="com.example.action.NOTE_REMINDER" />
+                <action android:name="com.example.action.WISHLIST_REMINDER" />
+                <action android:name="com.example.action.OCCASION_REMINDER" />
+                <action android:name="com.example.action.ALARM_REMINDER" />
+                <action android:name="com.example.action.ALARM_SNOOZE" />
+                <action android:name="com.example.action.ALARM_DISMISS" />
+                <action android:name="com.example.action.ZIKAR_REMINDER" />
+                <action android:name="com.example.action.WATER_REMINDER" />
+                <action android:name="com.example.action.WATER_ADD_GLASS" />
+                <action android:name="com.example.action.TEST_BACKGROUND_ALARM" />
                 <action android:name="com.example.action.MIDNIGHT_CLEAR_NOTIFICATIONS" />
             </intent-filter>
         </receiver>

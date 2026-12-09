@@ -569,7 +569,7 @@ fun StockCalculatorTab(
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(50.dp)
+                        .heightIn(min = 50.dp)
                         .testTag("calc_send_to_buy_button")
                 ) {
                     Icon(Icons.Default.Send, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -817,44 +817,44 @@ fun BuyStockTab(
                         )
                     }
                 } else {
-                    // Tranche Selector
-                    Box {
-                        val displayTranche = selectedTranche?.let {
-                            "${it.trancheId}  •  ₹${moneyFormat.format(it.balance)} available"
-                        } ?: selectedTrancheId
-                        OutlinedTextField(
-                            value = displayTranche,
-                            onValueChange = {},
-                            readOnly = true,
-                            label = { Text("Capital Tranche") },
-                            trailingIcon = { Icon(Icons.Default.ArrowDropDown, contentDescription = null) },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp)
-                        )
-                        Box(
-                            modifier = Modifier
-                                .matchParentSize()
-                                .clickable { showTrancheDropdown = true }
-                        )
-                        DropdownMenu(
-                            expanded = showTrancheDropdown,
-                            onDismissRequest = { showTrancheDropdown = false }
-                        ) {
-                            availableTranches.forEach { tranche ->
-                                DropdownMenuItem(
-                                    text = {
-                                        Text("${tranche.trancheId} — ₹${moneyFormat.format(tranche.balance)}")
-                                    },
-                                    onClick = {
-                                        selectedTrancheId = tranche.trancheId
-                                        showTrancheDropdown = false
-                                    }
-                                )
-                            }
-                        }
-                    }
+                    // Tranche Selector (Themed Bottom Sheet)
+                    AppDropdownTriggerField(
+                        label = "Capital Tranche",
+                        valueText = selectedTranche?.trancheId ?: selectedTrancheId,
+                        subtitle = selectedTranche?.let { "₹${moneyFormat.format(it.balance)} available" },
+                        badgeText = "CASH READY",
+                        leadingIcon = AppSectionIcons.Finance,
+                        leadingIconTint = BrandGreen,
+                        expanded = showTrancheDropdown,
+                        onClick = { showTrancheDropdown = true },
+                        modifier = Modifier.fillMaxWidth().testTag("buy_tranche_selector")
+                    )
+                    AppThemedSelectorSheet(
+                        visible = showTrancheDropdown,
+                        title = "Select Capital Tranche",
+                        subtitle = "Choose a cash-ready tranche for this Buy order",
+                        headerIcon = AppSectionIcons.Finance,
+                        headerIconTint = BrandGreen,
+                        options = availableTranches.map { tranche ->
+                            AppDropdownOption(
+                                value = tranche.trancheId,
+                                label = tranche.trancheId,
+                                subtitle = "Available cash balance",
+                                badgeText = "₹${moneyFormat.format(tranche.balance)}",
+                                badgeColor = BrandGreen,
+                                icon = AppSectionIcons.Finance,
+                                iconTint = BrandGreen
+                            )
+                        },
+                        selectedValue = selectedTrancheId,
+                        onSelect = { selectedTrancheId = it },
+                        onDismiss = { showTrancheDropdown = false },
+                        showSearch = availableTranches.size >= 6,
+                        searchPlaceholder = "Search tranche..."
+                    )
 
-                    // Stock Ticker Searchable Field
+                    // Stock Ticker Searchable Field + Browse Sheet
+                    var showStockBrowseSheet by remember { mutableStateOf(false) }
                     Box {
                         OutlinedTextField(
                             value = stockSymbol,
@@ -864,6 +864,14 @@ fun BuyStockTab(
                             },
                             label = { Text("Stock Symbol / Ticker") },
                             placeholder = { Text("Search NSE/BSE stock...") },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = AppSectionIcons.StockMarket,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            },
                             trailingIcon = {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     if (stockSymbol.isNotEmpty()) {
@@ -874,33 +882,36 @@ fun BuyStockTab(
                                             Icon(Icons.Default.Clear, contentDescription = "Clear symbol", modifier = Modifier.size(18.dp))
                                         }
                                     }
-                                    IconButton(onClick = { showStockDropdown = !showStockDropdown }) {
-                                        Icon(Icons.Default.ArrowDropDown, contentDescription = "Stock suggestions")
+                                    IconButton(onClick = {
+                                        showStockDropdown = false
+                                        showStockBrowseSheet = true
+                                    }) {
+                                        Icon(Icons.Default.ArrowDropDown, contentDescription = "Browse stocks")
                                     }
                                 }
                             },
                             modifier = Modifier.fillMaxWidth().testTag("buy_symbol_input"),
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(14.dp),
                             singleLine = true
                         )
-                        DropdownMenu(
+                        AppThemedDropdownMenu(
                             expanded = showStockDropdown,
                             onDismissRequest = { showStockDropdown = false },
                             properties = PopupProperties(focusable = false),
-                            modifier = Modifier.heightIn(max = 260.dp)
+                            minWidth = 260.dp,
+                            modifier = Modifier.heightIn(max = 280.dp)
                         ) {
                             val filtered = indianStocks.filter {
                                 it.first.contains(stockSymbol, ignoreCase = true) ||
                                     it.second.contains(stockSymbol, ignoreCase = true)
                             }
-                            (filtered.ifEmpty { indianStocks }).take(12).forEach { (symbol, name) ->
-                                DropdownMenuItem(
-                                    text = {
-                                        Column {
-                                            Text(symbol, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                                            Text(name, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        }
-                                    },
+                            (filtered.ifEmpty { indianStocks }).take(10).forEach { (symbol, name) ->
+                                AppThemedDropdownItem(
+                                    text = symbol,
+                                    subtitle = name,
+                                    leadingIcon = AppSectionIcons.StockMarket,
+                                    leadingIconTint = MaterialTheme.colorScheme.primary,
+                                    selected = stockSymbol.equals(symbol, ignoreCase = true),
                                     onClick = {
                                         stockSymbol = symbol
                                         showStockDropdown = false
@@ -909,6 +920,28 @@ fun BuyStockTab(
                             }
                         }
                     }
+                    AppThemedSelectorSheet(
+                        visible = showStockBrowseSheet,
+                        title = "Select Stock Ticker",
+                        subtitle = "Search NSE/BSE stocks by ticker or company name",
+                        headerIcon = AppSectionIcons.StockMarket,
+                        headerIconTint = MaterialTheme.colorScheme.primary,
+                        options = indianStocks.map { (symbol, name) ->
+                            AppDropdownOption(
+                                value = symbol,
+                                label = symbol,
+                                subtitle = name,
+                                icon = AppSectionIcons.StockMarket,
+                                iconTint = MaterialTheme.colorScheme.primary,
+                                searchKeywords = "$symbol $name"
+                            )
+                        },
+                        selectedValue = stockSymbol,
+                        onSelect = { stockSymbol = it },
+                        onDismiss = { showStockBrowseSheet = false },
+                        showSearch = true,
+                        searchPlaceholder = "Search ticker or company..."
+                    )
 
                     // Buy Date & Time Picker
                     val triggerDatePickerBuy = {
@@ -1140,7 +1173,7 @@ fun BuyStockTab(
                         enabled = selectedTrancheId.isNotEmpty() && stockSymbol.isNotBlank() && buyPrice > 0.0 && quantity > 0,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(50.dp)
+                            .heightIn(min = 50.dp)
                             .testTag("submit_buy_order_btn"),
                         shape = RoundedCornerShape(12.dp)
                     ) {
@@ -1368,47 +1401,47 @@ fun SellStockTab(
                         }
                     }
                 } else {
-                    // Holding Selector Dropdown
-                    Box {
-                        OutlinedTextField(
-                            value = selectedTrade?.let { "${it.trancheId}: ${it.stockName} (${it.quantity} shares)" } ?: "Select Holding",
-                            onValueChange = {},
-                            readOnly = true,
-                            label = { Text("Holding to Exit") },
-                            trailingIcon = { Icon(Icons.Default.ArrowDropDown, contentDescription = null) },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp)
-                        )
-                        Box(
-                            modifier = Modifier
-                                .matchParentSize()
-                                .clickable { showHoldingDropdown = true }
-                        )
-                        DropdownMenu(
-                            expanded = showHoldingDropdown,
-                            onDismissRequest = { showHoldingDropdown = false }
-                        ) {
-                            activeTrades.forEach { trade ->
-                                val ready = nowMillis >= trade.eligibleSellTime
-                                DropdownMenuItem(
-                                    text = {
-                                        Column {
-                                            Text("${trade.trancheId}: ${trade.stockName} (${trade.quantity} @ ₹${moneyFormat.format(trade.buyPrice)})", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                                            Text(
-                                                text = if (ready) "Eligible for Sell" else "T+1 Clearing • ${formatCountdown(trade.eligibleSellTime, nowMillis)}",
-                                                fontSize = 11.sp,
-                                                color = if (ready) BrandViolet else BrandOrange
-                                            )
-                                        }
-                                    },
-                                    onClick = {
-                                        selectedTradeId = trade.id
-                                        showHoldingDropdown = false
-                                    }
-                                )
-                            }
-                        }
-                    }
+                    // Holding Selector (Themed Bottom Sheet)
+                    AppDropdownTriggerField(
+                        label = "Holding to Exit",
+                        valueText = selectedTrade?.let { "${it.trancheId}: ${it.stockName}" } ?: "Select Holding",
+                        subtitle = selectedTrade?.let { "${it.quantity} shares @ ₹${moneyFormat.format(it.buyPrice)}" },
+                        badgeText = selectedTrade?.let { if (nowMillis >= it.eligibleSellTime) "READY" else "T+1" },
+                        leadingIcon = AppSectionIcons.StockMarket,
+                        leadingIconTint = if (selectedTrade != null && nowMillis >= selectedTrade.eligibleSellTime) BrandGreen else BrandOrange,
+                        expanded = showHoldingDropdown,
+                        onClick = { showHoldingDropdown = true },
+                        modifier = Modifier.fillMaxWidth().testTag("sell_holding_selector")
+                    )
+                    AppThemedSelectorSheet(
+                        visible = showHoldingDropdown,
+                        title = "Select Holding to Exit",
+                        subtitle = "Active positions across your capital tranches",
+                        headerIcon = AppSectionIcons.StockMarket,
+                        headerIconTint = MaterialTheme.colorScheme.primary,
+                        options = activeTrades.map { trade ->
+                            val ready = nowMillis >= trade.eligibleSellTime
+                            AppDropdownOption(
+                                value = trade.id,
+                                label = "${trade.trancheId}: ${trade.stockName}",
+                                subtitle = if (ready) {
+                                    "${trade.quantity} shares @ ₹${moneyFormat.format(trade.buyPrice)} • Eligible for Sell"
+                                } else {
+                                    "${trade.quantity} shares • T+1 Clearing (${formatCountdown(trade.eligibleSellTime, nowMillis)})"
+                                },
+                                badgeText = if (ready) "READY" else "LOCKED",
+                                badgeColor = if (ready) BrandGreen else BrandOrange,
+                                icon = AppSectionIcons.StockMarket,
+                                iconTint = if (ready) BrandGreen else BrandOrange,
+                                searchKeywords = "${trade.trancheId} ${trade.stockName}"
+                            )
+                        },
+                        selectedValue = selectedTradeId,
+                        onSelect = { selectedTradeId = it },
+                        onDismiss = { showHoldingDropdown = false },
+                        showSearch = activeTrades.size >= 5,
+                        searchPlaceholder = "Search holding or tranche..."
+                    )
 
                     if (selectedTrade != null) {
                         val heldDays = calculateHoldingDays(selectedTrade.date)
@@ -1527,29 +1560,45 @@ fun SellStockTab(
                                     singleLine = true
                                 )
 
-                                DropdownMenu(
+                                AppThemedDropdownMenu(
                                     expanded = showSellPriceSuggestions,
                                     onDismissRequest = { showSellPriceSuggestions = false },
-                                    properties = PopupProperties(focusable = false)
+                                    properties = PopupProperties(focusable = false),
+                                    minWidth = 250.dp
                                 ) {
-                                    DropdownMenuItem(
-                                        text = { Text("Target (+${selectedTrade.targetGainPercent}%): ₹${plainPriceFormat.format(targetSuggestion)}") },
+                                    AppThemedDropdownItem(
+                                        text = "Target Price",
+                                        subtitle = "₹${plainPriceFormat.format(targetSuggestion)}",
+                                        badgeText = "+${selectedTrade.targetGainPercent}%",
+                                        badgeColor = BrandGreen,
+                                        leadingIcon = Icons.Default.TrendingUp,
+                                        leadingIconTint = BrandGreen,
                                         onClick = {
                                             sellPriceStr = plainPriceFormat.format(targetSuggestion)
                                             exitReason = dynamicReasons[0]
                                             showSellPriceSuggestions = false
                                         }
                                     )
-                                    DropdownMenuItem(
-                                        text = { Text("Break-Even: ₹${plainPriceFormat.format(breakEvenSuggestion)}") },
+                                    AppThemedDropdownItem(
+                                        text = "Break-Even",
+                                        subtitle = "₹${plainPriceFormat.format(breakEvenSuggestion)} (incl. fees)",
+                                        badgeText = "0%",
+                                        badgeColor = MaterialTheme.colorScheme.primary,
+                                        leadingIcon = Icons.Default.Balance,
+                                        leadingIconTint = MaterialTheme.colorScheme.primary,
                                         onClick = {
                                             sellPriceStr = plainPriceFormat.format(breakEvenSuggestion)
                                             exitReason = dynamicReasons[2]
                                             showSellPriceSuggestions = false
                                         }
                                     )
-                                    DropdownMenuItem(
-                                        text = { Text("Stop Loss (-${selectedTrade.stopLossPercent}%): ₹${plainPriceFormat.format(stopLossSuggestion)}") },
+                                    AppThemedDropdownItem(
+                                        text = "Stop Loss",
+                                        subtitle = "₹${plainPriceFormat.format(stopLossSuggestion)}",
+                                        badgeText = "-${selectedTrade.stopLossPercent}%",
+                                        badgeColor = BrandRose,
+                                        leadingIcon = Icons.Default.TrendingDown,
+                                        leadingIconTint = BrandRose,
                                         onClick = {
                                             sellPriceStr = plainPriceFormat.format(stopLossSuggestion)
                                             exitReason = dynamicReasons[1]
@@ -1600,34 +1649,48 @@ fun SellStockTab(
 
                             // Exit Reason Selector
                             Box {
-                                OutlinedTextField(
-                                    value = exitReason,
-                                    onValueChange = {},
-                                    readOnly = true,
-                                    label = { Text("Exit Reason") },
-                                    trailingIcon = { Icon(Icons.Default.ArrowDropDown, contentDescription = null) },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(12.dp)
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .matchParentSize()
-                                        .clickable { showReasonDropdown = true }
-                                )
-                                DropdownMenu(
+                                AppDropdownTriggerField(
+                                    label = "Exit Reason",
+                                    valueText = exitReason,
+                                    leadingIcon = when {
+                                        exitReason.contains("Target", ignoreCase = true) -> Icons.Default.TrendingUp
+                                        exitReason.contains("Stop", ignoreCase = true) -> Icons.Default.TrendingDown
+                                        else -> AppSectionIcons.StockMarket
+                                    },
+                                    leadingIconTint = when {
+                                        exitReason.contains("Target", ignoreCase = true) -> BrandGreen
+                                        exitReason.contains("Stop", ignoreCase = true) -> BrandRose
+                                        else -> MaterialTheme.colorScheme.primary
+                                    },
                                     expanded = showReasonDropdown,
-                                    onDismissRequest = { showReasonDropdown = false }
-                                ) {
-                                    dynamicReasons.forEach { reason ->
-                                        DropdownMenuItem(
-                                            text = { Text(reason) },
-                                            onClick = {
-                                                exitReason = reason
-                                                showReasonDropdown = false
+                                    onClick = { showReasonDropdown = true },
+                                    modifier = Modifier.fillMaxWidth().testTag("sell_exit_reason_selector")
+                                )
+                                AppThemedOptionsMenu(
+                                    expanded = showReasonDropdown,
+                                    onDismissRequest = { showReasonDropdown = false },
+                                    options = dynamicReasons.map { reason ->
+                                        val isTarget = reason.contains("Target", ignoreCase = true)
+                                        val isStop = reason.contains("Stop", ignoreCase = true)
+                                        AppDropdownOption(
+                                            value = reason,
+                                            label = reason,
+                                            icon = when {
+                                                isTarget -> Icons.Default.TrendingUp
+                                                isStop -> Icons.Default.TrendingDown
+                                                else -> AppSectionIcons.StockMarket
+                                            },
+                                            iconTint = when {
+                                                isTarget -> BrandGreen
+                                                isStop -> BrandRose
+                                                else -> MaterialTheme.colorScheme.primary
                                             }
                                         )
-                                    }
-                                }
+                                    },
+                                    selectedValue = exitReason,
+                                    onSelect = { exitReason = it },
+                                    minWidth = 240.dp
+                                )
                             }
 
                             // Brokerage & Statutory Deductions + Quick Chips
@@ -1738,7 +1801,7 @@ fun SellStockTab(
                                 enabled = sellPrice > 0.0 && (editingTrade != null || sellDateTime.time >= selectedTrade.eligibleSellTime),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(50.dp)
+                                    .heightIn(min = 50.dp)
                                     .testTag("submit_sell_order_btn"),
                                 shape = RoundedCornerShape(12.dp)
                             ) {

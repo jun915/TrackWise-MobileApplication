@@ -38,17 +38,28 @@ class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val action = intent.action
 
-        // 1. System boot / package update / time change -> restore alarms & midnight clear
+        // 1. System boot / package update / time change / exact-alarm grant -> restore alarms & recover missed alerts
         if (action == Intent.ACTION_BOOT_COMPLETED ||
             action == Intent.ACTION_MY_PACKAGE_REPLACED ||
             action == Intent.ACTION_TIME_CHANGED ||
-            action == Intent.ACTION_TIMEZONE_CHANGED
+            action == Intent.ACTION_TIMEZONE_CHANGED ||
+            action == AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED
         ) {
             clearNotificationsIfNewDay(context)
             ensureAllNotificationChannels(context)
             scheduleMidnightClearAlarm(context)
             scheduleBackgroundReminderAlarm(context)
-            rescheduleAllActiveReminders(context)
+            val pendingResult = goAsync()
+            CoroutineScope(Dispatchers.IO).launch {
+                try {
+                    rescheduleAllActiveRemindersSuspend(context)
+                    checkAndTriggerNotifications(context)
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                } finally {
+                    pendingResult.finish()
+                }
+            }
             return
         }
 
@@ -180,6 +191,424 @@ class ReminderReceiver : BroadcastReceiver() {
                     pendingResult.finish()
                 }
             }
+            return
+        }
+
+        // 5b. Exact Note reminder wakeup
+        if (action == ACTION_NOTE_REMINDER) {
+            val noteId = intent.getStringExtra("note_id")
+            val pendingResult = goAsync()
+            CoroutineScope(Dispatchers.IO).launch {
+                val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+                val wakeLock = pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "TrackWise:NoteReminderWakeLock")
+                wakeLock?.acquire(10000L)
+                try {
+                    val database = TrackWiseDatabase.getDatabase(context)
+                    val dao = database.trackWiseDao()
+                    val sharedPrefs = context.getSharedPreferences(SESSION_PREFS, Context.MODE_PRIVATE)
+                    val userId = sharedPrefs.getString("saved_user_id", null) ?: dao.getAllUsers().firstOrNull()?.id
+                    if (userId != null && noteId != null) {
+                        val note = dao.getAllNotesForUserFlow(userId).first().firstOrNull { it.id == noteId }
+                        if (note != null) {
+                            val rDate = note.reminderDate?.take(10) ?: TrackWiseUtils.getTodayString().take(10)
+                            val rTime24 = parseTo24HourTime(note.reminderTime) ?: "09:00"
+                            val key = "note-${note.id}-$rDate-$rTime24"
+                            val notifiedPrefs = context.getSharedPreferences(NOTIFIED_PREFS, Context.MODE_PRIVATE)
+                            if (!notifiedPrefs.getBoolean(key, false)) {
+                                notifiedPrefs.edit().putBoolean(key, true).apply()
+                                showUserFriendlyNotification(
+                                    context = context,
+                                    title = "Note Reminder: ${note.title.ifBlank { "Untitled Note" }}",
+                                    message = if (note.content.isNotBlank()) note.content.take(140) else "You have a note reminder scheduled now.",
+                                    targetTab = "notes",
+                                    targetSubTab = 0,
+                                    passedNotificationId = key.hashCode(),
+                                    channelCategory = CATEGORY_GENERAL,
+                                    canSnooze = true
+                                )
+                            }
+                        }
+                    }
+                    checkAndTriggerNotifications(context)
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                } finally {
+                    if (wakeLock?.isHeld == true) { try { wakeLock.release() } catch (_: Exception) {} }
+                    scheduleBackgroundReminderAlarm(context)
+                    pendingResult.finish()
+                }
+            }
+            return
+        }
+
+        // 5c. Exact Wishlist reminder wakeup
+        if (action == ACTION_WISHLIST_REMINDER) {
+            val wishId = intent.getStringExtra("wish_id")
+            val pendingResult = goAsync()
+            CoroutineScope(Dispatchers.IO).launch {
+                val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+                val wakeLock = pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "TrackWise:WishlistReminderWakeLock")
+                wakeLock?.acquire(10000L)
+                try {
+                    val database = TrackWiseDatabase.getDatabase(context)
+                    val dao = database.trackWiseDao()
+                    val sharedPrefs = context.getSharedPreferences(SESSION_PREFS, Context.MODE_PRIVATE)
+                    val userId = sharedPrefs.getString("saved_user_id", null) ?: dao.getAllUsers().firstOrNull()?.id
+                    if (userId != null && wishId != null) {
+                        val item = dao.getWishlistForUserFlow(userId).first().firstOrNull { it.id == wishId }
+                        if (item != null && item.remindMe && !item.purchased) {
+                            val rDate = item.reminderDate?.take(10) ?: TrackWiseUtils.getTodayString().take(10)
+                            val rTime24 = parseTo24HourTime(item.reminderTime) ?: "09:00"
+                            val key = "wish-${item.id}-$rDate-$rTime24"
+                            val notifiedPrefs = context.getSharedPreferences(NOTIFIED_PREFS, Context.MODE_PRIVATE)
+                            if (!notifiedPrefs.getBoolean(key, false)) {
+                                notifiedPrefs.edit().putBoolean(key, true).apply()
+                                showUserFriendlyNotification(
+                                    context = context,
+                                    title = "Wishlist Reminder: ${item.title}",
+                                    message = "Price: ₹${item.price} • Priority: ${item.priority.uppercase()}${if (!item.link.isNullOrBlank()) " • Link available" else ""}",
+                                    targetTab = "workspace",
+                                    targetSubTab = 2,
+                                    passedNotificationId = key.hashCode(),
+                                    channelCategory = CATEGORY_GENERAL,
+                                    canSnooze = true
+                                )
+                            }
+                        }
+                    }
+                    checkAndTriggerNotifications(context)
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                } finally {
+                    if (wakeLock?.isHeld == true) { try { wakeLock.release() } catch (_: Exception) {} }
+                    scheduleBackgroundReminderAlarm(context)
+                    pendingResult.finish()
+                }
+            }
+            return
+        }
+
+        // 5d. Exact Occasion / Birthday reminder wakeup
+        if (action == ACTION_OCCASION_REMINDER) {
+            val bdayId = intent.getStringExtra("birthday_id")
+            val optionLabel = intent.getStringExtra("option_label") ?: "On the day (09:00)"
+            val pendingResult = goAsync()
+            CoroutineScope(Dispatchers.IO).launch {
+                val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+                val wakeLock = pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "TrackWise:OccasionReminderWakeLock")
+                wakeLock?.acquire(10000L)
+                try {
+                    val database = TrackWiseDatabase.getDatabase(context)
+                    val dao = database.trackWiseDao()
+                    val sharedPrefs = context.getSharedPreferences(SESSION_PREFS, Context.MODE_PRIVATE)
+                    val userId = sharedPrefs.getString("saved_user_id", null) ?: dao.getAllUsers().firstOrNull()?.id
+                    if (userId != null && bdayId != null) {
+                        val bday = dao.getBirthdaysForUserFlow(userId).first().firstOrNull { it.id == bdayId }
+                        if (bday != null && bday.remindMe) {
+                            val todayStr = TrackWiseUtils.getTodayString().take(10)
+                            val optionKey = optionLabel.replace(" ", "_").lowercase(Locale.US)
+                            val key = "bday-${bday.id}-$todayStr-$optionKey"
+                            val notifiedPrefs = context.getSharedPreferences(NOTIFIED_PREFS, Context.MODE_PRIVATE)
+                            if (!notifiedPrefs.getBoolean(key, false)) {
+                                notifiedPrefs.edit().putBoolean(key, true).apply()
+                                val cleanGift = bday.giftIdea?.takeIf { it.isNotBlank() && it != "null" }
+                                showUserFriendlyNotification(
+                                    context = context,
+                                    title = "Occasion Reminder: ${bday.name}",
+                                    message = "${bday.category.split("|").getOrNull(0) ?: "Occasion"} • $optionLabel • Date: ${bday.date}${if (cleanGift != null) "\nGift Idea: $cleanGift" else ""}",
+                                    targetTab = "workspace",
+                                    targetSubTab = 3,
+                                    passedNotificationId = key.hashCode(),
+                                    channelCategory = CATEGORY_GENERAL,
+                                    isOccasion = true,
+                                    canSnooze = false
+                                )
+                            }
+                            NotificationSchedulerHelper.scheduleOccasionReminder(context, bday)
+                        }
+                    }
+                    checkAndTriggerNotifications(context)
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                } finally {
+                    if (wakeLock?.isHeld == true) { try { wakeLock.release() } catch (_: Exception) {} }
+                    scheduleBackgroundReminderAlarm(context)
+                    pendingResult.finish()
+                }
+            }
+            return
+        }
+
+        // 5e. Exact Clock Alarm wakeup (bypasses Quiet Hours, dedicated Alarm channel + Snooze/Dismiss)
+        if (action == ACTION_ALARM_REMINDER) {
+            val alarmId = intent.getStringExtra("alarm_id")
+            val isSnoozedAlarm = intent.getBooleanExtra("is_snoozed_alarm", false)
+            val pendingResult = goAsync()
+            CoroutineScope(Dispatchers.IO).launch {
+                val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+                val wakeLock = pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "TrackWise:ClockAlarmWakeLock")
+                wakeLock?.acquire(15000L)
+                try {
+                    val database = TrackWiseDatabase.getDatabase(context)
+                    val dao = database.trackWiseDao()
+                    val sharedPrefs = context.getSharedPreferences(SESSION_PREFS, Context.MODE_PRIVATE)
+                    val userId = sharedPrefs.getString("saved_user_id", null) ?: dao.getAllUsers().firstOrNull()?.id
+                    if (userId != null && alarmId != null) {
+                        val alarm = dao.getAlarmsForUserFlow(userId).first().firstOrNull { it.id == alarmId }
+                        if (alarm != null && alarm.isEnabled) {
+                            val todayStr = TrackWiseUtils.getTodayString().take(10)
+                            val time24 = String.format(Locale.US, "%02d:%02d", alarm.hour, alarm.minute)
+                            val key = if (isSnoozedAlarm) {
+                                "alarm-${alarm.id}-snooze-${System.currentTimeMillis() / 60000L}"
+                            } else {
+                                "alarm-${alarm.id}-$todayStr-$time24"
+                            }
+                            val notifiedPrefs = context.getSharedPreferences(NOTIFIED_PREFS, Context.MODE_PRIVATE)
+                            if (isSnoozedAlarm || !notifiedPrefs.getBoolean(key, false)) {
+                                notifiedPrefs.edit().putBoolean(key, true).apply()
+                                val h12 = if (alarm.hour % 12 == 0) 12 else alarm.hour % 12
+                                val amPm = if (alarm.hour >= 12) "PM" else "AM"
+                                val formattedTime = String.format(Locale.US, "%02d:%02d %s", h12, alarm.minute, amPm)
+                                val alarmTitle = if (isSnoozedAlarm) {
+                                    "Alarm (Snoozed): ${alarm.label}"
+                                } else {
+                                    "Alarm: ${alarm.label}"
+                                }
+                                showAlarmNotification(
+                                    context = context,
+                                    alarmId = alarm.id,
+                                    title = alarmTitle,
+                                    message = "Scheduled for $formattedTime • Tap Dismiss or Snooze (5m)",
+                                    passedNotificationId = ("alarm_notif_" + alarm.id).hashCode()
+                                )
+                            }
+                            val repeatDays = TrackWiseUtils.deserializeStringList(alarm.repeatDaysJson)
+                            if (repeatDays.isNotEmpty()) {
+                                NotificationSchedulerHelper.scheduleAlarmReminder(context, alarm)
+                            }
+                        }
+                    }
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                } finally {
+                    if (wakeLock?.isHeld == true) { try { wakeLock.release() } catch (_: Exception) {} }
+                    pendingResult.finish()
+                }
+            }
+            return
+        }
+
+        // 5f. Alarm Snooze (5m)
+        if (action == ACTION_ALARM_SNOOZE) {
+            val notifId = intent.getIntExtra("notification_id", -1)
+            val alarmId = intent.getStringExtra("alarm_id")
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (notifId != -1) nm.cancel(notifId)
+            if (alarmId != null) {
+                val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
+                val snoozeIntent = Intent(context, ReminderReceiver::class.java).apply {
+                    setAction(ACTION_ALARM_REMINDER)
+                    putExtra("alarm_id", alarmId)
+                    putExtra("is_snoozed_alarm", true)
+                }
+                val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                } else PendingIntent.FLAG_UPDATE_CURRENT
+                val pi = PendingIntent.getBroadcast(context, ("alarm_snooze_" + alarmId).hashCode(), snoozeIntent, flags)
+                scheduleExactOrFallback(alarmManager, System.currentTimeMillis() + 5 * 60_000L, pi)
+            }
+            return
+        }
+
+        // 5g. Alarm Dismiss
+        if (action == ACTION_ALARM_DISMISS) {
+            val notifId = intent.getIntExtra("notification_id", -1)
+            val alarmId = intent.getStringExtra("alarm_id")
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (notifId != -1) nm.cancel(notifId)
+            if (alarmId != null) {
+                val pendingResult = goAsync()
+                CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        val database = TrackWiseDatabase.getDatabase(context)
+                        val dao = database.trackWiseDao()
+                        val sharedPrefs = context.getSharedPreferences(SESSION_PREFS, Context.MODE_PRIVATE)
+                        val userId = sharedPrefs.getString("saved_user_id", null) ?: dao.getAllUsers().firstOrNull()?.id
+                        if (userId != null) {
+                            val alarm = dao.getAlarmsForUserFlow(userId).first().firstOrNull { it.id == alarmId }
+                            if (alarm != null) {
+                                val repeatDays = TrackWiseUtils.deserializeStringList(alarm.repeatDaysJson)
+                                val updated = if (repeatDays.isEmpty()) {
+                                    alarm.copy(isEnabled = false, snoozeCount = 0)
+                                } else {
+                                    alarm.copy(snoozeCount = 0)
+                                }
+                                dao.insertAlarm(updated)
+                                if (updated.isEnabled) {
+                                    NotificationSchedulerHelper.scheduleAlarmReminder(context, updated)
+                                } else {
+                                    NotificationSchedulerHelper.cancelAlarmReminder(context, updated.id)
+                                }
+                            }
+                        }
+                    } catch (e: Exception) {
+                        e.printStackTrace()
+                    } finally {
+                        pendingResult.finish()
+                    }
+                }
+            }
+            return
+        }
+
+        // 5h. Exact Tasbih / Zikar reminder wakeup
+        if (action == ACTION_ZIKAR_REMINDER) {
+            val zikarId = intent.getStringExtra("zikar_id")
+            val triggerTime = intent.getStringExtra("trigger_time")
+            val pendingResult = goAsync()
+            CoroutineScope(Dispatchers.IO).launch {
+                val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+                val wakeLock = pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "TrackWise:ZikarReminderWakeLock")
+                wakeLock?.acquire(10000L)
+                try {
+                    val todayStr = TrackWiseUtils.getTodayString().take(10)
+                    val zikars = TasbihZikarStore.loadZikars(context, todayStr)
+                    val zikar = zikars.firstOrNull { it.id == zikarId }
+                    if (zikar != null && zikar.remindMe) {
+                        val isDueToday = TasbihZikarStore.shouldShowZikarOnDate(zikar, todayStr)
+                        val periodKey = TasbihZikarStore.getCurrentPeriodKey(zikar, todayStr)
+                        if (isDueToday && !zikar.isCompletedForPeriod(periodKey)) {
+                            val rTime24 = triggerTime ?: parseTo24HourTime(zikar.reminderTime?.split(",")?.firstOrNull()) ?: "09:00"
+                            val key = "zikar-${zikar.id}-$todayStr-$rTime24"
+                            val notifiedPrefs = context.getSharedPreferences(NOTIFIED_PREFS, Context.MODE_PRIVATE)
+                            if (!notifiedPrefs.getBoolean(key, false)) {
+                                notifiedPrefs.edit().putBoolean(key, true).apply()
+                                val snippet = zikar.zikarText.trim().take(80)
+                                showUserFriendlyNotification(
+                                    context = context,
+                                    title = "Zikar Reminder: ${zikar.displayTitle()}",
+                                    message = "$snippet • ${zikar.currentCount}/${zikar.targetCount.coerceAtLeast(1)}",
+                                    targetTab = "workspace",
+                                    targetSubTab = 4,
+                                    passedNotificationId = key.hashCode(),
+                                    channelCategory = CATEGORY_HABITS,
+                                    targetUtilityTab = 2,
+                                    zikarId = zikar.id,
+                                    canSnooze = true
+                                )
+                            }
+                        }
+                        NotificationSchedulerHelper.scheduleZikarReminder(context, zikar)
+                    }
+                    checkAndTriggerNotifications(context)
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                } finally {
+                    if (wakeLock?.isHeld == true) { try { wakeLock.release() } catch (_: Exception) {} }
+                    scheduleBackgroundReminderAlarm(context)
+                    pendingResult.finish()
+                }
+            }
+            return
+        }
+
+        // 5i. Exact Hydration / Water intake reminder wakeup
+        if (action == ACTION_WATER_REMINDER) {
+            val pendingResult = goAsync()
+            CoroutineScope(Dispatchers.IO).launch {
+                val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+                val wakeLock = pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "TrackWise:WaterReminderWakeLock")
+                wakeLock?.acquire(10000L)
+                try {
+                    val config = NotificationSchedulerHelper.loadHydrationConfig(context)
+                    if (config.enabled) {
+                        val database = TrackWiseDatabase.getDatabase(context)
+                        val dao = database.trackWiseDao()
+                        val sharedPrefs = context.getSharedPreferences(SESSION_PREFS, Context.MODE_PRIVATE)
+                        val userId = sharedPrefs.getString("saved_user_id", null) ?: dao.getAllUsers().firstOrNull()?.id
+                        val todayStr = TrackWiseUtils.getTodayString().take(10)
+                        val user = userId?.let { dao.getUserById(it) }
+                        val waterLog = userId?.let { dao.getWaterLogForDate(it, todayStr) }
+                        val glasses = waterLog?.glasses ?: 0
+                        val goal = waterLog?.goal ?: (user?.waterGoalGlasses ?: 8)
+                        if (glasses < goal) {
+                            val remaining = (goal - glasses).coerceAtLeast(1)
+                            showWaterReminderNotification(
+                                context = context,
+                                glasses = glasses,
+                                goal = goal,
+                                remaining = remaining
+                            )
+                        }
+                        NotificationSchedulerHelper.scheduleWaterReminder(context)
+                    }
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                } finally {
+                    if (wakeLock?.isHeld == true) { try { wakeLock.release() } catch (_: Exception) {} }
+                    pendingResult.finish()
+                }
+            }
+            return
+        }
+
+        // 5j. One-tap +1 Glass from Water Notification Shade
+        if (action == ACTION_WATER_ADD_GLASS) {
+            val notifId = intent.getIntExtra("notification_id", -1)
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (notifId != -1) nm.cancel(notifId)
+            val pendingResult = goAsync()
+            CoroutineScope(Dispatchers.IO).launch {
+                try {
+                    val database = TrackWiseDatabase.getDatabase(context)
+                    val dao = database.trackWiseDao()
+                    val sharedPrefs = context.getSharedPreferences(SESSION_PREFS, Context.MODE_PRIVATE)
+                    val userId = sharedPrefs.getString("saved_user_id", null) ?: dao.getAllUsers().firstOrNull()?.id
+                    if (userId != null) {
+                        val todayStr = TrackWiseUtils.getTodayString().take(10)
+                        val user = dao.getUserById(userId)
+                        val config = NotificationSchedulerHelper.loadHydrationConfig(context)
+                        val existing = dao.getWaterLogForDate(userId, todayStr)
+                        val goal = existing?.goal ?: (user?.waterGoalGlasses ?: 8)
+                        val updated = if (existing != null) {
+                            existing.copy(glasses = existing.glasses + 1)
+                        } else {
+                            com.example.data.WaterLogEntity(
+                                id = "${userId}_$todayStr",
+                                userId = userId,
+                                date = todayStr,
+                                glasses = 1,
+                                goal = goal,
+                                remindersEnabled = config.enabled,
+                                reminderIntervalMinutes = config.intervalMinutes
+                            )
+                        }
+                        dao.insertWaterLog(updated)
+                        triggerWidgetUpdate(context)
+                    }
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                } finally {
+                    pendingResult.finish()
+                }
+            }
+            return
+        }
+
+        // 5k. Real Background AlarmManager Test (5s delayed)
+        if (action == ACTION_TEST_BACKGROUND_ALARM) {
+            val delaySec = intent.getIntExtra("delay_seconds", 5)
+            showUserFriendlyNotification(
+                context = context,
+                title = "Background Alarm Verified",
+                message = "Your ${delaySec}s scheduled background alarm fired on time! Tasks and section alerts are working properly.",
+                targetTab = "settings",
+                targetSubTab = 0,
+                passedNotificationId = 987655,
+                channelCategory = CATEGORY_TASKS,
+                canSnooze = true,
+                bypassQuietHours = true
+            )
             return
         }
 
@@ -563,6 +992,16 @@ class ReminderReceiver : BroadcastReceiver() {
         const val ACTION_TASK_REMINDER = "com.example.action.TASK_REMINDER"
         const val ACTION_HABIT_REMINDER = "com.example.action.HABIT_REMINDER"
         const val ACTION_MEDICINE_REMINDER = "com.example.action.MEDICINE_REMINDER"
+        const val ACTION_NOTE_REMINDER = "com.example.action.NOTE_REMINDER"
+        const val ACTION_WISHLIST_REMINDER = "com.example.action.WISHLIST_REMINDER"
+        const val ACTION_OCCASION_REMINDER = "com.example.action.OCCASION_REMINDER"
+        const val ACTION_ALARM_REMINDER = "com.example.action.ALARM_REMINDER"
+        const val ACTION_ALARM_SNOOZE = "com.example.action.ALARM_SNOOZE"
+        const val ACTION_ALARM_DISMISS = "com.example.action.ALARM_DISMISS"
+        const val ACTION_ZIKAR_REMINDER = "com.example.action.ZIKAR_REMINDER"
+        const val ACTION_WATER_REMINDER = "com.example.action.WATER_REMINDER"
+        const val ACTION_WATER_ADD_GLASS = "com.example.action.WATER_ADD_GLASS"
+        const val ACTION_TEST_BACKGROUND_ALARM = "com.example.action.TEST_BACKGROUND_ALARM"
         const val ACTION_MIDNIGHT_CLEAR_NOTIFICATIONS = "com.example.action.MIDNIGHT_CLEAR_NOTIFICATIONS"
         const val ACTION_NOTIFICATION_COMPLETE = "com.example.action.NOTIFICATION_COMPLETE"
         const val ACTION_NOTIFICATION_SNOOZE = "com.example.action.NOTIFICATION_SNOOZE"
@@ -574,7 +1013,11 @@ class ReminderReceiver : BroadcastReceiver() {
         const val CATEGORY_HABITS = "habits"
         const val CATEGORY_HEALTH = "health"
         const val CATEGORY_MEDICATIONS = "medications"
+        const val CATEGORY_ALARMS = "alarms"
         const val CATEGORY_GENERAL = "general"
+
+        /** Deliver missed reminders within a 2-hour catch-up grace window after Doze or reboot. */
+        const val MISSED_TRIGGER_WINDOW_MS = 2 * 60 * 60 * 1000L
 
         private const val SESSION_PREFS = "trackwise_session"
         private const val NOTIFIED_PREFS = "notified_reminders"
@@ -638,15 +1081,17 @@ class ReminderReceiver : BroadcastReceiver() {
             } else {
                 "silent"
             }
-            return "trackwise_ch_${category}_$suffix"
+            val versionTag = if (category == CATEGORY_GENERAL || category == CATEGORY_ALARMS) "_v2" else ""
+            return "trackwise_ch_${category}_${suffix}$versionTag"
         }
 
         private fun channelMetadata(category: String): Pair<String, String> = when (category) {
             CATEGORY_TASKS -> "Tasks & Deadlines" to "Task due dates, reminders, and follow-ups"
-            CATEGORY_HABITS -> "Habits & Streaks" to "Daily habit check-ins and streak reminders"
-            CATEGORY_HEALTH -> "Health & Wellness" to "Hydration, sleep, wellness, and health alerts"
+            CATEGORY_HABITS -> "Habits & Zikar" to "Daily habit check-ins, streaks, and Tasbih reminders"
+            CATEGORY_HEALTH -> "Health & Hydration" to "Water intake, sleep, wellness, and health alerts"
             CATEGORY_MEDICATIONS -> "Medications & Doses" to "Scheduled medicine and supplement reminders"
-            else -> "General & Backups" to "Occasions, notes, backups, and app updates"
+            CATEGORY_ALARMS -> "Alarms" to "High-priority clock alarms and wake-up alerts"
+            else -> "Notes, Occasions & Market" to "Notes, wishlist, birthdays, stock settlement, and app updates"
         }
 
         fun ensureNotificationChannel(context: Context, category: String): String {
@@ -660,25 +1105,40 @@ class ReminderReceiver : BroadcastReceiver() {
                     val vibrationAllowed = prefs.getBoolean("vibration_enabled", true) &&
                         prefs.getBoolean("vibrate_on_notification", true)
                     val (displayName, desc) = channelMetadata(category)
-                    val importance = if (category == CATEGORY_GENERAL) {
-                        NotificationManager.IMPORTANCE_DEFAULT
-                    } else {
-                        NotificationManager.IMPORTANCE_HIGH
-                    }
+                    val importance = NotificationManager.IMPORTANCE_HIGH
 
                     val channel = NotificationChannel(channelId, displayName, importance).apply {
                         description = desc
-                        enableVibration(vibrationAllowed)
-                        if (vibrationAllowed) {
-                            vibrationPattern = longArrayOf(0, 120, 60, 120)
+                        enableVibration(vibrationAllowed || category == CATEGORY_ALARMS)
+                        if (vibrationAllowed || category == CATEGORY_ALARMS) {
+                            vibrationPattern = if (category == CATEGORY_ALARMS) {
+                                longArrayOf(0, 400, 200, 400, 200, 400)
+                            } else {
+                                longArrayOf(0, 120, 60, 120)
+                            }
+                        }
+                        if (category == CATEGORY_ALARMS) {
+                            setBypassDnd(true)
                         }
                         if (rawId != 0 && soundName != "None") {
                             val soundUri = Uri.parse("android.resource://${context.packageName}/$rawId")
+                            val usage = if (category == CATEGORY_ALARMS) {
+                                AudioAttributes.USAGE_ALARM
+                            } else {
+                                AudioAttributes.USAGE_NOTIFICATION
+                            }
                             val audioAttributes = AudioAttributes.Builder()
                                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                                .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                                .setUsage(usage)
                                 .build()
                             setSound(soundUri, audioAttributes)
+                        } else if (category == CATEGORY_ALARMS) {
+                            val defaultAlarmUri = android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_ALARM)
+                            val audioAttributes = AudioAttributes.Builder()
+                                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                                .setUsage(AudioAttributes.USAGE_ALARM)
+                                .build()
+                            setSound(defaultAlarmUri, audioAttributes)
                         } else {
                             setSound(null, null)
                         }
@@ -695,6 +1155,7 @@ class ReminderReceiver : BroadcastReceiver() {
                 CATEGORY_HABITS,
                 CATEGORY_HEALTH,
                 CATEGORY_MEDICATIONS,
+                CATEGORY_ALARMS,
                 CATEGORY_GENERAL
             ).forEach { ensureNotificationChannel(context, it) }
         }
@@ -741,8 +1202,7 @@ class ReminderReceiver : BroadcastReceiver() {
             val channelId = ensureNotificationChannel(context, channelCategory)
             val notificationId = (passedNotificationId and 0x7FFFFFFF).coerceAtLeast(1)
 
-            val iconId = context.resources.getIdentifier("ic_launcher", "mipmap", context.packageName)
-            val smallIcon = if (iconId != 0) iconId else android.R.drawable.ic_dialog_info
+            val smallIcon = com.example.R.drawable.ic_stat_trackwise
 
             val openIntent = Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -774,11 +1234,7 @@ class ReminderReceiver : BroadcastReceiver() {
             val vibrationAllowed = sharedPrefs.getBoolean("vibration_enabled", true) &&
                 sharedPrefs.getBoolean("vibrate_on_notification", true)
 
-            val priority = if (channelCategory == CATEGORY_GENERAL) {
-                NotificationCompat.PRIORITY_DEFAULT
-            } else {
-                NotificationCompat.PRIORITY_HIGH
-            }
+            val priority = NotificationCompat.PRIORITY_HIGH
 
             val builder = NotificationCompat.Builder(context, channelId)
                 .setSmallIcon(smallIcon)
@@ -884,16 +1340,135 @@ class ReminderReceiver : BroadcastReceiver() {
             return true
         }
 
+        fun showAlarmNotification(
+            context: Context,
+            alarmId: String,
+            title: String,
+            message: String,
+            passedNotificationId: Int
+        ): Boolean {
+            val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val channelId = ensureNotificationChannel(context, CATEGORY_ALARMS)
+            val notificationId = (passedNotificationId and 0x7FFFFFFF).coerceAtLeast(1)
+            val piFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            } else PendingIntent.FLAG_UPDATE_CURRENT
+
+            val openIntent = Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                putExtra("target_tab", "workspace")
+                putExtra("target_sub_tab", 4)
+                putExtra("target_utility_tab", 0)
+            }
+            val contentPi = PendingIntent.getActivity(context, notificationId, openIntent, piFlags)
+
+            val dismissIntent = Intent(context, ReminderReceiver::class.java).apply {
+                action = ACTION_ALARM_DISMISS
+                putExtra("notification_id", notificationId)
+                putExtra("alarm_id", alarmId)
+            }
+            val dismissPi = PendingIntent.getBroadcast(context, (notificationId and 0x0FFFFFFF) + 4000, dismissIntent, piFlags)
+
+            val snoozeIntent = Intent(context, ReminderReceiver::class.java).apply {
+                action = ACTION_ALARM_SNOOZE
+                putExtra("notification_id", notificationId)
+                putExtra("alarm_id", alarmId)
+            }
+            val snoozePi = PendingIntent.getBroadcast(context, (notificationId and 0x0FFFFFFF) + 5000, snoozeIntent, piFlags)
+
+            val builder = NotificationCompat.Builder(context, channelId)
+                .setSmallIcon(com.example.R.drawable.ic_stat_trackwise)
+                .setContentTitle(title)
+                .setContentText(message)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(message))
+                .setCategory(NotificationCompat.CATEGORY_ALARM)
+                .setPriority(NotificationCompat.PRIORITY_MAX)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setAutoCancel(true)
+                .setContentIntent(contentPi)
+                .addAction(0, "Dismiss", dismissPi)
+                .addAction(0, "Snooze (5m)", snoozePi)
+
+            return try {
+                notificationManager.notify(notificationId, builder.build())
+                true
+            } catch (se: SecurityException) {
+                se.printStackTrace()
+                false
+            }
+        }
+
+        fun showWaterReminderNotification(
+            context: Context,
+            glasses: Int,
+            goal: Int,
+            remaining: Int
+        ): Boolean {
+            if (isSuppressedByQuietHours(context, CATEGORY_HEALTH)) return false
+            val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val channelId = ensureNotificationChannel(context, CATEGORY_HEALTH)
+            val notificationId = 77101
+            val piFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            } else PendingIntent.FLAG_UPDATE_CURRENT
+
+            val openIntent = Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                putExtra("target_tab", "health")
+                putExtra("target_sub_tab", 0)
+            }
+            val contentPi = PendingIntent.getActivity(context, notificationId, openIntent, piFlags)
+
+            val addGlassIntent = Intent(context, ReminderReceiver::class.java).apply {
+                action = ACTION_WATER_ADD_GLASS
+                putExtra("notification_id", notificationId)
+            }
+            val addGlassPi = PendingIntent.getBroadcast(context, 77102, addGlassIntent, piFlags)
+
+            val title = "Hydration Reminder"
+            val msg = "Time for a glass of water! Today: $glasses/$goal glasses ($remaining left)."
+            val snoozeMin = getSnoozeMinutes(context)
+            val snoozeIntent = Intent(context, ReminderReceiver::class.java).apply {
+                action = ACTION_NOTIFICATION_SNOOZE
+                putExtra("notification_id", notificationId)
+                putExtra("title", title)
+                putExtra("message", msg)
+                putExtra("target_tab", "health")
+                putExtra("target_sub_tab", 0)
+                putExtra("channel_category", CATEGORY_HEALTH)
+            }
+            val snoozePi = PendingIntent.getBroadcast(context, 77103, snoozeIntent, piFlags)
+
+            val builder = NotificationCompat.Builder(context, channelId)
+                .setSmallIcon(com.example.R.drawable.ic_stat_trackwise)
+                .setContentTitle(title)
+                .setContentText(msg)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(msg))
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setAutoCancel(true)
+                .setContentIntent(contentPi)
+                .addAction(0, "+1 Glass", addGlassPi)
+                .addAction(0, "Snooze (${snoozeMin}m)", snoozePi)
+
+            return try {
+                notificationManager.notify(notificationId, builder.build())
+                true
+            } catch (se: SecurityException) {
+                se.printStackTrace()
+                false
+            }
+        }
+
         fun sendTestNotification(context: Context): Boolean {
             val snoozeMin = getSnoozeMinutes(context)
             return showUserFriendlyNotification(
                 context = context,
                 title = "TrackWise Test Notification",
-                message = "Alerts are working smoothly! You can swipe this away normally or tap Snooze (${snoozeMin}m) to test snoozing.",
+                message = "Alerts are working smoothly! Swipe away normally or tap Snooze (${snoozeMin}m) to test snoozing.",
                 targetTab = "dashboard",
                 targetSubTab = 0,
                 passedNotificationId = 987654,
-                channelCategory = CATEGORY_GENERAL,
+                channelCategory = CATEGORY_TASKS,
                 canSnooze = true,
                 bypassQuietHours = true
             )
@@ -912,7 +1487,7 @@ class ReminderReceiver : BroadcastReceiver() {
             val notifiedPrefs = context.getSharedPreferences(NOTIFIED_PREFS, Context.MODE_PRIVATE)
             val now = System.currentTimeMillis()
             val sdfFull = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
-            val triggerWindowMs = 15 * 60 * 1000L
+            val triggerWindowMs = MISSED_TRIGGER_WINDOW_MS
 
             // 1. Tasks
             val tasks = dao.getTasksForUser(userId)
@@ -1208,6 +1783,43 @@ class ReminderReceiver : BroadcastReceiver() {
             } catch (e: Exception) {
                 e.printStackTrace()
             }
+
+            // 8. Clock Alarms missed within 2-hour catch-up window
+            try {
+                val alarms = dao.getAlarmsForUserFlow(userId).first()
+                val todayDayAbbr = SimpleDateFormat("EEE", Locale.US).format(Date()).take(3).lowercase(Locale.US)
+                alarms.forEach { alarm ->
+                    if (alarm.isEnabled) {
+                        val repeatDays = TrackWiseUtils.deserializeStringList(alarm.repeatDaysJson)
+                            .map { it.trim().take(3).lowercase(Locale.US) }
+                            .filter { it.isNotBlank() }
+                        if (repeatDays.isEmpty() || repeatDays.contains(todayDayAbbr)) {
+                            val time24 = String.format(Locale.US, "%02d:%02d", alarm.hour, alarm.minute)
+                            val triggerMillis = try { sdfFull.parse("$todayStr $time24")?.time } catch (_: Exception) { null }
+                            if (triggerMillis != null) {
+                                val key = "alarm-${alarm.id}-$todayStr-$time24"
+                                if (!notifiedPrefs.getBoolean(key, false) && now >= triggerMillis) {
+                                    notifiedPrefs.edit().putBoolean(key, true).apply()
+                                    if (now - triggerMillis <= triggerWindowMs) {
+                                        val h12 = if (alarm.hour % 12 == 0) 12 else alarm.hour % 12
+                                        val amPm = if (alarm.hour >= 12) "PM" else "AM"
+                                        val formattedTime = String.format(Locale.US, "%02d:%02d %s", h12, alarm.minute, amPm)
+                                        showAlarmNotification(
+                                            context = context,
+                                            alarmId = alarm.id,
+                                            title = "Alarm: ${alarm.label}",
+                                            message = "Scheduled for $formattedTime • Tap Dismiss or Snooze (5m)",
+                                            passedNotificationId = ("alarm_notif_" + alarm.id).hashCode()
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
         }
 
         private fun taskDedupKey(taskId: String, optionLabel: String, triggerDate: String, triggerTime24: String): String {
@@ -1228,36 +1840,10 @@ class ReminderReceiver : BroadcastReceiver() {
         }
 
         private fun triggerWidgetUpdate(context: Context) {
-            try {
-                val appWidgetManager = android.appwidget.AppWidgetManager.getInstance(context)
-
-                val summaryIntent = Intent(context, com.example.widget.TrackWiseWidgetProvider::class.java).apply {
-                    action = android.appwidget.AppWidgetManager.ACTION_APPWIDGET_UPDATE
-                }
-                val summaryIds = appWidgetManager.getAppWidgetIds(
-                    android.content.ComponentName(context, com.example.widget.TrackWiseWidgetProvider::class.java)
-                )
-                if (summaryIds != null && summaryIds.isNotEmpty()) {
-                    summaryIntent.putExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_IDS, summaryIds)
-                    context.sendBroadcast(summaryIntent)
-                }
-
-                val analyticsIntent = Intent(context, com.example.widget.TrackWiseAnalyticsWidgetProvider::class.java).apply {
-                    action = android.appwidget.AppWidgetManager.ACTION_APPWIDGET_UPDATE
-                }
-                val analyticsIds = appWidgetManager.getAppWidgetIds(
-                    android.content.ComponentName(context, com.example.widget.TrackWiseAnalyticsWidgetProvider::class.java)
-                )
-                if (analyticsIds != null && analyticsIds.isNotEmpty()) {
-                    analyticsIntent.putExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_IDS, analyticsIds)
-                    context.sendBroadcast(analyticsIntent)
-                }
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
+            com.example.widget.TrackWiseWidgetUpdater.refreshAllWidgets(context)
         }
 
-        private fun scheduleExactOrFallback(alarmManager: AlarmManager?, triggerAt: Long, pendingIntent: PendingIntent) {
+        fun scheduleExactOrFallback(alarmManager: AlarmManager?, triggerAt: Long, pendingIntent: PendingIntent) {
             if (alarmManager == null) return
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -1397,16 +1983,25 @@ class ReminderReceiver : BroadcastReceiver() {
             return null
         }
 
-        private fun nextTaskTrigger(task: TaskEntity): Pair<ReminderTrigger, Long>? {
+        private fun nextTaskTrigger(context: Context, task: TaskEntity): Pair<ReminderTrigger, Long>? {
             if (!task.remindMe || task.completed || task.notes.contains("[ARCHIVED]")) return null
             val triggers = calculateTaskReminderTriggers(task)
             val sdfFull = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
             val now = System.currentTimeMillis()
+            val notifiedPrefs = context.getSharedPreferences(NOTIFIED_PREFS, Context.MODE_PRIVATE)
             return triggers.mapNotNull { trigger ->
                 val ms = try {
                     sdfFull.parse("${trigger.triggerDate} ${trigger.triggerTime24}")?.time
                 } catch (e: Exception) { null }
-                if (ms != null && ms > now) trigger to ms else null
+                if (ms == null) return@mapNotNull null
+                val key = taskDedupKey(task.id, trigger.optionLabel, trigger.triggerDate, trigger.triggerTime24)
+                if (notifiedPrefs.getBoolean(key, false)) return@mapNotNull null
+                when {
+                    ms > now -> trigger to ms
+                    // Current-minute or recently missed within 2 hours -> fire right away
+                    now - ms <= MISSED_TRIGGER_WINDOW_MS -> trigger to (now + 2_000L)
+                    else -> null
+                }
             }.minByOrNull { it.second }
         }
 
@@ -1415,7 +2010,10 @@ class ReminderReceiver : BroadcastReceiver() {
                 cancelTaskReminder(context, task.id)
                 return false
             }
-            val next = nextTaskTrigger(task) ?: return false
+            val next = nextTaskTrigger(context, task) ?: run {
+                cancelTaskReminder(context, task.id)
+                return false
+            }
             val (trigger, triggerMillis) = next
 
             val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return false
@@ -1586,8 +2184,19 @@ class ReminderReceiver : BroadcastReceiver() {
             }
         }
 
-        suspend fun rescheduleAllActiveRemindersSuspend(context: Context): Int {
-            var count = 0
+        suspend fun rescheduleAllActiveRemindersDetailed(context: Context): Pair<Int, Map<String, Int>> {
+            val sectionCounts = linkedMapOf(
+                "Tasks" to 0,
+                "Habits" to 0,
+                "Medications" to 0,
+                "Notes" to 0,
+                "Wishlist" to 0,
+                "Occasions" to 0,
+                "Alarms" to 0,
+                "Tasbih" to 0,
+                "Stocks" to 0,
+                "Hydration" to 0
+            )
             try {
                 ensureAllNotificationChannels(context)
                 val database = TrackWiseDatabase.getDatabase(context)
@@ -1597,24 +2206,84 @@ class ReminderReceiver : BroadcastReceiver() {
                     val tasks = dao.getTasksForUser(user.id)
                     for (task in tasks) {
                         if (task.remindMe && !task.completed && !task.notes.contains("[ARCHIVED]")) {
-                            if (scheduleTaskReminder(context, task)) count++
+                            if (scheduleTaskReminder(context, task)) {
+                                sectionCounts["Tasks"] = (sectionCounts["Tasks"] ?: 0) + 1
+                            }
                         }
                     }
                     val habits = dao.getHabitsForUser(user.id)
                     for (habit in habits) {
                         if (habit.remindMe && !habit.reminderTime.isNullOrBlank()) {
-                            if (scheduleHabitReminder(context, habit)) count++
+                            if (scheduleHabitReminder(context, habit)) {
+                                sectionCounts["Habits"] = (sectionCounts["Habits"] ?: 0) + 1
+                            }
                         }
                     }
                     val tablets = dao.getTabletRemindersForUserFlow(user.id).first()
                     for (tablet in tablets) {
-                        if (scheduleMedicineReminder(context, tablet)) count++
+                        if (scheduleMedicineReminder(context, tablet)) {
+                            sectionCounts["Medications"] = (sectionCounts["Medications"] ?: 0) + 1
+                        }
                     }
+                    val notes = dao.getAllNotesForUserFlow(user.id).first()
+                    for (note in notes) {
+                        if (!note.reminderDate.isNullOrBlank() && !note.reminderTime.isNullOrBlank()) {
+                            if (NotificationSchedulerHelper.scheduleNoteReminder(context, note)) {
+                                sectionCounts["Notes"] = (sectionCounts["Notes"] ?: 0) + 1
+                            }
+                        }
+                    }
+                    val wishlist = dao.getWishlistForUserFlow(user.id).first()
+                    for (wish in wishlist) {
+                        if (wish.remindMe && !wish.purchased) {
+                            if (NotificationSchedulerHelper.scheduleWishlistReminder(context, wish)) {
+                                sectionCounts["Wishlist"] = (sectionCounts["Wishlist"] ?: 0) + 1
+                            }
+                        }
+                    }
+                    val birthdays = dao.getBirthdaysForUserFlow(user.id).first()
+                    for (bday in birthdays) {
+                        if (bday.remindMe) {
+                            if (NotificationSchedulerHelper.scheduleOccasionReminder(context, bday)) {
+                                sectionCounts["Occasions"] = (sectionCounts["Occasions"] ?: 0) + 1
+                            }
+                        }
+                    }
+                    val alarms = dao.getAlarmsForUserFlow(user.id).first()
+                    for (alarm in alarms) {
+                        if (alarm.isEnabled) {
+                            if (NotificationSchedulerHelper.scheduleAlarmReminder(context, alarm)) {
+                                sectionCounts["Alarms"] = (sectionCounts["Alarms"] ?: 0) + 1
+                            }
+                        }
+                    }
+                    val trades = dao.getStockTradesForUser(user.id)
+                    val stockCount = NotificationSchedulerHelper.rescheduleStockAlertsForTrades(context, trades)
+                    sectionCounts["Stocks"] = (sectionCounts["Stocks"] ?: 0) + stockCount
+                }
+
+                val todayStr = TrackWiseUtils.getTodayString().take(10)
+                val zikars = TasbihZikarStore.loadZikars(context, todayStr)
+                for (zikar in zikars) {
+                    if (zikar.remindMe && !zikar.reminderTime.isNullOrBlank()) {
+                        if (NotificationSchedulerHelper.scheduleZikarReminder(context, zikar)) {
+                            sectionCounts["Tasbih"] = (sectionCounts["Tasbih"] ?: 0) + 1
+                        }
+                    }
+                }
+
+                if (NotificationSchedulerHelper.scheduleWaterReminder(context)) {
+                    sectionCounts["Hydration"] = 1
                 }
             } catch (e: Exception) {
                 e.printStackTrace()
             }
-            return count
+            val total = sectionCounts.values.sum()
+            return total to sectionCounts
+        }
+
+        suspend fun rescheduleAllActiveRemindersSuspend(context: Context): Int {
+            return rescheduleAllActiveRemindersDetailed(context).first
         }
 
         fun rescheduleAllActiveReminders(context: Context) {
@@ -1644,10 +2313,76 @@ data class ReminderTrigger(
     val optionLabel: String
 )
 
+private fun resolveEffectiveTaskDeadline(task: TaskEntity): String {
+    val todayStr = TrackWiseUtils.getTodayString().take(10)
+    val baseDeadline = if (task.deadline.length >= 10) task.deadline.take(10) else todayStr
+    val repeat = task.repeatType.trim().lowercase(Locale.US)
+    if (repeat.isBlank() || repeat == "none" || baseDeadline >= todayStr) {
+        return baseDeadline
+    }
+    val sdfDate = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+    val startCal = Calendar.getInstance()
+    val todayCal = Calendar.getInstance()
+    try {
+        startCal.time = sdfDate.parse(baseDeadline) ?: return todayStr
+        todayCal.time = sdfDate.parse(todayStr) ?: return todayStr
+    } catch (_: Exception) {
+        return todayStr
+    }
+    val endLimit = task.endDate?.take(10)?.takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
+
+    when (repeat) {
+        "daily" -> {
+            startCal.time = todayCal.time
+        }
+        "weekdays" -> {
+            startCal.time = todayCal.time
+            while (startCal.get(Calendar.DAY_OF_WEEK) == Calendar.SATURDAY ||
+                startCal.get(Calendar.DAY_OF_WEEK) == Calendar.SUNDAY
+            ) {
+                startCal.add(Calendar.DAY_OF_YEAR, 1)
+            }
+        }
+        "weekly" -> {
+            while (sdfDate.format(startCal.time) < todayStr) {
+                startCal.add(Calendar.DAY_OF_YEAR, 7)
+            }
+        }
+        "monthly" -> {
+            while (sdfDate.format(startCal.time) < todayStr) {
+                startCal.add(Calendar.MONTH, 1)
+            }
+        }
+        "yearly" -> {
+            while (sdfDate.format(startCal.time) < todayStr) {
+                startCal.add(Calendar.YEAR, 1)
+            }
+        }
+        else -> {
+            val step = task.customRepeatValue.coerceAtLeast(1)
+            var guard = 0
+            while (sdfDate.format(startCal.time) < todayStr && guard < 1000) {
+                guard++
+                when (task.customRepeatUnit.lowercase(Locale.US)) {
+                    "weeks" -> startCal.add(Calendar.WEEK_OF_YEAR, step)
+                    "months" -> startCal.add(Calendar.MONTH, step)
+                    "years" -> startCal.add(Calendar.YEAR, step)
+                    else -> startCal.add(Calendar.DAY_OF_YEAR, step)
+                }
+            }
+        }
+    }
+    val resolved = sdfDate.format(startCal.time)
+    if (endLimit != null && resolved > endLimit) return baseDeadline
+    return resolved
+}
+
 fun calculateTaskReminderTriggers(task: TaskEntity): List<ReminderTrigger> {
     val triggers = mutableListOf<ReminderTrigger>()
-    val deadline = if (task.deadline.length >= 10) task.deadline.take(10) else TrackWiseUtils.getTodayString().take(10)
-    val rTimeStr = task.reminderTime ?: "09:00"
+    val deadline = resolveEffectiveTaskDeadline(task)
+    val rTimeStr = task.reminderTime?.takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
+        ?: task.dueTime?.takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
+        ?: "09:00"
 
     val sdfFull = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
     val sdfDate = SimpleDateFormat("yyyy-MM-dd", Locale.US)
@@ -1660,15 +2395,20 @@ fun calculateTaskReminderTriggers(task: TaskEntity): List<ReminderTrigger> {
         null
     }
 
-    val rawOptionsStr = task.reminderDate ?: "On the day"
-    val optionsList = rawOptionsStr.split(",").map { it.trim() }.filter { it.isNotBlank() && it != "None" && !it.equals("null", ignoreCase = true) }
+    val rawOptionsStr = task.reminderDate?.takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
+        ?: "On the day (At time of event)"
+    val optionsList = rawOptionsStr.split(",")
+        .map { it.trim() }
+        .filter { it.isNotBlank() && !it.equals("None", ignoreCase = true) && !it.equals("null", ignoreCase = true) }
 
-    val optionsToProcess = if (optionsList.isEmpty()) listOf("On the day") else optionsList
+    val optionsToProcess = if (optionsList.isEmpty()) listOf("On the day (At time of event)") else optionsList
 
     optionsToProcess.forEach { opt ->
         val dateMatch = Regex("\\d{4}-\\d{2}-\\d{2}").find(opt)
         if (dateMatch != null) {
-            triggers.add(ReminderTrigger(dateMatch.value, baseTime24, "Custom"))
+            val inlineTime = opt.substringAfter(dateMatch.value).trim()
+            val customTime24 = ReminderReceiver.parseTo24HourTime(inlineTime) ?: baseTime24
+            triggers.add(ReminderTrigger(dateMatch.value, customTime24, "Custom"))
             return@forEach
         }
         if (baseDateTime == null) {
@@ -1680,7 +2420,7 @@ fun calculateTaskReminderTriggers(task: TaskEntity): List<ReminderTrigger> {
 
         when {
             opt.contains("On the day", ignoreCase = true) || opt.contains("At time of event", ignoreCase = true) -> {
-                // No offset
+                // Exact time of event
             }
             opt.contains("5 mins", ignoreCase = true) -> cal.add(Calendar.MINUTE, -5)
             opt.contains("15 mins", ignoreCase = true) -> cal.add(Calendar.MINUTE, -15)
@@ -1697,5 +2437,5 @@ fun calculateTaskReminderTriggers(task: TaskEntity): List<ReminderTrigger> {
         triggers.add(ReminderTrigger(tDate, tTime, opt))
     }
 
-    return triggers
+    return triggers.distinctBy { "${it.triggerDate}_${it.triggerTime24}_${it.optionLabel}" }
 }

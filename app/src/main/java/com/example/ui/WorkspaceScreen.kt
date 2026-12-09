@@ -80,7 +80,6 @@ fun WorkspaceScreen(
     val activeSubTab by viewModel.workspaceSubTab.collectAsState()
     val subTabs = listOf("Tasks", "Habit", "Wishlist", "Countdown", "Focus", "Grocery List")
     val focusManager = LocalFocusManager.current
-    var subtaskTargetTask by remember { mutableStateOf<TaskEntity?>(null) }
     val coroutineScope = rememberCoroutineScope()
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -133,7 +132,7 @@ fun WorkspaceScreen(
                 ) {
                     when (page) {
                         0 -> { // Tasks Sub-Tab
-                            item { TaskSection(viewModel = viewModel, onAddSubtaskClick = { subtaskTargetTask = it }) }
+                            item { TaskSection(viewModel = viewModel, onAddSubtaskClick = { viewModel.openAddSubtaskSheet(it) }) }
                         }
                         1 -> { // Habit Sub-Tab
                             item {
@@ -159,200 +158,6 @@ fun WorkspaceScreen(
                 }
             }
         }
-
-        // Subtask custom overlay bottom sheet in the main window context for perfect keyboard tracking
-        if (subtaskTargetTask != null) {
-            val parentTask = subtaskTargetTask!!
-            var newSubtaskTitle by remember { mutableStateOf("") }
-            var newSubtaskDueDate by remember { mutableStateOf(parentTask.deadline) }
-            var newSubtaskDueTime by remember { mutableStateOf(parentTask.dueTime ?: "") }
-            var showSubtaskDatePicker by remember { mutableStateOf(false) }
-
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.4f))
-                    .safeBottomActionBarPadding(extraBottom = APP_SAFE_BOTTOM_GAP, liftWithKeyboard = true)
-                    .clickable { subtaskTargetTask = null },
-                contentAlignment = Alignment.BottomCenter
-            ) {
-                Card(
-                    shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 16.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null
-                        ) {
-                            focusManager.clearFocus()
-                        }
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
-                    ) {
-                        // Drag Handle
-                        Box(
-                            modifier = Modifier
-                                .width(36.dp)
-                                .height(4.dp)
-                                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f), CircleShape)
-                                .align(Alignment.CenterHorizontally)
-                        )
-
-                        // Header info
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Add Subtask to: ${parentTask.title}",
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = BrandCyan
-                            )
-                            IconButton(
-                                onClick = { subtaskTargetTask = null },
-                                modifier = Modifier.size(24.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Close,
-                                    contentDescription = "Dismiss",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        }
-
-                        // Focus management
-                        val focusRequester = remember { FocusRequester() }
-                        LaunchedEffect(Unit) {
-                            focusRequester.requestFocus()
-                        }
-
-                        // Subtask Title input
-                        BasicTextField(
-                            value = newSubtaskTitle,
-                            onValueChange = { newSubtaskTitle = it },
-                            textStyle = TextStyle(
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            ),
-                            cursorBrush = SolidColor(BrandCyan),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .focusRequester(focusRequester),
-                            decorationBox = { innerTextField ->
-                                Box(modifier = Modifier.fillMaxWidth()) {
-                                    if (newSubtaskTitle.isEmpty()) {
-                                        Text(
-                                            text = "What subtask would you like to do?",
-                                            fontSize = 16.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                                        )
-                                    }
-                                    innerTextField()
-                                }
-                            }
-                        )
-
-                        val todayStr = remember { TrackWiseUtils.getTodayString() }
-                        val subtaskDateText = if (newSubtaskDueDate.isEmpty()) "Today" else {
-                            if (newSubtaskDueDate == todayStr) "Today" else newSubtaskDueDate
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                // Date Pill
-                                Surface(
-                                    onClick = { showSubtaskDatePicker = true },
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = BrandCyan.copy(alpha = 0.12f),
-                                    border = BorderStroke(1.dp, BrandCyan.copy(alpha = 0.3f))
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.CalendarToday,
-                                            contentDescription = "Select Subtask Date",
-                                            tint = BrandCyan,
-                                            modifier = Modifier.size(14.dp)
-                                        )
-                                        Text(
-                                            text = subtaskDateText,
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = BrandCyan
-                                        )
-                                    }
-                                }
-                            }
-
-                            // Circular Send/Add button on right
-                            Button(
-                                onClick = {
-                                    if (newSubtaskTitle.isNotBlank()) {
-                                        viewModel.addSubTask(
-                                            task = parentTask,
-                                            subTitle = newSubtaskTitle,
-                                            dueDate = if (newSubtaskDueDate.isBlank()) null else newSubtaskDueDate,
-                                            dueTime = null
-                                        )
-                                        subtaskTargetTask = null
-                                    }
-                                },
-                                colors = ButtonDefaults.buttonColors(containerColor = BrandCyan),
-                                enabled = newSubtaskTitle.isNotBlank(),
-                                shape = CircleShape,
-                                contentPadding = PaddingValues(0.dp),
-                                modifier = Modifier.size(40.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.Send,
-                                    contentDescription = "Save Subtask",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            CustomDatePickerSheet(
-                visible = showSubtaskDatePicker,
-                currentDate = if (newSubtaskDueDate.isEmpty()) parentTask.deadline else newSubtaskDueDate,
-                currentTime = if (newSubtaskDueTime.isEmpty()) null else newSubtaskDueTime,
-                currentReminder = "On the day",
-                currentRepeat = "none",
-                onDismiss = { showSubtaskDatePicker = false },
-                onConfirm = { date, time, _, _, _, _ ->
-                    newSubtaskDueDate = date
-                    newSubtaskDueTime = time ?: ""
-                    showSubtaskDatePicker = false
-                },
-                maxDateStr = parentTask.deadline
-            )
-        }
-
 
     }
 }
@@ -501,7 +306,16 @@ fun TaskSection(
                         TimePickerField(
                             timeStr = dueTime,
                             label = "Due Time (Optional)",
-                            onTimeSelected = { dueTime = it },
+                            onTimeSelected = {
+                                dueTime = it
+                                if (it.isNotBlank()) {
+                                    remindMe = true
+                                    reminderTime = it
+                                    if (reminderDate.isBlank()) {
+                                        reminderDate = deadline
+                                    }
+                                }
+                            },
                             modifier = Modifier.weight(1f),
                             tintColor = BrandViolet
                         )
@@ -1290,16 +1104,17 @@ fun TaskCard(
         }
     }
 
-        DropdownMenu(
+        AppThemedDropdownMenu(
             expanded = showLongPressMenu,
             onDismissRequest = { showLongPressMenu = false }
         ) {
             val pinnedTaskIds by viewModel.pinnedTaskIds.collectAsState()
             val isPinned = pinnedTaskIds.contains(task.id) || task.notes.contains("[PINNED]")
 
-            DropdownMenuItem(
-                text = { Text(if (isPinned) "Unpin Task" else "Pin to Top") },
-                leadingIcon = { Icon(Icons.Default.PushPin, contentDescription = null, tint = BrandAmber) },
+            AppThemedDropdownItem(
+                text = if (isPinned) "Unpin Task" else "Pin to Top",
+                leadingIcon = Icons.Default.PushPin,
+                leadingIconTint = BrandAmber,
                 onClick = {
                     showLongPressMenu = false
                     val isPinnedNotes = task.notes.contains("[PINNED]")
@@ -1312,26 +1127,29 @@ fun TaskCard(
                     viewModel.togglePinTask(task.id)
                 }
             )
-            DropdownMenuItem(
-                text = { Text("Edit Task") },
-                leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+            AppThemedDropdownItem(
+                text = "Edit Task",
+                leadingIcon = Icons.Default.Edit,
+                leadingIconTint = MaterialTheme.colorScheme.primary,
                 onClick = {
                     showLongPressMenu = false
                     viewModel.openEditTaskSheet(task)
                 }
             )
-            DropdownMenuItem(
-                text = { Text(if (task.completed) "Mark Incomplete" else "Mark Complete") },
-                leadingIcon = { Icon(if (task.completed) Icons.Default.Close else Icons.Default.Check, contentDescription = null, tint = BrandGreen) },
+            AppThemedDropdownItem(
+                text = if (task.completed) "Mark Incomplete" else "Mark Complete",
+                leadingIcon = if (task.completed) Icons.Default.Close else Icons.Default.Check,
+                leadingIconTint = BrandGreen,
                 onClick = {
                     showLongPressMenu = false
                     viewModel.toggleTaskCompletion(task)
                 }
             )
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f))
-            DropdownMenuItem(
-                text = { Text("Delete Task", color = MaterialTheme.colorScheme.error) },
-                leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+            AppThemedDropdownDivider()
+            AppThemedDropdownItem(
+                text = "Delete Task",
+                leadingIcon = Icons.Default.Delete,
+                isDestructive = true,
                 onClick = {
                     showLongPressMenu = false
                     showDeleteConfirm = true
@@ -2574,30 +2392,33 @@ fun HabitCard(
             )
         }
 
-        DropdownMenu(
+        AppThemedDropdownMenu(
             expanded = showLongPressMenu,
             onDismissRequest = { showLongPressMenu = false }
         ) {
-            DropdownMenuItem(
-                text = { Text("Edit Details") },
-                leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+            AppThemedDropdownItem(
+                text = "Edit Details",
+                leadingIcon = Icons.Default.Edit,
+                leadingIconTint = MaterialTheme.colorScheme.primary,
                 onClick = {
                     showLongPressMenu = false
                     viewModel.setHabitToEdit(habit)
                 }
             )
-            DropdownMenuItem(
-                text = { Text(if (pauseInfo != null) "Edit Pause" else "Pause Habit") },
-                leadingIcon = { Icon(Icons.Default.PauseCircleOutline, contentDescription = null, tint = BrandViolet) },
+            AppThemedDropdownItem(
+                text = if (pauseInfo != null) "Edit Pause" else "Pause Habit",
+                leadingIcon = Icons.Default.PauseCircleOutline,
+                leadingIconTint = BrandViolet,
                 onClick = {
                     showLongPressMenu = false
                     showPauseDialog = true
                 }
             )
             if (pauseInfo != null) {
-                DropdownMenuItem(
-                    text = { Text("Resume Habit", color = BrandGreen, fontWeight = FontWeight.SemiBold) },
-                    leadingIcon = { Icon(Icons.Default.PlayArrow, contentDescription = null, tint = BrandGreen) },
+                AppThemedDropdownItem(
+                    text = "Resume Habit",
+                    leadingIcon = Icons.Default.PlayArrow,
+                    leadingIconTint = BrandGreen,
                     onClick = {
                         showLongPressMenu = false
                         viewModel.resumeHabit(habit)
@@ -2605,9 +2426,10 @@ fun HabitCard(
                     }
                 )
             }
-            DropdownMenuItem(
-                text = { Text(if (isPinned) "Unpin from Top" else "Pin to Top") },
-                leadingIcon = { Icon(Icons.Default.PushPin, contentDescription = null, tint = BrandAmber) },
+            AppThemedDropdownItem(
+                text = if (isPinned) "Unpin from Top" else "Pin to Top",
+                leadingIcon = Icons.Default.PushPin,
+                leadingIconTint = BrandAmber,
                 onClick = {
                     viewModel.togglePinHabit(habit.id)
                     val newNotes = if (habit.notes.contains("[PINNED]")) {
@@ -2619,9 +2441,11 @@ fun HabitCard(
                     showLongPressMenu = false
                 }
             )
-            DropdownMenuItem(
-                text = { Text("Delete Habit", color = MaterialTheme.colorScheme.error) },
-                leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+            AppThemedDropdownDivider()
+            AppThemedDropdownItem(
+                text = "Delete Habit",
+                leadingIcon = Icons.Default.Delete,
+                isDestructive = true,
                 onClick = {
                     showLongPressMenu = false
                     showDeleteConfirm = true
@@ -2715,6 +2539,13 @@ fun WishlistSection(viewModel: TrackWiseViewModel) {
     val items by viewModel.allWishlist.collectAsState()
     val pinnedWishlistIds by viewModel.pinnedWishlistIds.collectAsState()
     var showForm by remember { mutableStateOf(false) }
+    val triggerAddWishlist by viewModel.triggerAddWishlist.collectAsState()
+    LaunchedEffect(triggerAddWishlist) {
+        if (triggerAddWishlist) {
+            showForm = true
+            viewModel.consumeAddWishlist()
+        }
+    }
     var editingWishItem by remember { mutableStateOf<com.example.data.WishItemEntity?>(null) }
 
     var showLongPressMenuForWish by remember { mutableStateOf<com.example.data.WishItemEntity?>(null) }
@@ -3162,33 +2993,37 @@ fun WishlistSection(viewModel: TrackWiseViewModel) {
                     }
                 }
 
-            DropdownMenu(
+            AppThemedDropdownMenu(
                 expanded = showLongPressMenuForWish?.id == item.id,
                 onDismissRequest = { showLongPressMenuForWish = null }
             ) {
-                DropdownMenuItem(
-                    text = { Text("Edit Details") },
+                AppThemedDropdownItem(
+                    text = "Edit Details",
+                    leadingIcon = Icons.Default.Edit,
+                    leadingIconTint = MaterialTheme.colorScheme.primary,
                     onClick = {
                         showLongPressMenuForWish = null
                         editingWishItem = item
-                    },
-                    leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) }
+                    }
                 )
-                DropdownMenuItem(
-                    text = { Text(if (isPinned) "Unpin from Top" else "Pin to Top") },
+                AppThemedDropdownItem(
+                    text = if (isPinned) "Unpin from Top" else "Pin to Top",
+                    leadingIcon = Icons.Default.PushPin,
+                    leadingIconTint = BrandAmber,
                     onClick = {
                         viewModel.togglePinWishlist(item.id)
                         showLongPressMenuForWish = null
-                    },
-                    leadingIcon = { Icon(Icons.Default.PushPin, contentDescription = null) }
+                    }
                 )
-                DropdownMenuItem(
-                    text = { Text("Delete Wishlist Item", color = MaterialTheme.colorScheme.error) },
+                AppThemedDropdownDivider()
+                AppThemedDropdownItem(
+                    text = "Delete Wishlist Item",
+                    leadingIcon = Icons.Default.Delete,
+                    isDestructive = true,
                     onClick = {
                         showDeleteConfirmForWish = item
                         showLongPressMenuForWish = null
-                    },
-                    leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) }
+                    }
                 )
             }
         }
@@ -3525,7 +3360,8 @@ fun BirthdaySection(viewModel: TrackWiseViewModel) {
                         customFontStyle = entity.customFontStyle,
                         reminderOptions = entity.reminderOptions,
                         repeatPattern = entity.repeatPattern,
-                        countingMode = entity.countingMode
+                        countingMode = entity.countingMode,
+                        customIcon = entity.customIcon
                     )
                 }
                 showAddOccasionDialog = false
@@ -4332,13 +4168,8 @@ fun BirthdaySection(viewModel: TrackWiseViewModel) {
                             "Holiday" -> BrandAmber
                             else -> MaterialTheme.colorScheme.secondary
                         }
-                        val occasionIcon = when (bdayType) {
-                            "Marriage Anniversary" -> Icons.Default.Favorite
-                            "Death Anniversary" -> Icons.Default.LocalFlorist
-                            "Countdown" -> Icons.Default.HourglassEmpty
-                            "Holiday" -> Icons.Default.Star
-                            else -> Icons.Default.Cake
-                        }
+                        val tileAccent = resolveOccasionAccentColor(bday, catColor)
+                        val tileIconKey = resolveOccasionIconKey(bday)
 
                         Box(modifier = Modifier.fillMaxWidth()) {
                             Card(
@@ -4359,8 +4190,20 @@ fun BirthdaySection(viewModel: TrackWiseViewModel) {
                                     modifier = Modifier.padding(16.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(occasionIcon, contentDescription = null, tint = catColor, modifier = Modifier.size(24.dp))
-                                    
+                                    Box(
+                                        modifier = Modifier
+                                            .size(40.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(tileAccent.copy(alpha = 0.14f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        HabitIconView(
+                                            icon = tileIconKey,
+                                            tint = tileAccent,
+                                            size = 22.dp
+                                        )
+                                    }
+
                                     Spacer(modifier = Modifier.width(12.dp))
 
                                     Column(
@@ -4479,30 +4322,34 @@ fun BirthdaySection(viewModel: TrackWiseViewModel) {
                             }
                         }
 
-                        DropdownMenu(
+                        AppThemedDropdownMenu(
                             expanded = showLongPressMenuForBday?.id == bday.id,
                             onDismissRequest = { showLongPressMenuForBday = null }
                         ) {
-                            DropdownMenuItem(
-                                text = { Text("Edit Details") },
-                                leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                            AppThemedDropdownItem(
+                                text = "Edit Details",
+                                leadingIcon = Icons.Default.Edit,
+                                leadingIconTint = MaterialTheme.colorScheme.primary,
                                 onClick = {
                                     val currentBday = bday
                                     showLongPressMenuForBday = null
                                     editingBirthday = currentBday
                                 }
                             )
-                            DropdownMenuItem(
-                                text = { Text(if (bday.isPinned) "Unpin from Top" else "Pin to Top") },
-                                leadingIcon = { Icon(Icons.Default.PushPin, contentDescription = null, tint = BrandAmber) },
+                            AppThemedDropdownItem(
+                                text = if (bday.isPinned) "Unpin from Top" else "Pin to Top",
+                                leadingIcon = Icons.Default.PushPin,
+                                leadingIconTint = BrandAmber,
                                 onClick = {
                                     viewModel.togglePinBirthday(bday.id)
                                     showLongPressMenuForBday = null
                                 }
                             )
-                            DropdownMenuItem(
-                                text = { Text("Delete Occasion", color = MaterialTheme.colorScheme.error) },
-                                leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                            AppThemedDropdownDivider()
+                            AppThemedDropdownItem(
+                                text = "Delete Occasion",
+                                leadingIcon = Icons.Default.Delete,
+                                isDestructive = true,
                                 onClick = {
                                     showDeleteConfirmForBday = bday
                                     showLongPressMenuForBday = null
@@ -4632,34 +4479,38 @@ fun BirthdaySection(viewModel: TrackWiseViewModel) {
                                         tint = adaptiveTextColor
                                     )
                                 }
-                                DropdownMenu(
+                                AppThemedDropdownMenu(
                                     expanded = showMenu,
                                     onDismissRequest = { showMenu = false }
                                 ) {
-                                    DropdownMenuItem(
-                                        text = { Text("Edit") },
-                                        leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
+                                    AppThemedDropdownItem(
+                                        text = "Edit Occasion",
+                                        leadingIcon = Icons.Default.Edit,
+                                        leadingIconTint = MaterialTheme.colorScheme.primary,
                                         onClick = {
                                             showMenu = false
                                             editingBirthday = activeBday
                                             detailedBirthday = null
                                         }
                                     )
-                                    DropdownMenuItem(
-                                        text = { Text("Delete") },
-                                        leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = BrandRose) },
-                                        onClick = {
-                                            showMenu = false
-                                            showDeleteConfirmForBday = activeBday
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text(if (activeBday.isPinned) "Unpin from Top" else "Pin to Top") },
-                                        leadingIcon = { Icon(Icons.Default.PushPin, contentDescription = null, tint = BrandAmber) },
+                                    AppThemedDropdownItem(
+                                        text = if (activeBday.isPinned) "Unpin from Top" else "Pin to Top",
+                                        leadingIcon = Icons.Default.PushPin,
+                                        leadingIconTint = BrandAmber,
                                         onClick = {
                                             showMenu = false
                                             val updated = activeBday.copy(isPinned = !activeBday.isPinned)
                                             viewModel.updateBirthday(updated)
+                                        }
+                                    )
+                                    AppThemedDropdownDivider()
+                                    AppThemedDropdownItem(
+                                        text = "Delete Occasion",
+                                        leadingIcon = Icons.Default.Delete,
+                                        isDestructive = true,
+                                        onClick = {
+                                            showMenu = false
+                                            showDeleteConfirmForBday = activeBday
                                         }
                                     )
                                 }
@@ -4680,6 +4531,24 @@ fun BirthdaySection(viewModel: TrackWiseViewModel) {
                             } else {
                                 Color.White
                             }
+
+                            // Selected Occasion Icon Emblem
+                            Box(
+                                modifier = Modifier
+                                    .size(64.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.18f))
+                                    .border(1.5.dp, Color.White.copy(alpha = 0.35f), CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                HabitIconView(
+                                    icon = resolveOccasionIconKey(activeBday),
+                                    tint = adaptiveTextColor,
+                                    size = 34.dp
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(14.dp))
 
                             // Occasion Name
                             Text(
@@ -5013,7 +4882,7 @@ fun CompactTextField(
             ),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(44.dp)
+                .heightIn(min = 44.dp)
                 .background(
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
                     shape = RoundedCornerShape(12.dp)
@@ -5176,6 +5045,13 @@ fun GrocerySection(viewModel: TrackWiseViewModel) {
     }
 
     var showForm by remember { mutableStateOf(false) }
+    val triggerAddGrocery by viewModel.triggerAddGrocery.collectAsState()
+    LaunchedEffect(triggerAddGrocery) {
+        if (triggerAddGrocery) {
+            showForm = true
+            viewModel.consumeAddGrocery()
+        }
+    }
     var name by remember { mutableStateOf("") }
     var quantity by remember { mutableStateOf("") }
     var category by remember { mutableStateOf("Produce") }
@@ -5255,7 +5131,7 @@ fun GrocerySection(viewModel: TrackWiseViewModel) {
                     ),
                     shape = RoundedCornerShape(10.dp),
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                    modifier = Modifier.defaultMinSize(minWidth = 1.dp).height(34.dp)
+                    modifier = Modifier.defaultMinSize(minWidth = 1.dp, minHeight = 34.dp)
                 ) {
                     Icon(
                         imageVector = if (showForm) Icons.Default.Close else Icons.Default.Add,
@@ -5464,23 +5340,25 @@ fun GrocerySection(viewModel: TrackWiseViewModel) {
                                     .clickable { expanded = !expanded }
                             )
                             
-                            DropdownMenu(
-                                expanded = expanded,
-                                onDismissRequest = { expanded = false },
-                                modifier = Modifier
-                                    .fillMaxWidth(0.85f)
-                                    .background(MaterialTheme.colorScheme.surface)
-                             ) {
-                                categories.forEach { cat ->
-                                    DropdownMenuItem(
-                                        text = { Text(cat, fontSize = 13.sp) },
-                                        onClick = {
-                                            category = cat
-                                            expanded = false
-                                        }
+                            AppThemedSelectorSheet(
+                                visible = expanded,
+                                title = "Grocery Category",
+                                subtitle = "Group items neatly by aisle",
+                                headerIcon = AppSectionIcons.Grocery,
+                                headerIconTint = BrandGreen,
+                                options = categories.map { cat ->
+                                    AppDropdownOption(
+                                        value = cat,
+                                        label = cat,
+                                        icon = AppSectionIcons.Grocery,
+                                        iconTint = BrandGreen
                                     )
-                                }
-                            }
+                                },
+                                selectedValue = category,
+                                onSelect = { category = it },
+                                onDismiss = { expanded = false },
+                                searchPlaceholder = "Search grocery aisles..."
+                            )
                         }
                     }
 
@@ -5513,7 +5391,7 @@ fun GrocerySection(viewModel: TrackWiseViewModel) {
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(44.dp)
+                            .heightIn(min = 44.dp)
                     ) {
                         Text("Add to Checklist", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                     }
@@ -5742,33 +5620,37 @@ fun GrocerySection(viewModel: TrackWiseViewModel) {
                             )
                         }
 
-                        DropdownMenu(
+                        AppThemedDropdownMenu(
                             expanded = showLongPressMenuForGrocery?.id == item.id,
                             onDismissRequest = { showLongPressMenuForGrocery = null }
                         ) {
-                            DropdownMenuItem(
-                                text = { Text("Edit Details") },
+                            AppThemedDropdownItem(
+                                text = "Edit Details",
+                                leadingIcon = Icons.Default.Edit,
+                                leadingIconTint = MaterialTheme.colorScheme.primary,
                                 onClick = {
                                     showLongPressMenuForGrocery = null
                                     editingGroceryItem = item
-                                },
-                                leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) }
+                                }
                             )
-                            DropdownMenuItem(
-                                text = { Text(if (isPinned) "Unpin from Top" else "Pin to Top") },
+                            AppThemedDropdownItem(
+                                text = if (isPinned) "Unpin from Top" else "Pin to Top",
+                                leadingIcon = Icons.Default.PushPin,
+                                leadingIconTint = BrandAmber,
                                 onClick = {
                                     viewModel.togglePinGrocery(item.id)
                                     showLongPressMenuForGrocery = null
-                                },
-                                leadingIcon = { Icon(Icons.Default.PushPin, contentDescription = null) }
+                                }
                             )
-                            DropdownMenuItem(
-                                text = { Text("Delete Item", color = MaterialTheme.colorScheme.error) },
+                            AppThemedDropdownDivider()
+                            AppThemedDropdownItem(
+                                text = "Delete Item",
+                                leadingIcon = Icons.Default.Delete,
+                                isDestructive = true,
                                 onClick = {
                                     showDeleteConfirmForGrocery = item
                                     showLongPressMenuForGrocery = null
-                                },
-                                leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) }
+                                }
                             )
                         }
                     }
@@ -5872,45 +5754,29 @@ fun RecurrenceSelector(
         )
 
         Box(modifier = Modifier.fillMaxWidth()) {
-            OutlinedButton(
-                onClick = { repeatDropdownExpanded = true },
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(10.dp),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = themeColor),
-                border = BorderStroke(1.dp, themeColor.copy(alpha = 0.5f))
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(currentLabel, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    Icon(
-                        imageVector = if (repeatDropdownExpanded) Icons.Default.ArrowDropUp else Icons.Default.ArrowDropDown,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
+            AppDropdownTriggerField(
+                valueText = currentLabel,
+                expanded = repeatDropdownExpanded,
+                leadingIcon = Icons.Default.Repeat,
+                leadingIconTint = themeColor,
+                compact = true,
+                onClick = { repeatDropdownExpanded = true }
+            )
 
-            DropdownMenu(
+            AppThemedOptionsMenu(
                 expanded = repeatDropdownExpanded,
                 onDismissRequest = { repeatDropdownExpanded = false },
-                modifier = Modifier
-                    .widthIn(min = 200.dp, max = 300.dp)
-                    .background(MaterialTheme.colorScheme.surface)
-                    .border(1.dp, themeColor.copy(alpha = 0.2f), RoundedCornerShape(12.dp))
-            ) {
-                repeatOptions.forEach { (optionType, label) ->
-                    DropdownMenuItem(
-                        text = { Text(label, fontSize = 13.sp) },
-                        onClick = {
-                            onRepeatTypeChange(optionType)
-                            repeatDropdownExpanded = false
-                        }
-                    )
-                }
-            }
+                options = listOf(
+                    AppDropdownOption("none", "No Repeat", subtitle = "One-time schedule", icon = Icons.Default.Event, iconTint = MaterialTheme.colorScheme.onSurfaceVariant),
+                    AppDropdownOption("daily", "Daily", subtitle = "Repeats every day", icon = Icons.Default.Today, iconTint = themeColor),
+                    AppDropdownOption("weekly", "Weekly", subtitle = "Repeats once a week", icon = AppSectionIcons.Calendar, iconTint = BrandPink),
+                    AppDropdownOption("monthly", "Monthly", subtitle = "Repeats once a month", icon = Icons.Default.CalendarMonth, iconTint = BrandCyan),
+                    AppDropdownOption("yearly", "Yearly", subtitle = "Annual recurrence", icon = AppSectionIcons.Countdown, iconTint = BrandOrange),
+                    AppDropdownOption("custom", "Custom...", subtitle = "Every N days, weeks, months, or years", icon = Icons.Default.Tune, iconTint = BrandGreen)
+                ),
+                selectedValue = repeatType,
+                onSelect = { onRepeatTypeChange(it) }
+            )
         }
 
         if (repeatType == "custom") {
@@ -5942,45 +5808,26 @@ fun RecurrenceSelector(
                             shape = RoundedCornerShape(8.dp)
                         )
 
-                        Box(modifier = Modifier.weight(1.2f)) {
-                            OutlinedButton(
-                                onClick = { unitDropdownExpanded = true },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 8.dp),
-                                shape = RoundedCornerShape(8.dp),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(customRepeatUnit.replaceFirstChar { it.uppercase() }, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
-                                    Icon(
-                                        imageVector = Icons.Default.ArrowDropDown,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
+                        Box(modifier = Modifier.weight(1.2f).padding(top = 8.dp)) {
+                            AppDropdownTriggerField(
+                                valueText = customRepeatUnit.replaceFirstChar { it.uppercase() },
+                                expanded = unitDropdownExpanded,
+                                compact = true,
+                                onClick = { unitDropdownExpanded = true }
+                            )
 
-                            DropdownMenu(
+                            AppThemedOptionsMenu(
                                 expanded = unitDropdownExpanded,
                                 onDismissRequest = { unitDropdownExpanded = false },
-                                modifier = Modifier.background(MaterialTheme.colorScheme.surface)
-                            ) {
-                                listOf("days", "weeks", "months", "years").forEach { unit ->
-                                    DropdownMenuItem(
-                                        text = { Text(unit.replaceFirstChar { it.uppercase() }, fontSize = 13.sp) },
-                                        onClick = {
-                                            onCustomRepeatUnitChange(unit)
-                                            unitDropdownExpanded = false
-                                        }
-                                    )
-                                }
-                            }
+                                options = listOf(
+                                    AppDropdownOption("days", "Days", icon = Icons.Default.Today, iconTint = themeColor),
+                                    AppDropdownOption("weeks", "Weeks", icon = AppSectionIcons.Calendar, iconTint = BrandPink),
+                                    AppDropdownOption("months", "Months", icon = Icons.Default.CalendarMonth, iconTint = BrandCyan),
+                                    AppDropdownOption("years", "Years", icon = AppSectionIcons.Countdown, iconTint = BrandOrange)
+                                ),
+                                selectedValue = customRepeatUnit,
+                                onSelect = { onCustomRepeatUnitChange(it) }
+                            )
                         }
                     }
 
@@ -6184,7 +6031,7 @@ fun DatePickerField(
             color = MaterialTheme.colorScheme.surface,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(44.dp)
+                .heightIn(min = 44.dp)
                 .clickable { datePickerDialog.show() }
         ) {
             Row(
@@ -6285,7 +6132,7 @@ fun TimePickerField(
             color = MaterialTheme.colorScheme.surface,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(44.dp)
+                .heightIn(min = 44.dp)
                 .clickable { timePickerDialog.show() }
         ) {
             Row(
@@ -6351,7 +6198,7 @@ fun CompactOutlinedTextField(
         colors = colors,
         textStyle = LocalTextStyle.current.copy(fontSize = 13.sp),
         shape = RoundedCornerShape(12.dp),
-        modifier = modifier.height(48.dp)
+        modifier = modifier.heightIn(min = 48.dp)
     )
 }
 

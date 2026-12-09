@@ -1,7 +1,17 @@
 <resources>
     <string name="app_name">TrackWise</string>
-    <string name="widget_overview_label">TrackWise Daily Overview &amp; Habits Hub</string>
-    <string name="widget_overview_description">Today\'s complete dashboard with upcoming occasions, active habits, pending tasks, net balance, hydration, and Islamic calendar info.</string>
-    <string name="widget_analytics_label">TrackWise Interactive Progress Analytics</string>
-    <string name="widget_analytics_description">Live interactive charts and 7-day progress breakdown for habits, tasks, finances, health, and breaker defenses with tab controls.</string>
+    <string name="widget_overview_label">TrackWise Daily Overview Hub</string>
+    <string name="widget_overview_description">Modern theme-synced daily hub with visual Tasks, Habits, and Water progress rings, next priority &amp; occasion cards, net balance, and quick-add buttons.</string>
+    <string name="widget_analytics_label">TrackWise Analytics Charts</string>
+    <string name="widget_analytics_description">Interactive charts across Finance, Stocks, Tasks, Habits, Health, and Focus with live tab switching right on your Home Screen.</string>
+    <string name="widget_checklist_label">TrackWise Tasks &amp; Habits Checklist</string>
+    <string name="widget_checklist_description">Check off today\'s tasks and habits directly from your Home Screen with All, Tasks, and Habits filters plus instant quick-add buttons.</string>
+    <string name="widget_hydration_label">TrackWise Hydration &amp; Medicine</string>
+    <string name="widget_hydration_description">Log water glasses in one tap with a live progress ring, mark due medicine doses taken, and view daily sleep &amp; movement stats.</string>
+    <string name="widget_finance_label">TrackWise Finance &amp; Stock P&amp;L</string>
+    <string name="widget_finance_description">Track monthly net cash flow with an income-expense-savings bar alongside Stock Market realized P&amp;L, open holdings, and T+1/T+2 alerts.</string>
+    <string name="widget_occasions_notes_label">TrackWise Occasions &amp; Notes</string>
+    <string name="widget_occasions_notes_description">Glanceable birthday and event countdown badges paired with pinned and recent notes plus direct + Event and + Note shortcuts.</string>
+    <string name="widget_tasbih_focus_label">TrackWise Tasbih &amp; Focus Hub</string>
+    <string name="widget_tasbih_focus_description">Tap Tasbih beads directly on your Home Screen, switch saved Zikars, track today\'s deep-work focus minutes, and launch the Focus Timer in one tap.</string>
 </resources>

@@ -133,7 +133,7 @@ fun TaskFoldersScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 8.dp)
-                            .height(42.dp),
+                            .heightIn(min = 42.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = BrandCyan.copy(alpha = 0.12f),
                             contentColor = BrandCyan
@@ -236,7 +236,7 @@ fun TaskFoldersScreen(
                                         ),
                                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                         shape = RoundedCornerShape(8.dp),
-                                        modifier = Modifier.height(32.dp)
+                                        modifier = Modifier.heightIn(min = 32.dp)
                                     ) {
                                         Icon(
                                             imageVector = if (isExpanded) Icons.Default.Check else Icons.Default.Assignment,
@@ -260,22 +260,18 @@ fun TaskFoldersScreen(
                                                 modifier = Modifier.size(18.dp)
                                             )
                                         }
-                                        DropdownMenu(
+                                        AppThemedDropdownMenu(
                                             expanded = showFolderMenu,
                                             onDismissRequest = { showFolderMenu = false }
                                         ) {
-                                            DropdownMenuItem(
-                                                text = { Text("Delete Permanently", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold) },
+                                            AppThemedDropdownItem(
+                                                text = "Delete Permanently",
+                                                subtitle = "Remove this folder",
+                                                leadingIcon = Icons.Default.Delete,
+                                                isDestructive = true,
                                                 onClick = {
                                                     showFolderMenu = false
                                                     folderToDelete = folder
-                                                },
-                                                leadingIcon = {
-                                                    Icon(
-                                                        imageVector = Icons.Default.Delete,
-                                                        contentDescription = null,
-                                                        tint = MaterialTheme.colorScheme.error
-                                                    )
                                                 }
                                             )
                                         }
@@ -651,7 +647,7 @@ fun HashtagsScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 8.dp)
-                            .height(42.dp),
+                            .heightIn(min = 42.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = BrandOrange.copy(alpha = 0.12f),
                             contentColor = BrandOrange
@@ -761,7 +757,7 @@ fun HashtagsScreen(
                                         ),
                                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                         shape = RoundedCornerShape(8.dp),
-                                        modifier = Modifier.height(32.dp)
+                                        modifier = Modifier.heightIn(min = 32.dp)
                                     ) {
                                         Icon(
                                             imageVector = if (isExpanded) Icons.Default.Check else Icons.Default.Assignment,
@@ -785,22 +781,18 @@ fun HashtagsScreen(
                                                 modifier = Modifier.size(18.dp)
                                             )
                                         }
-                                        DropdownMenu(
+                                        AppThemedDropdownMenu(
                                             expanded = showTagMenu,
                                             onDismissRequest = { showTagMenu = false }
                                         ) {
-                                            DropdownMenuItem(
-                                                text = { Text("Delete Permanently", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold) },
+                                            AppThemedDropdownItem(
+                                                text = "Delete Permanently",
+                                                subtitle = "Remove this tag",
+                                                leadingIcon = Icons.Default.Delete,
+                                                isDestructive = true,
                                                 onClick = {
                                                     showTagMenu = false
                                                     tagToDelete = tag
-                                                },
-                                                leadingIcon = {
-                                                    Icon(
-                                                        imageVector = Icons.Default.Delete,
-                                                        contentDescription = null,
-                                                        tint = MaterialTheme.colorScheme.error
-                                                    )
                                                 }
                                             )
                                         }
@@ -1098,8 +1090,9 @@ fun HashtagDetailView(
                 .background(MaterialTheme.colorScheme.background)
         ) {
             // SEPARATE TABS FOR TASKS AND HABITS
-            TabRow(
+            ScrollableTabRow(
                 selectedTabIndex = selectedTab,
+                edgePadding = 12.dp,
                 containerColor = MaterialTheme.colorScheme.surface,
                 contentColor = BrandViolet
             ) {
@@ -1387,8 +1380,9 @@ fun FolderDetailView(
                 .background(MaterialTheme.colorScheme.background)
         ) {
             // SEPARATE TABS FOR TASKS AND HABITS
-            TabRow(
+            ScrollableTabRow(
                 selectedTabIndex = selectedTab,
+                edgePadding = 12.dp,
                 containerColor = MaterialTheme.colorScheme.surface,
                 contentColor = BrandViolet
             ) {

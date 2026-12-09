@@ -113,7 +113,8 @@ data class BirthdayEntity(
     val customFontStyle: String? = null,
     val reminderOptions: String? = null,
     val repeatPattern: String? = null,
-    val countingMode: String? = null
+    val countingMode: String? = null,
+    val customIcon: String? = null
 )
 
 @Entity(tableName = "wishlist")

@@ -54,6 +54,7 @@ fun HealthScreen(
     val currentTab = remember(activeSubTab, availableTabs) {
         availableTabs.find { it.index == activeSubTab } ?: HealthTab.OVERVIEW
     }
+    val hydrationConfig by viewModel.hydrationReminderConfig.collectAsState()
 
     LaunchedEffect(availableTabs, activeSubTab) {
         if (availableTabs.none { it.index == activeSubTab }) {
@@ -223,7 +224,14 @@ fun HealthScreen(
                                 onAdjustWater = { delta -> viewModel.adjustWaterLog(delta) },
                                 onToggleMedicine = { rem, dateStr -> viewModel.toggleTabletTaken(rem, dateStr) },
                                 onOpenSheet = { req -> activeSheet = req },
-                                onJumpToTab = { tab -> viewModel.setHealthSubTab(tab.index) }
+                                onJumpToTab = { tab -> viewModel.setHealthSubTab(tab.index) },
+                                hydrationConfig = hydrationConfig,
+                                onUpdateHydrationReminder = { enabled, intervalMins ->
+                                    viewModel.updateHydrationReminderConfig(
+                                        enabled = enabled,
+                                        intervalMinutes = intervalMins
+                                    )
+                                }
                             )
                         }
                     }
@@ -325,45 +333,56 @@ fun HealthScreen(
                                         Spacer(modifier = Modifier.width(4.dp))
                                         Text("Log", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                     }
-                                    DropdownMenu(
+                                    AppThemedDropdownMenu(
                                         expanded = showQuickLogMenu,
-                                        onDismissRequest = { showQuickLogMenu = false }
+                                        onDismissRequest = { showQuickLogMenu = false },
+                                        minWidth = 232.dp
                                     ) {
-                                        DropdownMenuItem(
-                                            text = { Text("Water (+1 Glass)") },
-                                            leadingIcon = { Icon(Icons.Default.WaterDrop, contentDescription = null, tint = BrandCyan) },
+                                        AppThemedDropdownItem(
+                                            text = "Water (+1 Glass)",
+                                            subtitle = "Quick hydration log",
+                                            leadingIcon = AppSectionIcons.Hydration,
+                                            leadingIconTint = BrandCyan,
                                             onClick = {
                                                 showQuickLogMenu = false
                                                 viewModel.adjustWaterLog(1)
                                             }
                                         )
-                                        DropdownMenuItem(
-                                            text = { Text("Log Sleep") },
-                                            leadingIcon = { Icon(Icons.Default.Bedtime, contentDescription = null, tint = BrandIndigo) },
+                                        AppThemedDropdownItem(
+                                            text = "Log Sleep",
+                                            subtitle = "Duration & sleep quality",
+                                            leadingIcon = AppSectionIcons.HealthSleep,
+                                            leadingIconTint = BrandIndigo,
                                             onClick = {
                                                 showQuickLogMenu = false
                                                 activeSheet = HealthSheetRequest.Sleep()
                                             }
                                         )
-                                        DropdownMenuItem(
-                                            text = { Text("Log Workout") },
-                                            leadingIcon = { Icon(Icons.Default.DirectionsRun, contentDescription = null, tint = BrandOrange) },
+                                        AppThemedDropdownItem(
+                                            text = "Log Workout",
+                                            subtitle = "Activity & calories burned",
+                                            leadingIcon = AppSectionIcons.HealthExercise,
+                                            leadingIconTint = BrandOrange,
                                             onClick = {
                                                 showQuickLogMenu = false
                                                 activeSheet = HealthSheetRequest.Exercise()
                                             }
                                         )
-                                        DropdownMenuItem(
-                                            text = { Text("Log Weight") },
-                                            leadingIcon = { Icon(Icons.Default.MonitorWeight, contentDescription = null, tint = BrandViolet) },
+                                        AppThemedDropdownItem(
+                                            text = "Log Weight",
+                                            subtitle = "Body mass & trend",
+                                            leadingIcon = AppSectionIcons.HealthWeight,
+                                            leadingIconTint = BrandViolet,
                                             onClick = {
                                                 showQuickLogMenu = false
                                                 activeSheet = HealthSheetRequest.Weight()
                                             }
                                         )
-                                        DropdownMenuItem(
-                                            text = { Text("Log Vital (BP / Sugar / Waist)") },
-                                            leadingIcon = { Icon(Icons.Default.MonitorHeart, contentDescription = null, tint = BrandRose) },
+                                        AppThemedDropdownItem(
+                                            text = "Log Vital",
+                                            subtitle = "BP, Blood Sugar, or Waist",
+                                            leadingIcon = AppSectionIcons.HealthVitals,
+                                            leadingIconTint = BrandRose,
                                             onClick = {
                                                 showQuickLogMenu = false
                                                 activeSheet = HealthSheetRequest.Vital()

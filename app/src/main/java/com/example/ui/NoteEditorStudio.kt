@@ -533,83 +533,90 @@ fun NoteEditorScreen(
                                         tint = MaterialTheme.colorScheme.onSurface
                                     )
                                 }
-                                DropdownMenu(
+                                AppThemedDropdownMenu(
                                     expanded = showMenu,
-                                    onDismissRequest = { showMenu = false }
+                                    onDismissRequest = { showMenu = false },
+                                    minWidth = 220.dp
                                 ) {
-                                    DropdownMenuItem(
-                                        text = { Text(if (isPinned) "Unpin Note" else "Pin Note") },
+                                    AppThemedDropdownItem(
+                                        text = if (isPinned) "Unpin Note" else "Pin Note",
+                                        leadingIcon = Icons.Default.PushPin,
+                                        leadingIconTint = BrandAmber,
                                         onClick = {
                                             isPinned = !isPinned
                                             hasDirtyChanges = true
                                             showMenu = false
-                                        },
-                                        leadingIcon = { Icon(Icons.Default.PushPin, contentDescription = null) }
+                                        }
                                     )
-                                    DropdownMenuItem(
-                                        text = { Text("Find & Replace") },
+                                    AppThemedDropdownItem(
+                                        text = "Find & Replace",
+                                        leadingIcon = Icons.Default.FindInPage,
+                                        leadingIconTint = MaterialTheme.colorScheme.primary,
                                         onClick = {
                                             showFindBar = true
                                             isReadPreviewMode = false
                                             showMenu = false
-                                        },
-                                        leadingIcon = { Icon(Icons.Default.FindInPage, contentDescription = null) }
+                                        }
                                     )
-                                    DropdownMenuItem(
-                                        text = { Text("Insert Template") },
+                                    AppThemedDropdownItem(
+                                        text = "Insert Template",
+                                        leadingIcon = Icons.Default.AutoAwesome,
+                                        leadingIconTint = BrandViolet,
                                         onClick = {
                                             showTemplateSheet = true
                                             showMenu = false
-                                        },
-                                        leadingIcon = { Icon(Icons.Default.AutoAwesome, contentDescription = null) }
+                                        }
                                     )
                                     if (notebooks.size > 1) {
-                                        DropdownMenuItem(
-                                            text = { Text("Move to Notebook") },
+                                        AppThemedDropdownItem(
+                                            text = "Move to Notebook",
+                                            leadingIcon = Icons.AutoMirrored.Default.DriveFileMove,
+                                            leadingIconTint = BrandCyan,
                                             onClick = {
                                                 showMoveSheet = true
                                                 showMenu = false
-                                            },
-                                            leadingIcon = { Icon(Icons.AutoMirrored.Default.DriveFileMove, contentDescription = null) }
+                                            }
                                         )
                                     }
-                                    DropdownMenuItem(
-                                        text = { Text("Duplicate Note") },
+                                    AppThemedDropdownItem(
+                                        text = "Duplicate Note",
+                                        leadingIcon = Icons.Default.ContentCopy,
+                                        leadingIconTint = BrandIndigo,
                                         onClick = {
                                             onDuplicate(buildCurrentNote())
                                             feedbackBanner = "Note duplicated"
                                             showMenu = false
-                                        },
-                                        leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null) }
+                                        }
                                     )
-                                    HorizontalDivider()
-                                    DropdownMenuItem(
-                                        text = { Text("Copy Clean Text") },
+                                    AppThemedDropdownDivider()
+                                    AppThemedDropdownItem(
+                                        text = "Copy Clean Text",
+                                        leadingIcon = Icons.Default.Assignment,
+                                        leadingIconTint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         onClick = {
                                             val clean = convertNoteToCleanPlainText(title, contentValue.text)
                                             clipboardManager.setText(AnnotatedString(clean))
                                             feedbackBanner = "Copied clean text to clipboard"
                                             showMenu = false
-                                        },
-                                        leadingIcon = { Icon(Icons.Default.Assignment, contentDescription = null) }
+                                        }
                                     )
-                                    DropdownMenuItem(
-                                        text = { Text("Share Note") },
+                                    AppThemedDropdownItem(
+                                        text = "Share Note",
+                                        leadingIcon = Icons.Default.Share,
+                                        leadingIconTint = BrandGreen,
                                         onClick = {
                                             showMenu = false
                                             shareNoteAsCleanText(context, title, contentValue.text)
-                                        },
-                                        leadingIcon = { Icon(Icons.Default.Share, contentDescription = null) }
+                                        }
                                     )
-                                    HorizontalDivider()
-                                    DropdownMenuItem(
-                                        text = { Text("Delete Note", color = MaterialTheme.colorScheme.error) },
+                                    AppThemedDropdownDivider()
+                                    AppThemedDropdownItem(
+                                        text = "Delete Note",
+                                        leadingIcon = Icons.Default.Delete,
+                                        isDestructive = true,
                                         onClick = {
                                             showMenu = false
                                             showDeleteConfirmation = true
-                                        },
-                                        leadingIcon = {
-                                            Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
                                         }
                                     )
                                 }

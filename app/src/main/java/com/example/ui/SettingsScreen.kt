@@ -18,10 +18,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import com.example.ui.theme.*
 import java.text.SimpleDateFormat
 import java.util.*
@@ -379,155 +383,265 @@ fun AppearanceSection(viewModel: TrackWiseViewModel) {
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         // Theme Mode Select
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Theme Mode", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
-            Box {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { themeModeExpanded = true }
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        val currentThemeLabel = when (currentTheme) {
-                            "light" -> "Light Mode ☀️"
-                            "dark" -> "Dark Mode 🌙"
-                            else -> "System Default ⚙️"
-                        }
-                        Text(
-                            text = currentThemeLabel,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Icon(
-                            imageVector = Icons.Default.ArrowDropDown,
-                            contentDescription = "Expand Theme Mode",
-                            tint = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
-                DropdownMenu(
-                    expanded = themeModeExpanded,
-                    onDismissRequest = { themeModeExpanded = false },
-                    modifier = Modifier.background(MaterialTheme.colorScheme.surface)
-                ) {
-                    listOf("light" to "Light Mode ☀️", "dark" to "Dark Mode 🌙", "system" to "System Default ⚙️").forEach { (mode, label) ->
-                        DropdownMenuItem(
-                            text = { Text(label, fontSize = 13.sp) },
-                            onClick = {
-                                viewModel.setThemeMode(mode)
-                                themeModeExpanded = false
-                            }
-                        )
-                    }
-                }
+        Box {
+            val currentThemeLabel = when (currentTheme) {
+                "light" -> "Light Mode"
+                "dark" -> "Dark Mode"
+                else -> "System Default"
             }
+            val currentThemeIcon = when (currentTheme) {
+                "light" -> Icons.Default.WbSunny
+                "dark" -> Icons.Default.DarkMode
+                else -> Icons.Default.BrightnessAuto
+            }
+            AppDropdownTriggerField(
+                label = "Theme Mode",
+                valueText = currentThemeLabel,
+                expanded = themeModeExpanded,
+                leadingIcon = currentThemeIcon,
+                leadingIconTint = themeColor,
+                onClick = { themeModeExpanded = true }
+            )
+            AppThemedOptionsMenu(
+                expanded = themeModeExpanded,
+                onDismissRequest = { themeModeExpanded = false },
+                options = listOf(
+                    AppDropdownOption("light", "Light Mode", subtitle = "Bright surface & high daytime legibility", icon = Icons.Default.WbSunny, iconTint = BrandAmber),
+                    AppDropdownOption("dark", "Dark Mode", subtitle = "Deep contrast for low-light comfort", icon = Icons.Default.DarkMode, iconTint = BrandIndigo),
+                    AppDropdownOption("system", "System Default", subtitle = "Follows your phone display setting", icon = Icons.Default.BrightnessAuto, iconTint = themeColor)
+                ),
+                selectedValue = currentTheme,
+                onSelect = { viewModel.setThemeMode(it) }
+            )
         }
 
-        // Font Size Selector
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Font Size", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
-            Box {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
-                    shape = RoundedCornerShape(10.dp),
+        // Text Size & Readability Control with Live Preview
+        run {
+            val systemScale = LocalSystemFontScale.current
+            val effectiveScale = LocalEffectiveFontScale.current
+            val isLargeReflow = LocalIsLargeFont.current
+            val activePreset = AppFontSizePresets.find { it.id == fontSize } ?: AppFontSizePresets[1]
+
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                border = BorderStroke(1.dp, themeColor.copy(alpha = 0.25f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings_text_size_card")
+            ) {
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { fontSizeExpanded = true }
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = "$fontSize Size Option",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Icon(
-                            imageVector = Icons.Default.ArrowDropDown,
-                            contentDescription = "Expand Font Size",
-                            tint = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
-                DropdownMenu(
-                    expanded = fontSizeExpanded,
-                    onDismissRequest = { fontSizeExpanded = false },
-                    modifier = Modifier.background(MaterialTheme.colorScheme.surface)
-                ) {
-                    listOf("Small", "Medium", "Large").forEach { sizeOpt ->
-                        DropdownMenuItem(
-                            text = { Text(sizeOpt, fontSize = 13.sp) },
-                            onClick = {
-                                viewModel.setAppFontSize(sizeOpt)
-                                fontSizeExpanded = false
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.FormatSize,
+                                contentDescription = "Text Size",
+                                tint = themeColor,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = "Text Size & Readability",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        CompactChromeScope(maxFontScale = 1.20f) {
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = themeColor.copy(alpha = 0.14f)
+                            ) {
+                                Text(
+                                    text = "${(effectiveScale * 100).roundToInt()}% active",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = themeColor,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                )
                             }
-                        )
+                        }
+                    }
+
+                    // Horizontally scrollable 5-preset pills (never squishes at any scale)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        AppFontSizePresets.forEach { preset ->
+                            val selected = preset.id == activePreset.id
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (selected) themeColor else MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (selected) themeColor else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+                                ),
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable { viewModel.setAppFontSize(preset.id) }
+                                    .testTag("settings_font_size_${preset.id.lowercase().replace(" ", "_")}")
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center
+                                ) {
+                                    Text(
+                                        text = preset.label,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1
+                                    )
+                                    Text(
+                                        text = preset.badge,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (selected) Color.White.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Text(
+                        text = "Phone ${(systemScale * 100).roundToInt()}% × App ${activePreset.badge} • ${
+                            if (isLargeReflow) "Auto single-column reflow active" else "Compact Bento grid active"
+                        }",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    // Live Interactive Preview Card
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_text_size_preview")
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "LIVE PREVIEW",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = themeColor,
+                                letterSpacing = 0.8.sp
+                            )
+                            Text(
+                                text = "Morning Readiness",
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "3 tasks left today • Medicine & hydration on schedule",
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            AdaptiveBentoRow(
+                                spacing = 8.dp,
+                                first = { mod ->
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = BrandGreen.copy(alpha = 0.12f),
+                                        modifier = mod
+                                    ) {
+                                        Column(modifier = Modifier.padding(10.dp)) {
+                                            Text(
+                                                text = "NET CASH FLOW",
+                                                fontSize = 9.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = BrandGreen
+                                            )
+                                            AutoFitText(
+                                                text = "+₹48,250",
+                                                maxFontSize = 17.sp,
+                                                minFontSize = 11.sp,
+                                                fontWeight = FontWeight.Black,
+                                                color = BrandGreen
+                                            )
+                                        }
+                                    }
+                                },
+                                second = { mod ->
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = themeColor,
+                                        modifier = mod.heightIn(min = 48.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 10.dp, vertical = 10.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            AutoFitText(
+                                                text = "+ Log Water",
+                                                maxFontSize = 13.sp,
+                                                minFontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color.White
+                                            )
+                                        }
+                                    }
+                                }
+                            )
+                        }
                     }
                 }
             }
         }
 
         // Font Style Selector
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Font Style", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
-            Box {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { fontStyleExpanded = true }
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "$fontStyle Style Option",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Icon(
-                            imageVector = Icons.Default.ArrowDropDown,
-                            contentDescription = "Expand Font Style",
-                            tint = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
-                DropdownMenu(
-                    expanded = fontStyleExpanded,
-                    onDismissRequest = { fontStyleExpanded = false },
-                    modifier = Modifier.background(MaterialTheme.colorScheme.surface)
-                ) {
-                    listOf("Default", "Sans Serif", "Serif", "Monospace", "Cursive").forEach { styleOpt ->
-                        DropdownMenuItem(
-                            text = { Text(styleOpt, fontSize = 13.sp) },
-                            onClick = {
-                                viewModel.setAppFontStyle(styleOpt)
-                                fontStyleExpanded = false
-                            }
-                        )
-                    }
-                }
-            }
+        Box {
+            AppDropdownTriggerField(
+                label = "Font Style",
+                valueText = "$fontStyle Style",
+                expanded = fontStyleExpanded,
+                leadingIcon = Icons.Default.TextFields,
+                leadingIconTint = themeColor,
+                onClick = { fontStyleExpanded = true }
+            )
+            AppThemedOptionsMenu(
+                expanded = fontStyleExpanded,
+                onDismissRequest = { fontStyleExpanded = false },
+                options = listOf(
+                    AppDropdownOption("Default", "Default", subtitle = "Clean modern Android system font", icon = Icons.Default.TextFields, iconTint = themeColor),
+                    AppDropdownOption("Sans Serif", "Sans Serif", subtitle = "Crisp geometric sans-serif", icon = Icons.Default.TextFields, iconTint = BrandCyan),
+                    AppDropdownOption("Serif", "Serif", subtitle = "Editorial classic serif look", icon = Icons.Default.TextFields, iconTint = BrandAmber),
+                    AppDropdownOption("Monospace", "Monospace", subtitle = "Precision fixed-width characters", icon = Icons.Default.Code, iconTint = BrandGreen),
+                    AppDropdownOption("Cursive", "Cursive", subtitle = "Expressive handwritten style", icon = Icons.Default.Draw, iconTint = BrandPink)
+                ),
+                selectedValue = fontStyle,
+                onSelect = { viewModel.setAppFontStyle(it) }
+            )
         }
 
         // Background Customization Selectors
@@ -865,26 +979,10 @@ fun SoundsSection(viewModel: TrackWiseViewModel) {
     val quietHoursEnd by viewModel.quietHoursEnd.collectAsState()
     val quietHoursAllowMeds by viewModel.quietHoursAllowMeds.collectAsState()
     val snoozeMinutes by viewModel.notificationSnoozeMinutes.collectAsState()
+    val notificationHealth by viewModel.notificationHealth.collectAsState()
 
     var taskSoundExpanded by remember { mutableStateOf(false) }
     var alarmSoundExpanded by remember { mutableStateOf(false) }
-    var hasNotifPermission by remember {
-        mutableStateOf(
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
-                androidx.core.content.ContextCompat.checkSelfPermission(
-                    context,
-                    android.Manifest.permission.POST_NOTIFICATIONS
-                ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-            } else {
-                androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled()
-            }
-        )
-    }
-    val notifPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        hasNotifPermission = granted
-    }
     val themeColor = MaterialTheme.colorScheme.primary
 
     val soundChoices = listOf(
@@ -910,41 +1008,32 @@ fun SoundsSection(viewModel: TrackWiseViewModel) {
                     fontWeight = FontWeight.Bold,
                     color = themeColor
                 )
-                Box {
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { taskSoundExpanded = true }
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(text = "🎵 $taskSound", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                            Icon(Icons.Default.ArrowDropDown, contentDescription = "Expand Task Sound")
-                        }
-                    }
-                    DropdownMenu(
-                        expanded = taskSoundExpanded,
-                        onDismissRequest = { taskSoundExpanded = false },
-                        modifier = Modifier.background(MaterialTheme.colorScheme.surface)
-                    ) {
-                        soundChoices.forEach { snd ->
-                            DropdownMenuItem(
-                                text = { Text(snd, fontSize = 13.sp) },
-                                onClick = {
-                                    viewModel.setTaskSound(snd)
-                                    taskSoundExpanded = false
-                                }
-                            )
-                        }
-                    }
-                }
+                AppDropdownTriggerField(
+                    valueText = taskSound,
+                    expanded = taskSoundExpanded,
+                    leadingIcon = Icons.Default.MusicNote,
+                    leadingIconTint = themeColor,
+                    onClick = { taskSoundExpanded = true }
+                )
+                AppThemedSelectorSheet(
+                    visible = taskSoundExpanded,
+                    title = "Task & Habit Completion Sound",
+                    subtitle = "Choose the tone played when you complete an item",
+                    headerIcon = Icons.Default.MusicNote,
+                    headerIconTint = themeColor,
+                    options = soundChoices.map { snd ->
+                        AppDropdownOption(
+                            value = snd,
+                            label = snd,
+                            icon = if (snd.contains("Silent", ignoreCase = true)) Icons.Default.VolumeOff else Icons.Default.MusicNote,
+                            iconTint = themeColor
+                        )
+                    },
+                    selectedValue = taskSound,
+                    onSelect = { viewModel.setTaskSound(it) },
+                    onDismiss = { taskSoundExpanded = false },
+                    searchPlaceholder = "Search sound tones..."
+                )
             }
 
             // Notification/Alarm Sound Choice
@@ -955,41 +1044,32 @@ fun SoundsSection(viewModel: TrackWiseViewModel) {
                     fontWeight = FontWeight.Bold,
                     color = themeColor
                 )
-                Box {
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { alarmSoundExpanded = true }
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(text = "🔔 $alarmSound", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                            Icon(Icons.Default.ArrowDropDown, contentDescription = "Expand Notification Sound")
-                        }
-                    }
-                    DropdownMenu(
-                        expanded = alarmSoundExpanded,
-                        onDismissRequest = { alarmSoundExpanded = false },
-                        modifier = Modifier.background(MaterialTheme.colorScheme.surface)
-                    ) {
-                        soundChoices.forEach { snd ->
-                            DropdownMenuItem(
-                                text = { Text(snd, fontSize = 13.sp) },
-                                onClick = {
-                                    viewModel.setAlarmSound(snd)
-                                    alarmSoundExpanded = false
-                                }
-                            )
-                        }
-                    }
-                }
+                AppDropdownTriggerField(
+                    valueText = alarmSound,
+                    expanded = alarmSoundExpanded,
+                    leadingIcon = Icons.Default.NotificationsActive,
+                    leadingIconTint = themeColor,
+                    onClick = { alarmSoundExpanded = true }
+                )
+                AppThemedSelectorSheet(
+                    visible = alarmSoundExpanded,
+                    title = "Notification & Alarm Ringtone",
+                    subtitle = "Choose the alert tone for scheduled reminders",
+                    headerIcon = Icons.Default.NotificationsActive,
+                    headerIconTint = themeColor,
+                    options = soundChoices.map { snd ->
+                        AppDropdownOption(
+                            value = snd,
+                            label = snd,
+                            icon = if (snd.contains("Silent", ignoreCase = true)) Icons.Default.NotificationsOff else Icons.Default.NotificationsActive,
+                            iconTint = themeColor
+                        )
+                    },
+                    selectedValue = alarmSound,
+                    onSelect = { viewModel.setAlarmSound(it) },
+                    onDismiss = { alarmSoundExpanded = false },
+                    searchPlaceholder = "Search alert tones..."
+                )
             }
         }
 
@@ -1427,112 +1507,15 @@ fun SoundsSection(viewModel: TrackWiseViewModel) {
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.15f))
 
-        // --- 5. Notification Channels & Test ---
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "CHANNELS & DIAGNOSTICS",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = themeColor
-                )
-                Surface(
-                    color = if (hasNotifPermission) BrandGreen.copy(alpha = 0.14f) else BrandOrange.copy(alpha = 0.14f),
-                    shape = RoundedCornerShape(999.dp)
-                ) {
-                    Text(
-                        text = if (hasNotifPermission) "Alerts Allowed" else "Permission Needed",
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = if (hasNotifPermission) BrandGreen else BrandOrange,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                    )
-                }
-            }
-
-            if (!hasNotifPermission) {
-                Button(
-                    onClick = {
-                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
-                            notifPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-                        } else {
-                            try {
-                                val intent = android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-                                    putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
-                                }
-                                context.startActivity(intent)
-                            } catch (e: Exception) {
-                                e.printStackTrace()
-                            }
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = BrandOrange),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .testTag("grant_notification_permission_button")
-                ) {
-                    Icon(Icons.Default.NotificationsActive, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Enable Notification Permission", color = Color.White, fontWeight = FontWeight.SemiBold)
-                }
-            }
-
-            Text(
-                text = "Separate channels are ready for Tasks, Habits, Health, Medications, and General updates. All alerts can be swiped away normally.",
-                fontSize = 11.sp,
-                lineHeight = 16.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Button(
-                    onClick = { viewModel.sendTestNotification() },
-                    colors = ButtonDefaults.buttonColors(containerColor = themeColor),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .testTag("send_test_notification_button")
-                ) {
-                    Icon(Icons.Default.Notifications, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Test Alert", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                }
-
-                OutlinedButton(
-                    onClick = {
-                        try {
-                            com.example.receiver.ReminderReceiver.ensureAllNotificationChannels(context)
-                            val intent = android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-                                putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
-                            }
-                            context.startActivity(intent)
-                        } catch (e: Exception) {
-                            e.printStackTrace()
-                        }
-                    },
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .testTag("open_notification_channels_button")
-                ) {
-                    Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Channels", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                }
-            }
-        }
+        // --- 5. Live Notification Health Checker & Diagnostics ---
+        NotificationHealthCheckerCard(
+            health = notificationHealth,
+            themeColor = themeColor,
+            onRefresh = { viewModel.refreshNotificationHealth() },
+            onSendInstantTest = { viewModel.sendTestNotification() },
+            onSendDelayedAlarmTest = { viewModel.sendDelayedBackgroundTestAlarm() },
+            onRescheduleAll = { viewModel.rescheduleAllNotificationsNow() }
+        )
     }
 }
 

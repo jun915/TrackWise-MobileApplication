@@ -222,6 +222,10 @@ fun CustomAddTaskBottomSheet(
                     }
                 }
 
+                val pillDisplayText = remember(dateText, reminderTime) {
+                    if (!reminderTime.isNullOrBlank()) "$dateText • $reminderTime" else dateText
+                }
+
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = BrandCyan.copy(alpha = 0.12f),
@@ -236,16 +240,17 @@ fun CustomAddTaskBottomSheet(
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.CalendarToday,
-                            contentDescription = "Select Date",
+                            imageVector = if (!reminderTime.isNullOrBlank()) Icons.Default.NotificationsActive else Icons.Default.CalendarToday,
+                            contentDescription = "Select Date and Reminder",
                             tint = BrandCyan,
                             modifier = Modifier.size(14.dp)
                         )
                         Text(
-                            text = dateText,
+                            text = pillDisplayText,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
-                            color = BrandCyan
+                            color = BrandCyan,
+                            maxLines = 1
                         )
                     }
                 }
@@ -281,30 +286,22 @@ fun CustomAddTaskBottomSheet(
                         )
                     }
 
-                    DropdownMenu(
+                    AppThemedDropdownMenu(
                         expanded = priorityMenuExpanded,
                         onDismissRequest = { priorityMenuExpanded = false },
-                        properties = PopupProperties(focusable = false),
-                        modifier = Modifier
-                            .background(MaterialTheme.colorScheme.surface)
-                            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.12f), RoundedCornerShape(12.dp))
+                        properties = PopupProperties(focusable = false)
                     ) {
                         listOf(
                             Triple("high", "High Priority", BrandRose),
                             Triple("medium", "Medium Priority", BrandOrange),
                             Triple("low", "Low Priority", Color(0xFF1E40AF)),
-                            Triple("none", "No Priority", MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f))
+                            Triple("none", "No Priority", MaterialTheme.colorScheme.onSurfaceVariant)
                         ).forEach { (key, label, color) ->
-                            DropdownMenuItem(
-                                text = {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        Icon(Icons.Default.Flag, contentDescription = null, tint = color, modifier = Modifier.size(16.dp))
-                                        Text(label, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                                    }
-                                },
+                            AppThemedDropdownItem(
+                                text = label,
+                                leadingIcon = Icons.Default.Flag,
+                                leadingIconTint = color,
+                                selected = priority == key,
                                 onClick = {
                                     priority = key
                                     priorityMenuExpanded = false
@@ -343,28 +340,26 @@ fun CustomAddTaskBottomSheet(
                         )
                     }
 
-                    DropdownMenu(
+                    AppThemedDropdownMenu(
                         expanded = projectMenuExpanded,
                         onDismissRequest = { projectMenuExpanded = false },
-                        properties = PopupProperties(focusable = false),
-                        modifier = Modifier
-                            .background(MaterialTheme.colorScheme.surface)
-                            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.12f), RoundedCornerShape(12.dp))
+                        properties = PopupProperties(focusable = false)
                     ) {
                         persistentProjects.forEach { proj ->
-                            DropdownMenuItem(
-                                text = {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(proj, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                                        if (project == proj) {
-                                            Icon(Icons.Default.Check, contentDescription = "Active", tint = BrandCyan, modifier = Modifier.size(16.dp))
-                                        }
-                                    }
-                                },
+                            val itemIcon = when (proj.lowercase()) {
+                                "work" -> Icons.Default.BusinessCenter
+                                "personal" -> Icons.Default.Person
+                                "shopping" -> AppSectionIcons.Grocery
+                                "learning" -> Icons.Default.School
+                                "wish list" -> AppSectionIcons.Wishlist
+                                "fitness" -> Icons.Default.DirectionsRun
+                                else -> AppSectionIcons.Folders
+                            }
+                            AppThemedDropdownItem(
+                                text = proj,
+                                leadingIcon = itemIcon,
+                                leadingIconTint = MaterialTheme.colorScheme.primary,
+                                selected = project == proj,
                                 onClick = {
                                     project = proj
                                     projectMenuExpanded = false
@@ -501,11 +496,14 @@ fun CustomAddTaskBottomSheet(
         enter = fadeIn() + slideInVertically(initialOffsetY = { it }),
         exit = fadeOut() + slideOutVertically(targetOffsetY = { it })
     ) {
+        val imeBottom = rememberEffectiveImeBottom()
+        val navBottom = rememberEffectiveNavBarBottom()
+        val sheetContentBottomPadding = if (imeBottom > 0.dp) 14.dp else navBottom + 14.dp
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = 0.55f))
-                .safeBottomActionBarPadding(extraBottom = APP_SAFE_BOTTOM_GAP, liftWithKeyboard = true)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -514,12 +512,13 @@ fun CustomAddTaskBottomSheet(
             contentAlignment = Alignment.BottomCenter
         ) {
             val focusManager = LocalFocusManager.current
-            // Sheet Content Container
+            // Sheet Content Container (flush on top of keyboard with zero gap)
             Card(
                 shape = if (isFullScreen) RoundedCornerShape(0.dp) else RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 elevation = CardDefaults.cardElevation(defaultElevation = 16.dp),
                 modifier = (if (isFullScreen) Modifier.fillMaxSize() else Modifier.fillMaxWidth())
+                    .imePadding()
                     .pointerInput(Unit) {
                         awaitPointerEventScope {
                             while (true) {
@@ -535,18 +534,18 @@ fun CustomAddTaskBottomSheet(
                         indication = null,
                         onClick = {} // Consume clicks to avoid closing
                     )
-                .border(
-                    width = 1.dp,
-                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.08f),
-                    shape = if (isFullScreen) RoundedCornerShape(0.dp) else RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-                )
-        ) {
-            Column(
-                modifier = Modifier
-                    .then(if (isFullScreen) Modifier.fillMaxSize() else Modifier.fillMaxWidth())
-                    .padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                    .border(
+                        width = 1.dp,
+                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.08f),
+                        shape = if (isFullScreen) RoundedCornerShape(0.dp) else RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+                    )
             ) {
+                Column(
+                    modifier = Modifier
+                        .then(if (isFullScreen) Modifier.fillMaxSize().statusBarsPadding() else Modifier.fillMaxWidth())
+                        .padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = sheetContentBottomPadding),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
                 if (isFullScreen) {
                     // Header Bar (Back button + Title + 3 dots)
                     Row(
@@ -934,12 +933,11 @@ fun CustomAddTaskBottomSheet(
                         ) {
                             focusManager.clearFocus()
                         } // prevent clicking on card from dismissing
-                        .safeBottomActionBarPadding(extraBottom = APP_SAFE_BOTTOM_GAP, liftWithKeyboard = false)
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(24.dp),
+                            .padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = navBottom + 24.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
                         // Header with Drag Handle-like bar
@@ -1054,7 +1052,6 @@ fun CustomAddTaskBottomSheet(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(Color.Black.copy(alpha = 0.4f))
-                    .safeBottomActionBarPadding(extraBottom = APP_SAFE_BOTTOM_GAP, liftWithKeyboard = true)
                     .clickable { showAddSubtaskDialog = false },
                 contentAlignment = Alignment.BottomCenter
             ) {
@@ -1064,6 +1061,7 @@ fun CustomAddTaskBottomSheet(
                     elevation = CardDefaults.cardElevation(defaultElevation = 16.dp),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .imePadding()
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null
@@ -1074,7 +1072,7 @@ fun CustomAddTaskBottomSheet(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 14.dp),
+                            .padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = sheetContentBottomPadding),
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
                         // Drag Handle / Indicator line at top
@@ -1260,30 +1258,26 @@ fun CustomAddTaskBottomSheet(
             onDismiss = { showDatePicker = false },
             onConfirm = { date, time, reminder, repeat, customRemDate, customRemTime ->
                 deadline = date
-                if (reminder == "Custom") {
-                    reminderTime = customRemTime
-                    reminderDate = customRemDate
-                } else if (reminder == "None") {
+                val normalizedRem = reminder.trim()
+                if (normalizedRem.equals("None", ignoreCase = true) || normalizedRem.isEmpty()) {
                     reminderTime = null
                     reminderDate = null
                 } else {
-                    reminderTime = time ?: "09:00"
-                    val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-                    val cal = Calendar.getInstance()
-                    try {
-                        val d = sdf.parse(date)
-                        if (d != null) {
-                            cal.time = d
-                            when (reminder) {
-                                "On the day" -> {}
-                                "1 day early" -> cal.add(Calendar.DAY_OF_YEAR, -1)
-                                "2 days early" -> cal.add(Calendar.DAY_OF_YEAR, -2)
-                                "3 days early" -> cal.add(Calendar.DAY_OF_YEAR, -3)
-                                "1 week early" -> cal.add(Calendar.DAY_OF_YEAR, -7)
-                            }
+                    val tokens = normalizedRem.split(",").map { it.trim() }.filter { it.isNotBlank() && !it.equals("None", ignoreCase = true) }
+                    val resolvedTokens = tokens.map { tok ->
+                        if (tok.equals("Custom", ignoreCase = true) && !customRemDate.isNullOrBlank()) {
+                            val cTime = customRemTime?.takeIf { it.isNotBlank() } ?: time ?: "09:00"
+                            "$customRemDate $cTime"
+                        } else {
+                            tok
                         }
-                    } catch (e: Exception) {}
-                    reminderDate = sdf.format(cal.time)
+                    }
+                    reminderTime = if (tokens.size == 1 && tokens.first().equals("Custom", ignoreCase = true)) {
+                        customRemTime?.takeIf { it.isNotBlank() } ?: time ?: "09:00"
+                    } else {
+                        time?.takeIf { it.isNotBlank() } ?: "09:00"
+                    }
+                    reminderDate = if (resolvedTokens.isEmpty()) "On the day (At time of event)" else resolvedTokens.joinToString(", ")
                 }
                 repeatType = repeat
                 showDatePicker = false
@@ -1295,7 +1289,7 @@ fun CustomAddTaskBottomSheet(
             visible = showSubtaskDatePicker,
             currentDate = if (subtaskDateInput.isEmpty()) deadline else subtaskDateInput,
             currentTime = subtaskTimeInput,
-            currentReminder = "On the day",
+            currentReminder = "On the day (At time of event)",
             currentRepeat = "none",
             onDismiss = { showSubtaskDatePicker = false },
             onConfirm = { date, time, _, _, _, _ ->
@@ -1315,12 +1309,12 @@ fun getReminderDate(selectedDate: String, option: String): String? {
     try {
         val d = sdf.parse(selectedDate) ?: return null
         cal.time = d
-        when (option) {
-            "On the day" -> {}
-            "1 day early" -> cal.add(java.util.Calendar.DAY_OF_YEAR, -1)
-            "2 days early" -> cal.add(java.util.Calendar.DAY_OF_YEAR, -2)
-            "3 days early" -> cal.add(java.util.Calendar.DAY_OF_YEAR, -3)
-            "1 week early" -> cal.add(java.util.Calendar.DAY_OF_YEAR, -7)
+        when {
+            option.startsWith("On the day", ignoreCase = true) || option.contains("At time of event", ignoreCase = true) -> {}
+            option.contains("1 day early", ignoreCase = true) -> cal.add(java.util.Calendar.DAY_OF_YEAR, -1)
+            option.contains("2 days early", ignoreCase = true) -> cal.add(java.util.Calendar.DAY_OF_YEAR, -2)
+            option.contains("3 days early", ignoreCase = true) -> cal.add(java.util.Calendar.DAY_OF_YEAR, -3)
+            option.contains("1 week early", ignoreCase = true) -> cal.add(java.util.Calendar.DAY_OF_YEAR, -7)
             else -> return null
         }
         return sdf.format(cal.time)
@@ -1330,17 +1324,29 @@ fun getReminderDate(selectedDate: String, option: String): String? {
 }
 
 fun reconstructReminderOption(deadline: String, reminderDate: String?, reminderTime: String?): String {
-    if (reminderTime == null || reminderDate == null) return "None"
-    if (reminderDate == deadline) return "On the day"
-    
+    if (reminderTime.isNullOrBlank()) return "None"
+    if (reminderDate.isNullOrBlank()) return "On the day (At time of event)"
+    val trimmed = reminderDate.trim()
+    if (trimmed.contains("mins", ignoreCase = true) ||
+        trimmed.contains("hour", ignoreCase = true) ||
+        trimmed.contains("On the day", ignoreCase = true) ||
+        trimmed.contains("At time of event", ignoreCase = true) ||
+        trimmed.contains("early", ignoreCase = true) ||
+        trimmed.contains(",")
+    ) {
+        return trimmed
+    }
+    if (trimmed == deadline) return "On the day (At time of event)"
+
     val sdf = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
     try {
         val dDead = sdf.parse(deadline)
-        val dRem = sdf.parse(reminderDate)
+        val dRem = sdf.parse(trimmed.take(10))
         if (dDead != null && dRem != null) {
             val diffMs = dDead.time - dRem.time
             val diffDays = java.util.concurrent.TimeUnit.MILLISECONDS.toDays(diffMs)
             return when (diffDays) {
+                0L -> "On the day (At time of event)"
                 1L -> "1 day early"
                 2L -> "2 days early"
                 3L -> "3 days early"
@@ -1497,11 +1503,11 @@ fun CustomDatePickerSheet(
                                     .clickable {
                                         selectedDateStr = sdf.format(cal.time)
                                         if (label == "Tonight") {
-                                            selectedTimeStr = "21:00"
-                                            selectedReminder = "On the day"
+                                            selectedTimeStr = "09:00 PM"
+                                            selectedReminder = "On the day (At time of event)"
                                         } else {
-                                            selectedTimeStr = "09:00"
-                                            selectedReminder = "On the day"
+                                            selectedTimeStr = "09:00 AM"
+                                            selectedReminder = "On the day (At time of event)"
                                         }
                                     }
                             ) {
@@ -1779,6 +1785,10 @@ fun CustomDatePickerSheet(
                     val h12 = if (h % 12 == 0) 12 else h % 12
                     val amPm = if (h >= 12) "PM" else "AM"
                     selectedTimeStr = String.format(Locale.US, "%02d:%02d %s", h12, m, amPm)
+                    // Auto-enable mobile notification at chosen time when a time is picked
+                    if (selectedReminder.equals("None", ignoreCase = true) || selectedReminder.isBlank()) {
+                        selectedReminder = "On the day (At time of event)"
+                    }
                     showTimePickerDialog = false
                 },
                 currentHour,
@@ -2030,3 +2040,229 @@ fun CustomDatePickerSheet(
         )
     }
 }
+
+/**
+ * Root-level Add Subtask bottom sheet rendered outside Scaffold so it tracks
+ * the on-screen keyboard flush with zero gap and covers the full viewport with its scrim.
+ */
+@Composable
+fun QuickAddSubtaskBottomSheet(
+    parentTask: TaskEntity?,
+    onDismiss: () -> Unit,
+    onAddSubtask: (parentTask: TaskEntity, title: String, dueDate: String?, dueTime: String?) -> Unit
+) {
+    AnimatedVisibility(
+        visible = parentTask != null,
+        enter = fadeIn() + slideInVertically(initialOffsetY = { it }),
+        exit = fadeOut() + slideOutVertically(targetOffsetY = { it })
+    ) {
+        val task = parentTask ?: return@AnimatedVisibility
+        var newSubtaskTitle by remember(task.id) { mutableStateOf("") }
+        var newSubtaskDueDate by remember(task.id) { mutableStateOf(task.deadline) }
+        var newSubtaskDueTime by remember(task.id) { mutableStateOf(task.dueTime ?: "") }
+        var showSubtaskDatePicker by remember(task.id) { mutableStateOf(false) }
+
+        val focusManager = LocalFocusManager.current
+        val focusRequester = remember(task.id) { FocusRequester() }
+        val imeBottom = rememberEffectiveImeBottom()
+        val navBottom = rememberEffectiveNavBarBottom()
+        val contentBottomPad = if (imeBottom > 0.dp) 14.dp else navBottom + 14.dp
+
+        LaunchedEffect(task.id) {
+            focusRequester.requestFocus()
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.48f))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss
+                ),
+            contentAlignment = Alignment.BottomCenter
+        ) {
+            Card(
+                shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                elevation = CardDefaults.cardElevation(defaultElevation = 16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .imePadding()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) {
+                        focusManager.clearFocus()
+                    }
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = contentBottomPad),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    // Drag Handle
+                    Box(
+                        modifier = Modifier
+                            .width(36.dp)
+                            .height(4.dp)
+                            .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f), CircleShape)
+                            .align(Alignment.CenterHorizontally)
+                    )
+
+                    // Header info
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Add Subtask to: ${task.title}",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = BrandCyan,
+                            maxLines = 2,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 8.dp)
+                        )
+                        IconButton(
+                            onClick = onDismiss,
+                            modifier = Modifier
+                                .size(32.dp)
+                                .testTag("quick_subtask_dismiss_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Dismiss",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+
+                    // Subtask Title input
+                    BasicTextField(
+                        value = newSubtaskTitle,
+                        onValueChange = { newSubtaskTitle = it },
+                        textStyle = TextStyle(
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        ),
+                        cursorBrush = SolidColor(BrandCyan),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(focusRequester)
+                            .testTag("quick_subtask_title_input"),
+                        decorationBox = { innerTextField ->
+                            Box(modifier = Modifier.fillMaxWidth()) {
+                                if (newSubtaskTitle.isEmpty()) {
+                                    Text(
+                                        text = "What subtask would you like to do?",
+                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                                    )
+                                }
+                                innerTextField()
+                            }
+                        }
+                    )
+
+                    val todayStr = remember { TrackWiseUtils.getTodayString() }
+                    val subtaskDateText = if (newSubtaskDueDate.isEmpty() || newSubtaskDueDate == todayStr) {
+                        "Today"
+                    } else {
+                        newSubtaskDueDate
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Surface(
+                                onClick = { showSubtaskDatePicker = true },
+                                shape = RoundedCornerShape(12.dp),
+                                color = BrandCyan.copy(alpha = 0.12f),
+                                border = BorderStroke(1.dp, BrandCyan.copy(alpha = 0.3f)),
+                                modifier = Modifier.testTag("quick_subtask_date_button")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.CalendarToday,
+                                        contentDescription = "Select Subtask Date",
+                                        tint = BrandCyan,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = subtaskDateText,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = BrandCyan
+                                    )
+                                }
+                            }
+                        }
+
+                        Button(
+                            onClick = {
+                                if (newSubtaskTitle.isNotBlank()) {
+                                    onAddSubtask(
+                                        task,
+                                        newSubtaskTitle.trim(),
+                                        newSubtaskDueDate.ifBlank { null },
+                                        newSubtaskDueTime.ifBlank { null }
+                                    )
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = BrandCyan),
+                            enabled = newSubtaskTitle.isNotBlank(),
+                            shape = CircleShape,
+                            contentPadding = PaddingValues(0.dp),
+                            modifier = Modifier
+                                .size(42.dp)
+                                .testTag("quick_subtask_submit_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.Send,
+                                contentDescription = "Save Subtask",
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            CustomDatePickerSheet(
+                visible = showSubtaskDatePicker,
+                currentDate = if (newSubtaskDueDate.isEmpty()) task.deadline else newSubtaskDueDate,
+                currentTime = newSubtaskDueTime.ifBlank { null },
+                currentReminder = "On the day",
+                currentRepeat = "none",
+                onDismiss = { showSubtaskDatePicker = false },
+                onConfirm = { date, time, _, _, _, _ ->
+                    newSubtaskDueDate = date
+                    newSubtaskDueTime = time ?: ""
+                    showSubtaskDatePicker = false
+                },
+                maxDateStr = task.deadline
+            )
+        }
+    }
+}
+

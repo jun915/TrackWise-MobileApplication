@@ -47,7 +47,10 @@ import kotlin.math.roundToInt
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import com.example.widget.TrackWiseWidgetKit
 
 private fun isTaskDueTimeEnded(task: com.example.data.TaskEntity, todayStr: String): Boolean {
     if (task.completed) return false
@@ -67,6 +70,7 @@ private fun isTaskDueTimeEnded(task: com.example.data.TaskEntity, todayStr: Stri
     return false
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DashboardScreen(
     viewModel: TrackWiseViewModel,
@@ -81,58 +85,39 @@ fun DashboardScreen(
     val badHabits by viewModel.badHabits.collectAsState()
     val allFinanceLogs by viewModel.allFinanceLogs.collectAsState()
     val allBirthdays by viewModel.allBirthdays.collectAsState()
-    val friendConnections by viewModel.friendConnections.collectAsState()
-    val allAlarms by viewModel.allAlarms.collectAsState()
     val waterLogs by viewModel.waterLogs.collectAsState()
     val streakHistory by viewModel.streakHistory.collectAsState()
     val allStockTrades by viewModel.allStockTrades.collectAsState()
     val allAchievements by viewModel.allAchievements.collectAsState()
+    val tabletReminders by viewModel.tabletReminders.collectAsState()
+    val sleepLogs by viewModel.sleepLogs.collectAsState()
+    val exerciseLogs by viewModel.exerciseLogs.collectAsState()
+    val allNotes by viewModel.allNotes.collectAsState()
+    val tasbihZikars by viewModel.tasbihZikars.collectAsState()
+    val selectedTasbihZikarId by viewModel.selectedTasbihZikarId.collectAsState()
+    val analyticsTelemetry by viewModel.analyticsTelemetry.collectAsState()
+    val hiddenCards by viewModel.dashboardHiddenCards.collectAsState()
 
     val reminderWishlist = remember(allWishlist) {
         allWishlist.filter { !it.purchased && (it.remindMe || !it.reminderDate.isNullOrEmpty()) }
     }
 
     var activePostponeTask by remember { mutableStateOf<TaskEntity?>(null) }
+    var heroTimeframe by remember { mutableStateOf(DashboardTimeframe.TODAY) }
+    var moneyTimeframe by remember { mutableStateOf(DashboardTimeframe.MONTH_30D) }
+    var showCustomizerSheet by remember { mutableStateOf(false) }
+    var showAchievementsSheet by remember { mutableStateOf(false) }
 
     val todayStr = TrackWiseUtils.getTodayString()
     val isPreLaunch = TrackWiseUtils.isBeforeLaunch(todayStr)
-
-    val todayFocusItems = remember(allTasks, todayStr) {
-        allTasks.filter { 
-            !it.notes.contains("[ARCHIVED]") &&
-            !it.completed &&
-            TrackWiseUtils.shouldShowTaskOnDate(it, todayStr)
-        }
-        .sortedWith(compareBy<TaskEntity> { !it.notes.contains("[PINNED]") }
-            .thenBy { TrackWiseUtils.getPinTimestamp(it.notes) }
-            .thenBy { it.reminderTime == null }
-            .thenBy { it.reminderTime ?: "" }
-            .thenBy { it.title }
-        )
+    val firstName = currentUser?.fullName?.split(" ")?.firstOrNull()?.takeIf { it.isNotBlank() } ?: "there"
+    val defaultWaterGoal = (currentUser?.waterGoalGlasses ?: 8).coerceAtLeast(1)
+    val isMuslim = remember(currentUser?.religion) {
+        val r = currentUser?.religion?.lowercase(Locale.ROOT) ?: ""
+        r.contains("muslim") || r.contains("islam")
     }
-
-    val overviewRunwayItems = remember(allTasks, todayStr) {
-        allTasks.filter {
-            !it.notes.contains("[ARCHIVED]") &&
-            !it.completed
-        }
-        .sortedWith(compareBy<TaskEntity> { !it.notes.contains("[PINNED]") }
-            .thenBy { TrackWiseUtils.getPinTimestamp(it.notes) }
-            .thenBy { it.deadline }
-            .thenBy { it.title }
-        )
-        .take(4)
-    }
-
-    val name = currentUser?.fullName?.split(" ")?.firstOrNull() ?: "there"
-
-    val greeting = remember {
-        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-        when {
-            hour < 12 -> "Good morning"
-            hour < 18 -> "Good afternoon"
-            else -> "Good evening"
-        }
+    val allCardsHidden = remember(hiddenCards) {
+        getDashboardCardCatalog().all { it.id in hiddenCards }
     }
     val focusManager = LocalFocusManager.current
 
@@ -146,462 +131,289 @@ fun DashboardScreen(
                 focusManager.clearFocus()
             }
             .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-        contentPadding = PaddingValues(bottom = 96.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        contentPadding = PaddingValues(top = 4.dp, bottom = 96.dp)
     ) {
-        // --- Pre-Launch Banner (Part 1.5 & Part 6.1) ---
+        // --- Pre-Launch Banner (if before launch date) ---
         if (isPreLaunch) {
-            item {
+            item(key = "pre_launch_banner") {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 8.dp)
+                        .padding(top = 6.dp)
                         .border(1.dp, BrandCyan, RoundedCornerShape(16.dp))
                 ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
+                    Column(modifier = Modifier.padding(14.dp)) {
                         Text(
                             text = "TrackWise Launches 2026-07-01 🚀",
                             color = BrandCyan,
-                            fontSize = 16.sp,
+                            fontSize = 15.sp,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
                             text = "Streaks, daily scores, and habit tracking begin on 2026-07-01. Your tasks are ready — complete them starting July 1st.",
                             color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.8f),
-                            fontSize = 13.sp,
+                            fontSize = 12.sp,
                             modifier = Modifier.padding(top = 4.dp)
                         )
                     }
                 }
             }
         }
-        // --- Welcome Header Section ---
-        item {
+
+        // --- Compact Greeting, Date/Time, Cultural Pill & Customize Trigger ---
+        item(key = "bento_header") {
             StaggeredItem(index = 0) {
-                val timeFormatter = remember { SimpleDateFormat("EEEE, dd MMMM yyyy  •  hh:mm a", Locale.US) }
-                var currentTimeState by remember { mutableStateOf(timeFormatter.format(Date())) }
-                LaunchedEffect(Unit) {
-                    while (true) {
-                        val formatted = timeFormatter.format(Date())
-                        if (formatted != currentTimeState) {
-                            currentTimeState = formatted
-                        }
-                        kotlinx.coroutines.delay(30_000L)
-                    }
-                }
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 8.dp)
-                ) {
-                    Text(
-                        text = "$greeting, $name!",
-                        fontSize = 26.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
-                        modifier = Modifier.padding(top = 6.dp, bottom = 4.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Schedule,
-                                contentDescription = "Current Date & Time",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = currentTimeState,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                        }
-                    }
-
-                    val religionLower = remember(currentUser?.religion) {
-                        currentUser?.religion?.lowercase(Locale.ROOT) ?: ""
-                    }
-
-                    if (religionLower.contains("muslim") || religionLower.contains("islam")) {
-                        val allahNameObj = remember(todayStr) { TrackWiseUtils.getAllahNameForDate(todayStr) }
-                        val hijriInfo = remember(todayStr) { TrackWiseUtils.getHijriInfo(todayStr) }
-                        val urduDate = "${hijriInfo.day} ${hijriInfo.monthNameUr} ${hijriInfo.year} AH"
-                        
-                        Column(
-                            modifier = Modifier.padding(top = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Text(
-                                text = "Allah: ${allahNameObj.ar} (${allahNameObj.en}) — ${allahNameObj.meaning}",
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = BrandOrange
-                            )
-                            Text(
-                                text = "Urdu/Hijri Date: $urduDate",
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.8f)
-                            )
-                            Text(
-                                text = "The beautiful name of the day is ${allahNameObj.en} (${allahNameObj.meaning}).",
-                                fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
-                            )
-                        }
-                    } else if (religionLower.contains("hindu")) {
-                        val hinduInfo = remember(todayStr) { TrackWiseUtils.getHinduCalendarInfo(todayStr) }
-                        val hinduDate = "Vikram Samvat ${hinduInfo.vsYear}, ${hinduInfo.vsMonth}"
-                        val detail = "Tithi: ${hinduInfo.tithi} (${hinduInfo.paksha} Paksha)"
-                        
-                        Column(
-                            modifier = Modifier.padding(top = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Text(
-                                text = "Hindu Calendar: $hinduDate",
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = BrandOrange
-                            )
-                            Text(
-                                text = detail,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.8f)
-                            )
-                            Text(
-                                text = "Wishing you a peaceful day governed by ${hinduInfo.tithi} in the ${hinduInfo.paksha} phase.",
-                                fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
-                            )
-                        }
-                    } else {
-                        Text(
-                            text = "Your analytics, today's focus, and priority runways at a glance.",
-                            fontSize = 14.sp,
-                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
-                        )
-                    }
-                }
+                DashboardGreetingHeader(
+                    userName = firstName,
+                    religion = currentUser?.religion,
+                    todayStr = todayStr,
+                    hiddenCount = hiddenCards.size,
+                    onOpenCustomize = { showCustomizerSheet = true },
+                    onOpenCalendar = { onNavigate("calendar") },
+                    onOpenHijri = { onNavigate("hijri_calendar") }
+                )
             }
         }
 
-        // --- Level & XP Mastery Progress Card ---
-        item(key = "level_xp_card") {
-            StaggeredItem(index = 2) {
-                val totalXP = remember(streakHistory, todayScore) {
-                    streakHistory.sumOf { it.score } + todayScore
-                }
-                val userLevel = (totalXP / 1000) + 1
-                val currentLevelXP = totalXP % 1000
-                val levelProgressFraction = (currentLevelXP / 1000f).coerceIn(0f, 1f)
-                val levelTitle = remember(userLevel) { getLevelTitle(userLevel) }
-                val nextLevelTitle = remember(userLevel) { getLevelTitle(userLevel + 1) }
-
+        // --- Safety Restore Banner when all Bento cards are hidden ---
+        if (allCardsHidden) {
+            item(key = "all_cards_hidden_restore") {
                 Card(
                     shape = RoundedCornerShape(20.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .border(
-                            1.dp,
-                            BrandViolet.copy(alpha = 0.5f),
-                            RoundedCornerShape(20.dp)
-                        )
+                        .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f), RoundedCornerShape(20.dp))
                 ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        Brush.linearGradient(
-                                            listOf(BrandViolet, BrandPink)
-                                        )
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "$userLevel",
-                                    fontSize = 20.sp,
-                                    fontWeight = FontWeight.Black,
-                                    color = Color.White
-                                )
-                            }
-
-                            Column {
-                                Text(
-                                    text = "LEVEL $userLevel",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = BrandViolet,
-                                    letterSpacing = 1.sp
-                                )
-                                Text(
-                                    text = levelTitle,
-                                    fontSize = 18.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Level Progress: $currentLevelXP / 1000 XP",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
-                        )
-                        Text(
-                            text = "${(levelProgressFraction * 100).roundToInt()}%",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = BrandViolet
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(6.dp))
-
-                    LinearProgressIndicator(
-                        progress = { levelProgressFraction },
-                        color = BrandViolet,
-                        trackColor = BrandViolet.copy(alpha = 0.15f),
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(8.dp)
-                            .clip(RoundedCornerShape(4.dp))
-                    )
-
-                    Spacer(modifier = Modifier.height(6.dp))
-
-                    Text(
-                        text = "Next (Lvl ${userLevel + 1}): $nextLevelTitle",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-                    )
-                }
-            }
-        }
-    }
-
-        // --- 4 Stat Tiles Grid (XP Gained, Level, Streak, Tasks) ---
-        item(key = "stat_tiles_grid") {
-            StaggeredItem(index = 3) {
-                val totalXP = remember(streakHistory, todayScore) {
-                    streakHistory.sumOf { it.score } + todayScore
-                }
-                val userLevel = (totalXP / 1000) + 1
-                val totalTasksCompleted = remember(allTasks) { allTasks.count { it.completed } }
-                val maxHabitStreak = remember(allHabits) { allHabits.maxOfOrNull { it.streak } ?: 0 }
-
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    // XP Gained Stat
-                    StatTile(
-                        label = "XP GAINED",
-                        value = "+$todayScore",
-                        color = BrandViolet,
-                        icon = Icons.Default.Bolt,
-                        modifier = Modifier.weight(1f)
-                    )
-                    // Level Stat
-                    StatTile(
-                        label = "LEVEL",
-                        value = "Lvl $userLevel",
-                        color = BrandOrange,
-                        icon = Icons.Default.MilitaryTech,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    // Streak Stat
-                    StatTile(
-                        label = "STREAK",
-                        value = "${maxHabitStreak}d",
-                        color = BrandCyan,
-                        icon = Icons.Default.LocalFireDepartment,
-                        modifier = Modifier.weight(1f)
-                    )
-                    // Tasks Stat
-                    StatTile(
-                        label = "TASKS",
-                        value = "$totalTasksCompleted",
-                        color = BrandPink,
-                        icon = Icons.Default.CheckCircle,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-        }
-    }
-
-        // --- Daily Scores Overview Widget ---
-        item {
-            StaggeredItem(index = 4) {
-                DailyScoresOverviewWidget(viewModel = viewModel)
-            }
-        }
-
-        // --- Monthly Finance Summary Widget ---
-        item {
-            StaggeredItem(index = 5) {
-                DashboardFinanceSummaryWidget(
-                    financeLogs = allFinanceLogs,
-                    onNavigate = onNavigate
-                )
-            }
-        }
-
-        // --- Stock Market Portfolio P&L Widget ---
-        item {
-            StaggeredItem(index = 105) {
-                DashboardStockPnLWidget(
-                    stockTrades = allStockTrades,
-                    onNavigate = onNavigate
-                )
-            }
-        }
-
-        // --- Occasions Countdown Widget (< 5 Days Left) ---
-        item {
-            StaggeredItem(index = 6) {
-                DashboardOccasionsCountdownWidget(
-                    birthdays = allBirthdays,
-                    onNavigate = { target ->
-                        if (target == "countdown") {
-                            viewModel.setWorkspaceSubTab(3)
-                            onNavigate("workspace")
-                        } else {
-                            onNavigate(target)
+                            .padding(20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "All Dashboard cards are hidden",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Tap below to restore your interactive Bento Command Center.",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
+                        Button(
+                            onClick = { viewModel.resetDashboardCards() },
+                            modifier = Modifier.testTag("dashboard_restore_all_cards")
+                        ) {
+                            Text("Restore All Cards")
                         }
                     }
-                )
+                }
             }
         }
 
-        // --- Habit Streaks Widget ---
-        item {
-            StaggeredItem(index = 7) {
-                HabitStreaksWidget(allHabits = allHabits)
+        // --- 1. Quick-Capture Action Bar (+ Task, + Spend, + Habit, + Note) ---
+        if (DashboardCardId.QUICK_CAPTURE !in hiddenCards) {
+            item(key = DashboardCardId.QUICK_CAPTURE) {
+                StaggeredItem(index = 1) {
+                    DashboardQuickCaptureBar(
+                        onAddTask = { viewModel.setPendingWidgetQuickAction(TrackWiseWidgetKit.QUICK_ADD_TASK) },
+                        onAddExpense = { viewModel.setPendingWidgetQuickAction(TrackWiseWidgetKit.QUICK_ADD_EXPENSE) },
+                        onAddHabit = { viewModel.setPendingWidgetQuickAction(TrackWiseWidgetKit.QUICK_ADD_HABIT) },
+                        onAddNote = { viewModel.setPendingWidgetQuickAction(TrackWiseWidgetKit.QUICK_ADD_NOTE) }
+                    )
+                }
             }
         }
 
-        // --- Water Intake Widget (Hydration Monitor) ---
-        item(key = "water_intake_widget") {
-            StaggeredItem(index = 8) {
-                WaterIntakeWidget(viewModel = viewModel, waterLogs = waterLogs)
+        // --- 2. Unified Readiness Hero Card (Score Ring + Level/XP + Streak + Timeframe) ---
+        if (DashboardCardId.READINESS_HERO !in hiddenCards) {
+            item(key = DashboardCardId.READINESS_HERO) {
+                StaggeredItem(index = 2) {
+                    DashboardReadinessHeroCard(
+                        allTasks = allTasks,
+                        allHabits = allHabits,
+                        waterLogs = waterLogs,
+                        streakHistory = streakHistory,
+                        todayScore = todayScore,
+                        todayStr = todayStr,
+                        waterGoalDefault = defaultWaterGoal,
+                        timeframe = heroTimeframe,
+                        onTimeframeChange = { heroTimeframe = it },
+                        onOpenAnalytics = { onNavigate("analytics") }
+                    )
+                }
             }
         }
 
-        // --- Daily Habits Widget (Daily Habit Runways - BELOW Hydration) ---
-        item {
-            StaggeredItem(index = 9) {
-                DailyHabitsWidget(
-                    viewModel = viewModel,
-                    habits = allHabits,
-                    onToggleHabit = { viewModel.toggleHabitToday(it) },
-                    onHabitClick = { viewModel.setActiveDetailHabit(it) },
-                    onAddHabit = { viewModel.openHabitCreationSheet() },
-                    onOpenHabitTab = { onNavigate("habits") },
-                    wishlistCount = allWishlist.size
-                )
-            }
-        }
-
-        // --- Top 4 Habit Breakers Widget ---
-        item {
-            StaggeredItem(index = 10) {
-                DashboardTopHabitBreakersWidget(
-                    viewModel = viewModel,
-                    badHabits = badHabits,
-                    onNavigate = onNavigate
-                )
-            }
-        }
-
-        // --- Priority & Overdue Runway (includes Today's Focus) ---
-        item {
-            StaggeredItem(index = 12) {
-                PriorityItemsWidget(
-                    tasks = overviewRunwayItems,
-                    onToggleTask = { viewModel.toggleTaskCompletion(it) },
-                    onDeleteTask = { viewModel.deleteTask(it.id) },
-                    onArchiveTask = { viewModel.updateTask(it.copy(notes = it.notes + "[ARCHIVED]")) },
-                    onPinTask = { task ->
-                        val isPinned = task.notes.contains("[PINNED]")
-                        val newNotes = if (isPinned) {
-                            task.notes.replace(Regex("\\[PINNED.*?\\]"), "").trim()
-                        } else {
-                            (task.notes + " [PINNED:${System.currentTimeMillis()}]").trim()
-                        }
-                        viewModel.updateTask(task.copy(notes = newNotes))
-                    },
-                    onPostponeTask = { activePostponeTask = it },
-                    wishlistCount = allWishlist.size,
-                    onNavigate = onNavigate
-                )
-            }
-        }
-
-        // --- Wishlist Reminders Widget ---
-        if (reminderWishlist.isNotEmpty()) {
-            item {
-                StaggeredItem(index = 13) {
-                    DashboardWishlistRemindersWidget(
-                        wishlistItems = reminderWishlist,
-                        onTogglePurchased = { viewModel.toggleWishPurchased(it) },
+        // --- 2b. Risk Watch Spotlight (Riskiest item from each section, hidden when clear) ---
+        if (DashboardCardId.RISK_WATCH !in hiddenCards) {
+            item(key = DashboardCardId.RISK_WATCH) {
+                StaggeredItem(index = 3) {
+                    DashboardRiskWatchSection(
+                        allTasks = allTasks,
+                        allHabits = allHabits,
+                        waterLogs = waterLogs,
+                        tabletReminders = tabletReminders,
+                        allFinanceLogs = allFinanceLogs,
+                        allStockTrades = allStockTrades,
+                        allBirthdays = allBirthdays,
+                        badHabits = badHabits,
+                        todayStr = todayStr,
+                        waterGoalDefault = defaultWaterGoal,
+                        onCompleteTask = { viewModel.toggleTaskCompletion(it) },
+                        onCheckInHabit = { viewModel.toggleHabitToday(it) },
+                        onTakeMedicine = { viewModel.toggleTabletTaken(it, todayStr) },
+                        onAddWater = { viewModel.adjustWaterLog(1) },
+                        onShieldBadHabit = { viewModel.logBadHabitAvoidance(it) },
                         onNavigate = onNavigate
                     )
                 }
             }
         }
 
-        // --- Badges & Achievements Mastery Hall Board ---
-        item {
-            StaggeredItem(index = 14) {
-                DashboardBadgesAndAchievementsHallWidget(
-                    allBoardItems = allAchievements,
-                    onNavigate = onNavigate
-                )
+        // --- 3. Attention Now Strip (Overdue Tasks, Due Meds, T+1/T+2 Stocks, Wishlist Alerts) ---
+        if (DashboardCardId.ATTENTION_NOW !in hiddenCards) {
+            item(key = DashboardCardId.ATTENTION_NOW) {
+                StaggeredItem(index = 3) {
+                    DashboardAttentionNowCard(
+                        allTasks = allTasks,
+                        tabletReminders = tabletReminders,
+                        stockTrades = allStockTrades,
+                        reminderWishlist = reminderWishlist,
+                        todayStr = todayStr,
+                        onCompleteTask = { viewModel.toggleTaskCompletion(it) },
+                        onPostponeTask = { activePostponeTask = it },
+                        onTakeMedicine = { viewModel.toggleTabletTaken(it, todayStr) },
+                        onMarkWishBought = { viewModel.toggleWishPurchased(it) },
+                        onNavigate = onNavigate
+                    )
+                }
+            }
+        }
+
+        // --- 4. Combined Money & Markets Bento Card (Finance + Stocks with Timeframe Switcher) ---
+        if (DashboardCardId.MONEY_MARKETS !in hiddenCards) {
+            item(key = DashboardCardId.MONEY_MARKETS) {
+                StaggeredItem(index = 4) {
+                    DashboardMoneyMarketsCard(
+                        financeLogs = allFinanceLogs,
+                        stockTrades = allStockTrades,
+                        todayStr = todayStr,
+                        timeframe = moneyTimeframe,
+                        onTimeframeChange = { moneyTimeframe = it },
+                        onOpenFinance = { onNavigate("finance") },
+                        onOpenStocks = { onNavigate("stock_market") }
+                    )
+                }
+            }
+        }
+
+        // --- 5. Health & Medicine Pulse Bento (Live Water Ring + Next Medicine Dose + Sleep/Move) ---
+        if (DashboardCardId.HEALTH_MEDICINE !in hiddenCards) {
+            item(key = DashboardCardId.HEALTH_MEDICINE) {
+                StaggeredItem(index = 5) {
+                    DashboardHealthMedicineBento(
+                        waterLogs = waterLogs,
+                        tabletReminders = tabletReminders,
+                        sleepLogs = sleepLogs,
+                        exerciseLogs = exerciseLogs,
+                        todayStr = todayStr,
+                        defaultWaterGoal = defaultWaterGoal,
+                        onAdjustWater = { delta -> viewModel.adjustWaterLog(delta) },
+                        onTakeMedicine = { med -> viewModel.toggleTabletTaken(med, todayStr) },
+                        onOpenHealth = { onNavigate("health") }
+                    )
+                }
+            }
+        }
+
+        // --- 6. Interactive Tasks & Habits Checklist (with Folded Habit Streak Pills) ---
+        if (DashboardCardId.ACTION_CHECKLIST !in hiddenCards) {
+            item(key = DashboardCardId.ACTION_CHECKLIST) {
+                StaggeredItem(index = 6) {
+                    DashboardActionChecklistCard(
+                        tasks = allTasks,
+                        habits = allHabits,
+                        todayStr = todayStr,
+                        onToggleTask = { viewModel.toggleTaskCompletion(it) },
+                        onPinTask = { viewModel.togglePinTask(it.id) },
+                        onPostponeTask = { activePostponeTask = it },
+                        onToggleHabit = { viewModel.toggleHabitToday(it) },
+                        onHabitClick = { viewModel.setActiveDetailHabit(it) },
+                        onAddTask = { viewModel.setPendingWidgetQuickAction(TrackWiseWidgetKit.QUICK_ADD_TASK) },
+                        onAddHabit = { viewModel.setPendingWidgetQuickAction(TrackWiseWidgetKit.QUICK_ADD_HABIT) },
+                        onOpenTasksTab = { onNavigate("tasks") },
+                        onOpenHabitsTab = { onNavigate("habits") }
+                    )
+                }
+            }
+        }
+
+        // --- 7. Focus Deep-Work & Live Tasbih Bento ---
+        if (DashboardCardId.FOCUS_TASBIH !in hiddenCards) {
+            item(key = DashboardCardId.FOCUS_TASBIH) {
+                StaggeredItem(index = 7) {
+                    DashboardFocusTasbihBento(
+                        analyticsTelemetry = analyticsTelemetry,
+                        tasbihZikars = tasbihZikars,
+                        selectedZikarId = selectedTasbihZikarId,
+                        todayStr = todayStr,
+                        isMuslim = isMuslim,
+                        onIncrementTasbih = { id -> viewModel.incrementTasbihZikar(id) },
+                        onSelectTasbih = { id -> viewModel.selectTasbihZikar(id) },
+                        onOpenFocus = { viewModel.setPendingWidgetQuickAction(TrackWiseWidgetKit.QUICK_OPEN_FOCUS) },
+                        onOpenTasbih = { viewModel.setPendingWidgetQuickAction(TrackWiseWidgetKit.QUICK_OPEN_TASBIH) }
+                    )
+                }
+            }
+        }
+
+        // --- 8. 30-Day Occasions Countdown & Pinned Notes Bento ---
+        if (DashboardCardId.OCCASIONS_NOTES !in hiddenCards) {
+            item(key = DashboardCardId.OCCASIONS_NOTES) {
+                StaggeredItem(index = 8) {
+                    DashboardOccasionsNotesBento(
+                        birthdays = allBirthdays,
+                        notes = allNotes,
+                        onOpenOccasions = { onNavigate("occasions") },
+                        onOpenNotes = { onNavigate("notes") }
+                    )
+                }
+            }
+        }
+
+        // --- 9. Compact Habit Breaker Defense Card (only when bad habits exist) ---
+        if (DashboardCardId.HABIT_BREAKERS !in hiddenCards && badHabits.isNotEmpty()) {
+            item(key = DashboardCardId.HABIT_BREAKERS) {
+                StaggeredItem(index = 9) {
+                    DashboardHabitBreakersCompactCard(
+                        badHabits = badHabits,
+                        onOpenHabitBreaker = { onNavigate("habit_breaker") }
+                    )
+                }
+            }
+        }
+
+        // --- 10. Slim Tappable Achievements Banner (Opens Full Mastery Hall Sheet) ---
+        if (DashboardCardId.ACHIEVEMENTS_BANNER !in hiddenCards) {
+            item(key = DashboardCardId.ACHIEVEMENTS_BANNER) {
+                StaggeredItem(index = 10) {
+                    DashboardAchievementsBanner(
+                        allAchievements = allAchievements,
+                        onOpenAchievementsSheet = { showAchievementsSheet = true }
+                    )
+                }
             }
         }
     }
 
+    // --- Postpone Task Dialog ---
     activePostponeTask?.let { task ->
         PostponeTaskDialog(
             task = task,
@@ -613,7 +425,7 @@ fun DashboardScreen(
             },
             onSkipReoccurrence = {
                 val cal = Calendar.getInstance()
-                val sdf = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault())
+                val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
                 cal.add(Calendar.DAY_OF_YEAR, 1)
                 val tomorrow = sdf.format(cal.time)
                 val updatedTask = task.copy(deadline = tomorrow, startDate = tomorrow, completed = false)
@@ -623,7 +435,39 @@ fun DashboardScreen(
         )
     }
 
+    // --- Dashboard Card Customizer Bottom Sheet ---
+    if (showCustomizerSheet) {
+        DashboardCustomizerSheet(
+            hiddenCards = hiddenCards,
+            onToggleCard = { cardId -> viewModel.toggleDashboardCardVisibility(cardId) },
+            onResetDefaults = { viewModel.resetDashboardCards() },
+            onDismiss = { showCustomizerSheet = false }
+        )
+    }
 
+    // --- Full Badges & Achievements Hall Bottom Sheet ---
+    if (showAchievementsSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showAchievementsSheet = false },
+            containerColor = MaterialTheme.colorScheme.surface
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 28.dp)
+            ) {
+                DashboardBadgesAndAchievementsHallWidget(
+                    allBoardItems = allAchievements,
+                    onNavigate = { target ->
+                        showAchievementsSheet = false
+                        onNavigate(target)
+                    }
+                )
+            }
+        }
+    }
 }
 
 @Composable
@@ -1091,7 +935,7 @@ fun WaterIntakeWidget(
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                imageVector = Icons.Default.WaterDrop,
+                                imageVector = AppSectionIcons.Hydration,
                                 contentDescription = "Glass $i",
                                 tint = if (isFilled) BrandCyan else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f),
                                 modifier = Modifier.size(20.dp)
@@ -1839,7 +1683,7 @@ fun DailyHabitsWidget(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            Icons.Default.LocalFireDepartment,
+                            AppSectionIcons.Habits,
                             contentDescription = null,
                             tint = BrandOrange,
                             modifier = Modifier.size(16.dp)
@@ -2610,20 +2454,12 @@ fun DashboardTopHabitBreakersWidget(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(BrandRose.copy(alpha = 0.12f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Block,
-                            contentDescription = null,
-                            tint = BrandRose,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
+                    SectionIconBadge(
+                        icon = AppSectionIcons.HabitBreaker,
+                        tint = BrandRose,
+                        size = 38.dp,
+                        isActive = true
+                    )
                     Column {
                         Text(
                             text = "TOP HABIT BREAKERS",
@@ -2754,20 +2590,12 @@ fun DashboardFinanceSummaryWidget(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(BrandGreen.copy(alpha = 0.15f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.AccountBalanceWallet,
-                            contentDescription = null,
-                            tint = BrandGreen,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
+                    SectionIconBadge(
+                        icon = AppSectionIcons.Finance,
+                        tint = BrandGreen,
+                        size = 38.dp,
+                        isActive = true
+                    )
                     Column {
                         Text(
                             text = "MONTHLY FINANCE SUMMARY",
@@ -2967,20 +2795,12 @@ fun DashboardOccasionsCountdownWidget(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(BrandOrange.copy(alpha = 0.15f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.HourglassEmpty,
-                            contentDescription = null,
-                            tint = BrandOrange,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
+                    SectionIconBadge(
+                        icon = AppSectionIcons.Countdown,
+                        tint = BrandOrange,
+                        size = 38.dp,
+                        isActive = true
+                    )
                     Column {
                         Text(
                             text = "Upcoming Occasions",
@@ -3135,20 +2955,12 @@ fun DashboardWishlistRemindersWidget(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(BrandPink.copy(alpha = 0.15f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Star,
-                            contentDescription = null,
-                            tint = BrandPink,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
+                    SectionIconBadge(
+                        icon = AppSectionIcons.Wishlist,
+                        tint = BrandPink,
+                        size = 38.dp,
+                        isActive = true
+                    )
                     Column {
                         Text(
                             text = "WISHLIST REMINDERS",
@@ -3856,20 +3668,12 @@ fun DashboardStockPnLWidget(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(BrandCyan.copy(alpha = 0.15f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.TrendingUp,
-                            contentDescription = null,
-                            tint = BrandCyan,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
+                    SectionIconBadge(
+                        icon = AppSectionIcons.StockMarket,
+                        tint = BrandCyan,
+                        size = 38.dp,
+                        isActive = true
+                    )
                     Column {
                         Text(
                             text = "STOCK MARKET PORTFOLIO",

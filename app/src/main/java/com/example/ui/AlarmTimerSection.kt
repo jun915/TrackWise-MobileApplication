@@ -221,9 +221,9 @@ fun AlarmsSubSection(viewModel: TrackWiseViewModel) {
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Icon(
-                        imageVector = Icons.Default.AccessAlarms,
+                        imageVector = AppSectionIcons.Alarms,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.3f),
+                        tint = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.35f),
                         modifier = Modifier.size(48.dp)
                     )
                     Spacer(modifier = Modifier.height(8.dp))

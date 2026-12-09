@@ -266,29 +266,20 @@ fun ArchiveScreen(
                                     )
                                 }
 
-                                DropdownMenu(
+                                AppThemedDropdownMenu(
                                     expanded = show3DotsMenu,
-                                    onDismissRequest = { show3DotsMenu = false }
+                                    onDismissRequest = { show3DotsMenu = false },
+                                    minWidth = 228.dp
                                 ) {
                                     val isSingleSelected = selectedItemIds.size == 1
                                     val singleId = if (isSingleSelected) selectedItemIds.first() else null
                                     val isSinglePinned = singleId != null && pinnedIds.contains(singleId)
 
                                     if (isSingleSelected) {
-                                        DropdownMenuItem(
-                                            text = {
-                                                Text(
-                                                    text = if (isSinglePinned) "Unpin from Top" else "Pin to Top",
-                                                    fontWeight = FontWeight.SemiBold
-                                                )
-                                            },
-                                            leadingIcon = {
-                                                Icon(
-                                                    imageVector = Icons.Default.PushPin,
-                                                    contentDescription = null,
-                                                    tint = BrandAmber
-                                                )
-                                            },
+                                        AppThemedDropdownItem(
+                                            text = if (isSinglePinned) "Unpin from Top" else "Pin to Top",
+                                            leadingIcon = Icons.Default.PushPin,
+                                            leadingIconTint = BrandAmber,
                                             onClick = {
                                                 singleId?.let { id ->
                                                     pinnedIds = if (isSinglePinned) pinnedIds - id else pinnedIds + id
@@ -299,21 +290,12 @@ fun ArchiveScreen(
                                         )
                                     }
 
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                text = "Mark Incomplete (${selectedItemIds.size})",
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = BrandViolet
-                                            )
-                                        },
-                                        leadingIcon = {
-                                            Icon(
-                                                imageVector = Icons.Default.Undo,
-                                                contentDescription = null,
-                                                tint = BrandViolet
-                                            )
-                                        },
+                                    AppThemedDropdownItem(
+                                        text = "Mark Incomplete",
+                                        badgeText = "${selectedItemIds.size}",
+                                        badgeColor = BrandViolet,
+                                        leadingIcon = Icons.Default.Undo,
+                                        leadingIconTint = BrandViolet,
                                         onClick = {
                                             val targets = allArchivedItems.filter { selectedItemIds.contains(it.id) }
                                             targets.forEach { item ->
@@ -342,21 +324,13 @@ fun ArchiveScreen(
                                         }
                                     )
 
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                text = "Delete Permanently (${selectedItemIds.size})",
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = MaterialTheme.colorScheme.error
-                                            )
-                                        },
-                                        leadingIcon = {
-                                            Icon(
-                                                imageVector = Icons.Default.Delete,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.error
-                                            )
-                                        },
+                                    AppThemedDropdownDivider()
+                                    AppThemedDropdownItem(
+                                        text = "Delete Permanently",
+                                        badgeText = "${selectedItemIds.size}",
+                                        badgeColor = MaterialTheme.colorScheme.error,
+                                        leadingIcon = Icons.Default.Delete,
+                                        isDestructive = true,
                                         onClick = {
                                             val targets = allArchivedItems.filter { selectedItemIds.contains(it.id) }
                                             targets.forEach { item ->

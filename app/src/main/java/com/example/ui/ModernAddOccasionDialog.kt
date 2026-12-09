@@ -167,9 +167,10 @@ fun ModernAddOccasionDialog(
     // Customization / Appearance State
     var selectedIcon by remember {
         mutableStateOf(
-            when (selectedType.lowercase()) {
+            editingBirthday?.customIcon?.takeIf { it.isNotBlank() } ?: when (selectedType.lowercase()) {
                 "birthday" -> "cake"
                 "anniversary", "marriage anniversary" -> "favorite"
+                "death anniversary" -> "flower"
                 "countdown" -> "hourglass"
                 "holiday" -> "star"
                 else -> "cake"
@@ -331,11 +332,10 @@ fun ModernAddOccasionDialog(
                                     .clickable { showIconPickerDialog = true },
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(
-                                    imageVector = getVectorForIconKey(selectedIcon),
-                                    contentDescription = "Occasion Icon",
+                                HabitIconView(
+                                    icon = selectedIcon,
                                     tint = Color.White,
-                                    modifier = Modifier.size(42.dp)
+                                    size = 42.dp
                                 )
                                 Box(
                                     modifier = Modifier
@@ -503,7 +503,7 @@ fun ModernAddOccasionDialog(
                                 shape = RoundedCornerShape(24.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(52.dp)
+                                    .heightIn(min = 52.dp)
                                     .testTag("occasion_next_button")
                             ) {
                                 Text("Next", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
@@ -548,7 +548,8 @@ fun ModernAddOccasionDialog(
                                     customFontStyle = selectedFontStyle,
                                     reminderOptions = selectedReminders.joinToString(","),
                                     repeatPattern = repeatOption,
-                                    countingMode = selectedCountingMode
+                                    countingMode = selectedCountingMode,
+                                    customIcon = selectedIcon.takeIf { it.isNotBlank() }
                                 )
                                 onSaveOccasion(finalEntity)
                                 onDismissRequest()
@@ -1172,6 +1173,7 @@ fun ModernAddOccasionDialog(
                             showIconPickerDialog = false
                         },
                         accentColor = PinkAccent,
+                        domain = IconPickerDomain.OCCASIONS,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -1700,6 +1702,7 @@ private fun AppearanceSelectionScreen(
                     selectedIcon = selectedIcon,
                     onIconSelected = onIconSelected,
                     accentColor = parsedColor,
+                    domain = IconPickerDomain.OCCASIONS,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -1820,7 +1823,7 @@ private fun AppearanceSelectionScreen(
                 shape = RoundedCornerShape(24.dp),
                 modifier = Modifier
                     .weight(1f)
-                    .height(52.dp)
+                    .heightIn(min = 52.dp)
             ) {
                 Text("Back", fontSize = 15.sp, fontWeight = FontWeight.Bold)
             }
@@ -1831,7 +1834,7 @@ private fun AppearanceSelectionScreen(
                 shape = RoundedCornerShape(24.dp),
                 modifier = Modifier
                     .weight(2f)
-                    .height(52.dp)
+                    .heightIn(min = 52.dp)
                     .testTag("occasion_save_button")
             ) {
                 Text("Save Occasion", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
@@ -1932,27 +1935,13 @@ fun HabitIconView(
     modifier: Modifier = Modifier
 ) {
     val cleanKey = icon.trim()
-    val isEmoji = cleanKey.any { it.code > 127 || it.isSurrogate() }
-    if (isEmoji) {
-        androidx.compose.foundation.layout.Box(
-            modifier = modifier.size(size),
-            contentAlignment = androidx.compose.ui.Alignment.Center
-        ) {
-            androidx.compose.material3.Text(
-                text = cleanKey,
-                fontSize = (size.value * 0.85f).sp,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center
-            )
-        }
-    } else {
-        val vector = getVectorForIconKey(cleanKey)
-        Icon(
-            imageVector = vector,
-            contentDescription = null,
-            tint = tint,
-            modifier = modifier.size(size)
-        )
-    }
+    AppSmartIcon(
+        iconKey = cleanKey,
+        fallbackVector = getVectorForIconKey(cleanKey),
+        tint = tint,
+        modifier = modifier,
+        size = size
+    )
 }
 
 @Composable
@@ -1961,88 +1950,18 @@ fun FlatColorIconPicker(
     onIconSelected: (String) -> Unit,
     accentColor: Color = MaterialTheme.colorScheme.primary,
     searchQuery: String = "",
+    domain: IconPickerDomain = IconPickerDomain.GENERAL,
     modifier: Modifier = Modifier
 ) {
-    val iconsList = remember { com.example.utils.FLAT_COLOR_ICONS }
-
-    val sortedIcons = remember(iconsList, searchQuery) {
-        val query = searchQuery.trim().lowercase()
-        if (query.isBlank()) {
-            iconsList
-        } else {
-            val keywords = query.split("\\s+".toRegex()).filter { it.isNotBlank() }
-            fun score(spec: com.example.utils.FlatColorIconSpec): Int {
-                var s = 0
-                val nameLower = spec.name.lowercase()
-                val emojiStr = spec.emoji
-                for (kw in keywords) {
-                    if (nameLower == kw || emojiStr == kw) s += 100
-                    else if (nameLower.startsWith(kw)) s += 50
-                    else if (nameLower.split(" ").any { it.startsWith(kw) }) s += 30
-                    else if (nameLower.contains(kw)) s += 10
-                }
-                return s
-            }
-            val scored = iconsList.map { Pair(it, score(it)) }
-            val matching = scored.filter { it.second > 0 }.sortedByDescending { it.second }.map { it.first }
-            val nonMatching = scored.filter { it.second == 0 }.map { it.first }
-            matching + nonMatching
-        }
-    }
-
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        val iconRows = 4
-        val chunked = remember(sortedIcons) { sortedIcons.chunked(iconRows) }
-        
-        androidx.compose.foundation.lazy.LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PaddingValues(vertical = 4.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(210.dp)
-        ) {
-            items(chunked) { columnIcons ->
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    columnIcons.forEach { iconSpec ->
-                        val isSelected = selectedIcon == iconSpec.emoji
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size(42.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(
-                                    if (isSelected) accentColor.copy(alpha = 0.15f)
-                                    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
-                                )
-                                .border(
-                                    width = if (isSelected) 2.dp else 0.dp,
-                                    color = if (isSelected) accentColor else Color.Transparent,
-                                    shape = RoundedCornerShape(10.dp)
-                                )
-                                .clickable { onIconSelected(iconSpec.emoji) }
-                        ) {
-                            Text(
-                                text = iconSpec.emoji,
-                                fontSize = 24.sp,
-                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                            )
-                            if (isSelected) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(8.dp)
-                                        .background(accentColor, CircleShape)
-                                        .align(Alignment.BottomEnd)
-                                        .offset(x = 1.dp, y = 1.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
+    CuratedSectionIconPicker(
+        domain = domain,
+        selectedIcon = selectedIcon,
+        onIconSelected = onIconSelected,
+        accentColor = accentColor,
+        externalSearchQuery = searchQuery,
+        showInternalSearch = true,
+        modifier = modifier
+    )
 }
 
 fun getBrushForPreset(presetKey: String, accentColor: Color): Brush {
@@ -2054,3 +1973,30 @@ fun getBrushForPreset(presetKey: String, accentColor: Color): Brush {
         else -> Brush.verticalGradient(listOf(accentColor.copy(alpha = 0.12f), accentColor.copy(alpha = 0.04f)))
     }
 }
+
+fun resolveOccasionIconKey(bday: BirthdayEntity): String {
+    val saved = bday.customIcon?.trim()
+    if (!saved.isNullOrEmpty()) return saved
+    val bdayType = bday.category.split("|").firstOrNull()?.trim()?.lowercase(Locale.ROOT) ?: ""
+    return when (bdayType) {
+        "marriage anniversary", "anniversary" -> "favorite"
+        "death anniversary" -> "flower"
+        "countdown" -> "hourglass"
+        "holiday" -> "star"
+        else -> "cake"
+    }
+}
+
+fun resolveOccasionAccentColor(bday: BirthdayEntity, fallback: Color): Color {
+    val rawHex = bday.customTextColor?.trim()
+    if (rawHex.isNullOrEmpty()) return fallback
+    return try {
+        val parsed = Color(android.graphics.Color.parseColor(rawHex))
+        // Avoid invisible pure white or near-white accents on light card surfaces
+        val luminance = 0.299f * parsed.red + 0.587f * parsed.green + 0.114f * parsed.blue
+        if (luminance > 0.90f) fallback else parsed
+    } catch (_: Exception) {
+        fallback
+    }
+}
+

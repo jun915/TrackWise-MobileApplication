@@ -49,6 +49,13 @@ fun StockMarketScreen(
 ) {
     // 0: Overview, 1: Calculator, 2: Buy, 3: Sell, 4: Logs
     var activeTab by rememberSaveable { mutableStateOf(0) }
+    val pendingStockTab by viewModel.pendingStockMarketTab.collectAsState()
+    LaunchedEffect(pendingStockTab) {
+        pendingStockTab?.let { target ->
+            activeTab = target.coerceIn(0, 4)
+            viewModel.setPendingStockMarketTab(null)
+        }
+    }
     var editingBuyTrade by remember { mutableStateOf<StockTradeEntity?>(null) }
     var editingSellTrade by remember { mutableStateOf<StockTradeEntity?>(null) }
     var buyDraft by remember { mutableStateOf<BuyOrderDraft?>(null) }

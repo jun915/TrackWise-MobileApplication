@@ -285,7 +285,7 @@ fun SocialScreen(
                                     ),
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(56.dp)
+                                        .heightIn(min = 56.dp)
                                         .testTag("friend_email_input")
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
@@ -303,7 +303,7 @@ fun SocialScreen(
                                     colors = ButtonDefaults.buttonColors(containerColor = BrandViolet),
                                     shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier
-                                        .height(56.dp)
+                                        .heightIn(min = 56.dp)
                                         .testTag("add_friend_btn"),
                                     contentPadding = PaddingValues(horizontal = 16.dp)
                                 ) {
