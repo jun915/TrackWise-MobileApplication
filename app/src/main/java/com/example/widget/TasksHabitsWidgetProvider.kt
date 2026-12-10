@@ -37,14 +37,17 @@ class TasksHabitsWidgetProvider : AppWidgetProvider() {
     )
 
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
-        val pendingResult = goAsync()
+        if (appWidgetIds.isEmpty()) return
+        val pendingResult = try { goAsync() } catch (_: Throwable) { null }
         scope.launch {
             try {
                 for (id in appWidgetIds) {
                     renderWidget(context, appWidgetManager, id)
                 }
+            } catch (t: Throwable) {
+                t.printStackTrace()
             } finally {
-                pendingResult.finish()
+                try { pendingResult?.finish() } catch (_: Throwable) {}
             }
         }
     }
@@ -57,14 +60,16 @@ class TasksHabitsWidgetProvider : AppWidgetProvider() {
                 val appWidgetId = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
                 val mode = intent.getStringExtra(EXTRA_MODE) ?: "all"
                 if (appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
-                    val pendingResult = goAsync()
+                    val pendingResult = try { goAsync() } catch (_: Throwable) { null }
                     scope.launch {
                         try {
                             context.getSharedPreferences(TrackWiseWidgetKit.WIDGET_STATE_PREFS, Context.MODE_PRIVATE)
                                 .edit().putString("checklist_mode_$appWidgetId", mode).apply()
                             renderWidget(context, AppWidgetManager.getInstance(context), appWidgetId)
+                        } catch (t: Throwable) {
+                            t.printStackTrace()
                         } finally {
-                            pendingResult.finish()
+                            try { pendingResult?.finish() } catch (_: Throwable) {}
                         }
                     }
                 }
@@ -72,7 +77,7 @@ class TasksHabitsWidgetProvider : AppWidgetProvider() {
             ACTION_TOGGLE_ITEM -> {
                 val itemType = intent.getStringExtra(EXTRA_ITEM_TYPE) ?: return
                 val itemId = intent.getStringExtra(EXTRA_ITEM_ID) ?: return
-                val pendingResult = goAsync()
+                val pendingResult = try { goAsync() } catch (_: Throwable) { null }
                 scope.launch {
                     try {
                         if (itemType == "task") {
@@ -81,23 +86,10 @@ class TasksHabitsWidgetProvider : AppWidgetProvider() {
                             TrackWiseWidgetKit.toggleHabitCompletedToday(context, itemId)
                         }
                         TrackWiseWidgetUpdater.refreshAllWidgets(context)
+                    } catch (t: Throwable) {
+                        t.printStackTrace()
                     } finally {
-                        pendingResult.finish()
-                    }
-                }
-            }
-            AppWidgetManager.ACTION_APPWIDGET_UPDATE -> {
-                val pendingResult = goAsync()
-                scope.launch {
-                    try {
-                        val manager = AppWidgetManager.getInstance(context)
-                        val ids = intent.getIntArrayExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS)
-                            ?: manager.getAppWidgetIds(ComponentName(context, TasksHabitsWidgetProvider::class.java))
-                        for (id in ids) {
-                            renderWidget(context, manager, id)
-                        }
-                    } finally {
-                        pendingResult.finish()
+                        try { pendingResult?.finish() } catch (_: Throwable) {}
                     }
                 }
             }

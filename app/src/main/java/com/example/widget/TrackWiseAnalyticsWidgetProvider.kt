@@ -46,15 +46,18 @@ class TrackWiseAnalyticsWidgetProvider : AppWidgetProvider() {
     }
 
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
-        val pendingResult = goAsync()
+        if (appWidgetIds.isEmpty()) return
+        val pendingResult = try { goAsync() } catch (_: Throwable) { null }
         scope.launch {
             try {
                 for (id in appWidgetIds) {
                     renderWidget(context, appWidgetManager, id)
                 }
                 scheduleNextUpdate(context)
+            } catch (t: Throwable) {
+                t.printStackTrace()
             } finally {
-                pendingResult.finish()
+                try { pendingResult?.finish() } catch (_: Throwable) {}
             }
         }
     }
@@ -67,14 +70,16 @@ class TrackWiseAnalyticsWidgetProvider : AppWidgetProvider() {
                 val appWidgetId = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
                 val tabName = intent.getStringExtra(EXTRA_TAB_NAME) ?: "finance"
                 if (appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
-                    val pendingResult = goAsync()
+                    val pendingResult = try { goAsync() } catch (_: Throwable) { null }
                     scope.launch {
                         try {
                             context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                                 .edit().putString("active_tab_$appWidgetId", tabName).apply()
                             renderWidget(context, AppWidgetManager.getInstance(context), appWidgetId)
+                        } catch (t: Throwable) {
+                            t.printStackTrace()
                         } finally {
-                            pendingResult.finish()
+                            try { pendingResult?.finish() } catch (_: Throwable) {}
                         }
                     }
                 }
@@ -82,23 +87,24 @@ class TrackWiseAnalyticsWidgetProvider : AppWidgetProvider() {
             ACTION_CYCLE_HEALTH_DAY -> {
                 val appWidgetId = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
                 if (appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
-                    val pendingResult = goAsync()
+                    val pendingResult = try { goAsync() } catch (_: Throwable) { null }
                     scope.launch {
                         try {
                             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                             val nextIdx = (prefs.getInt("health_inspected_idx_$appWidgetId", 6) + 1) % 7
                             prefs.edit().putInt("health_inspected_idx_$appWidgetId", nextIdx).apply()
                             renderWidget(context, AppWidgetManager.getInstance(context), appWidgetId)
+                        } catch (t: Throwable) {
+                            t.printStackTrace()
                         } finally {
-                            pendingResult.finish()
+                            try { pendingResult?.finish() } catch (_: Throwable) {}
                         }
                     }
                 }
             }
             ACTION_REFRESH_ANALYTICS,
-            ACTION_ANALYTICS_WIDGET_AUTOREFRESH,
-            AppWidgetManager.ACTION_APPWIDGET_UPDATE -> {
-                val pendingResult = goAsync()
+            ACTION_ANALYTICS_WIDGET_AUTOREFRESH -> {
+                val pendingResult = try { goAsync() } catch (_: Throwable) { null }
                 scope.launch {
                     try {
                         val manager = AppWidgetManager.getInstance(context)
@@ -110,8 +116,10 @@ class TrackWiseAnalyticsWidgetProvider : AppWidgetProvider() {
                         if (action == ACTION_ANALYTICS_WIDGET_AUTOREFRESH) {
                             scheduleNextUpdate(context)
                         }
+                    } catch (t: Throwable) {
+                        t.printStackTrace()
                     } finally {
-                        pendingResult.finish()
+                        try { pendingResult?.finish() } catch (_: Throwable) {}
                     }
                 }
             }

@@ -33,15 +33,18 @@ class TrackWiseWidgetProvider : AppWidgetProvider() {
     }
 
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
-        val pendingResult = goAsync()
+        if (appWidgetIds.isEmpty()) return
+        val pendingResult = try { goAsync() } catch (_: Throwable) { null }
         scope.launch {
             try {
                 for (id in appWidgetIds) {
                     renderWidget(context, appWidgetManager, id)
                 }
                 scheduleNextUpdate(context)
+            } catch (t: Throwable) {
+                t.printStackTrace()
             } finally {
-                pendingResult.finish()
+                try { pendingResult?.finish() } catch (_: Throwable) {}
             }
         }
     }
@@ -51,20 +54,21 @@ class TrackWiseWidgetProvider : AppWidgetProvider() {
         val action = intent.action ?: return
         when (action) {
             ACTION_OVERVIEW_ADD_WATER -> {
-                val pendingResult = goAsync()
+                val pendingResult = try { goAsync() } catch (_: Throwable) { null }
                 scope.launch {
                     try {
                         TrackWiseWidgetKit.adjustWaterToday(context, 1)
                         TrackWiseWidgetUpdater.refreshAllWidgets(context)
+                    } catch (t: Throwable) {
+                        t.printStackTrace()
                     } finally {
-                        pendingResult.finish()
+                        try { pendingResult?.finish() } catch (_: Throwable) {}
                     }
                 }
             }
             ACTION_OVERVIEW_REFRESH,
-            ACTION_WIDGET_AUTOREFRESH,
-            AppWidgetManager.ACTION_APPWIDGET_UPDATE -> {
-                val pendingResult = goAsync()
+            ACTION_WIDGET_AUTOREFRESH -> {
+                val pendingResult = try { goAsync() } catch (_: Throwable) { null }
                 scope.launch {
                     try {
                         val manager = AppWidgetManager.getInstance(context)
@@ -76,8 +80,10 @@ class TrackWiseWidgetProvider : AppWidgetProvider() {
                         if (action == ACTION_WIDGET_AUTOREFRESH) {
                             scheduleNextUpdate(context)
                         }
+                    } catch (t: Throwable) {
+                        t.printStackTrace()
                     } finally {
-                        pendingResult.finish()
+                        try { pendingResult?.finish() } catch (_: Throwable) {}
                     }
                 }
             }

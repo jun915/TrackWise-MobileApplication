@@ -1063,26 +1063,36 @@ class ReminderReceiver : BroadcastReceiver() {
             return h * 60 + m
         }
 
-        private fun getSoundRawId(soundName: String): Int = when (soundName) {
-            "iPhone" -> com.example.R.raw.i_phone
-            "Messages" -> com.example.R.raw.messages
-            "Notification" -> com.example.R.raw.notification
-            "Soft Notification" -> com.example.R.raw.soft_notification
-            "Cute Sound" -> com.example.R.raw.cute_sound
-            else -> 0
+        private fun getSoundPrefForCategory(prefs: android.content.SharedPreferences, category: String): String {
+            val fallback = prefs.getString("alarm_sound", "iPhone") ?: "iPhone"
+            return when (category) {
+                CATEGORY_ALARMS -> fallback
+                CATEGORY_MEDICATIONS -> prefs.getString("med_sound", null)?.takeIf { it.isNotBlank() } ?: fallback
+                else -> prefs.getString("reminder_sound", null)?.takeIf { it.isNotBlank() } ?: fallback
+            }
+        }
+
+        private fun getVibrationPatternForCategory(prefs: android.content.SharedPreferences, category: String): LongArray {
+            val preset = prefs.getString("haptic_preset", "balanced") ?: "balanced"
+            if (category == CATEGORY_ALARMS) {
+                return when (preset) {
+                    "light" -> longArrayOf(0, 220, 180, 220, 180, 220)
+                    "strong" -> longArrayOf(0, 550, 180, 550, 180, 550)
+                    else -> longArrayOf(0, 400, 200, 400, 200, 400)
+                }
+            }
+            return when (preset) {
+                "light" -> longArrayOf(0, 70, 50, 70)
+                "strong" -> longArrayOf(0, 220, 80, 220)
+                else -> longArrayOf(0, 120, 60, 120)
+            }
         }
 
         fun resolveChannelId(context: Context, category: String): String {
             val prefs = context.getSharedPreferences(SESSION_PREFS, Context.MODE_PRIVATE)
-            val soundName = prefs.getString("alarm_sound", "iPhone") ?: "iPhone"
-            val rawId = getSoundRawId(soundName)
-            val suffix = if (rawId != 0 && soundName != "None") {
-                soundName.lowercase(Locale.US).replace(Regex("[^a-z0-9]+"), "_").trim('_')
-            } else {
-                "silent"
-            }
-            val versionTag = if (category == CATEGORY_GENERAL || category == CATEGORY_ALARMS) "_v2" else ""
-            return "trackwise_ch_${category}_${suffix}$versionTag"
+            val soundVal = getSoundPrefForCategory(prefs, category)
+            val suffix = com.example.utils.SoundStudioLibrary.buildChannelSuffix(soundVal)
+            return "trackwise_ch_${category}_${suffix}_v3"
         }
 
         private fun channelMetadata(category: String): Pair<String, String> = when (category) {
@@ -1100,8 +1110,9 @@ class ReminderReceiver : BroadcastReceiver() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 if (notificationManager.getNotificationChannel(channelId) == null) {
                     val prefs = context.getSharedPreferences(SESSION_PREFS, Context.MODE_PRIVATE)
-                    val soundName = prefs.getString("alarm_sound", "iPhone") ?: "iPhone"
-                    val rawId = getSoundRawId(soundName)
+                    val soundVal = getSoundPrefForCategory(prefs, category)
+                    val isAlarm = category == CATEGORY_ALARMS
+                    val soundUri = com.example.utils.SoundStudioLibrary.resolveNotificationSoundUri(context, soundVal, isAlarm)
                     val vibrationAllowed = prefs.getBoolean("vibration_enabled", true) &&
                         prefs.getBoolean("vibrate_on_notification", true)
                     val (displayName, desc) = channelMetadata(category)
@@ -1109,20 +1120,15 @@ class ReminderReceiver : BroadcastReceiver() {
 
                     val channel = NotificationChannel(channelId, displayName, importance).apply {
                         description = desc
-                        enableVibration(vibrationAllowed || category == CATEGORY_ALARMS)
-                        if (vibrationAllowed || category == CATEGORY_ALARMS) {
-                            vibrationPattern = if (category == CATEGORY_ALARMS) {
-                                longArrayOf(0, 400, 200, 400, 200, 400)
-                            } else {
-                                longArrayOf(0, 120, 60, 120)
-                            }
+                        enableVibration(vibrationAllowed || isAlarm)
+                        if (vibrationAllowed || isAlarm) {
+                            vibrationPattern = getVibrationPatternForCategory(prefs, category)
                         }
-                        if (category == CATEGORY_ALARMS) {
+                        if (isAlarm) {
                             setBypassDnd(true)
                         }
-                        if (rawId != 0 && soundName != "None") {
-                            val soundUri = Uri.parse("android.resource://${context.packageName}/$rawId")
-                            val usage = if (category == CATEGORY_ALARMS) {
+                        if (soundUri != null) {
+                            val usage = if (isAlarm) {
                                 AudioAttributes.USAGE_ALARM
                             } else {
                                 AudioAttributes.USAGE_NOTIFICATION
@@ -1132,7 +1138,7 @@ class ReminderReceiver : BroadcastReceiver() {
                                 .setUsage(usage)
                                 .build()
                             setSound(soundUri, audioAttributes)
-                        } else if (category == CATEGORY_ALARMS) {
+                        } else if (isAlarm) {
                             val defaultAlarmUri = android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_ALARM)
                             val audioAttributes = AudioAttributes.Builder()
                                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
@@ -1229,8 +1235,12 @@ class ReminderReceiver : BroadcastReceiver() {
             }
 
             val sharedPrefs = context.getSharedPreferences(SESSION_PREFS, Context.MODE_PRIVATE)
-            val soundName = sharedPrefs.getString("alarm_sound", "iPhone") ?: "iPhone"
-            val rawId = getSoundRawId(soundName)
+            val soundVal = getSoundPrefForCategory(sharedPrefs, channelCategory)
+            val soundUri = com.example.utils.SoundStudioLibrary.resolveNotificationSoundUri(
+                context,
+                soundVal,
+                channelCategory == CATEGORY_ALARMS
+            )
             val vibrationAllowed = sharedPrefs.getBoolean("vibration_enabled", true) &&
                 sharedPrefs.getBoolean("vibrate_on_notification", true)
 
@@ -1249,13 +1259,12 @@ class ReminderReceiver : BroadcastReceiver() {
                 .setContentIntent(contentPendingIntent)
 
             if (vibrationAllowed) {
-                builder.setVibrate(longArrayOf(0, 120, 60, 120))
+                builder.setVibrate(getVibrationPatternForCategory(sharedPrefs, channelCategory))
             } else {
                 builder.setVibrate(longArrayOf(0L))
             }
 
-            if (rawId != 0 && soundName != "None") {
-                val soundUri = Uri.parse("android.resource://${context.packageName}/$rawId")
+            if (soundUri != null) {
                 builder.setSound(soundUri)
             }
 

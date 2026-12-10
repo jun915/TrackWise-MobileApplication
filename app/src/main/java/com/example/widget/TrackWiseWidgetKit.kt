@@ -102,10 +102,13 @@ object TrackWiseWidgetKit {
 
         val accentName = prefs.getString("saved_theme_accent", "Default Violet") ?: "Default Violet"
         val (accent, secondary, pillRes) = when (accentName) {
-            "Ocean Blue" -> Triple(Color.parseColor("#0EA5E9"), Color.parseColor("#6366F1"), R.drawable.widget_accent_ocean)
-            "Forest Green" -> Triple(Color.parseColor("#10B981"), Color.parseColor("#14B8A6"), R.drawable.widget_accent_forest)
-            "Sunset Orange" -> Triple(Color.parseColor("#F97316"), Color.parseColor("#F59E0B"), R.drawable.widget_accent_sunset)
-            "Crimson Red" -> Triple(Color.parseColor("#EF4444"), Color.parseColor("#EC4899"), R.drawable.widget_accent_crimson)
+            "Ocean Blue", "Ocean Slate" -> Triple(Color.parseColor("#0EA5E9"), Color.parseColor("#6366F1"), R.drawable.widget_accent_ocean)
+            "Forest Green", "Emerald Forest" -> Triple(Color.parseColor("#10B981"), Color.parseColor("#14B8A6"), R.drawable.widget_accent_forest)
+            "Sunset Orange", "Sunset Terracotta" -> Triple(Color.parseColor("#F97316"), Color.parseColor("#F59E0B"), R.drawable.widget_accent_sunset)
+            "Crimson Red", "Crimson Velvet" -> Triple(Color.parseColor("#EF4444"), Color.parseColor("#EC4899"), R.drawable.widget_accent_crimson)
+            "Midnight Indigo" -> Triple(Color.parseColor("#4F46E5"), Color.parseColor("#38BDF8"), R.drawable.widget_accent_ocean)
+            "Golden Amber" -> Triple(Color.parseColor("#D97706"), Color.parseColor("#F59E0B"), R.drawable.widget_accent_sunset)
+            "Rose Quartz" -> Triple(Color.parseColor("#DB2777"), Color.parseColor("#F43F5E"), R.drawable.widget_accent_crimson)
             else -> Triple(Color.parseColor("#7C3AED"), Color.parseColor("#0EA5E9"), R.drawable.widget_accent_violet)
         }
 

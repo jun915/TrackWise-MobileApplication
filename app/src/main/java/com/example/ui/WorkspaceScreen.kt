@@ -145,14 +145,14 @@ fun WorkspaceScreen(
                         2 -> { // Wishlist Sub-Tab
                             item { WishlistSection(viewModel = viewModel) }
                         }
-                        3 -> { // Birthdays Sub-Tab
-                            item { BirthdaySection(viewModel = viewModel) }
+                        3 -> { // Occasions Sub-Tab
+                            item { OccasionsHubScreen(viewModel = viewModel) }
                         }
                         4 -> { // Alarms & Clocks Sub-Tab
                             item { AlarmTimerSection(viewModel = viewModel) }
                         }
                         5 -> { // Grocery List Sub-Tab
-                            item { GrocerySection(viewModel = viewModel) }
+                            item { GroceryHubScreen(viewModel = viewModel) }
                         }
                     }
                 }

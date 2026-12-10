@@ -22,33 +22,17 @@ class OccasionsNotesWidgetProvider : AppWidgetProvider() {
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
-        val pendingResult = goAsync()
+        if (appWidgetIds.isEmpty()) return
+        val pendingResult = try { goAsync() } catch (_: Throwable) { null }
         scope.launch {
             try {
                 for (id in appWidgetIds) {
                     renderWidget(context, appWidgetManager, id)
                 }
+            } catch (t: Throwable) {
+                t.printStackTrace()
             } finally {
-                pendingResult.finish()
-            }
-        }
-    }
-
-    override fun onReceive(context: Context, intent: Intent) {
-        super.onReceive(context, intent)
-        if (intent.action == AppWidgetManager.ACTION_APPWIDGET_UPDATE) {
-            val pendingResult = goAsync()
-            scope.launch {
-                try {
-                    val manager = AppWidgetManager.getInstance(context)
-                    val ids = intent.getIntArrayExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS)
-                        ?: manager.getAppWidgetIds(ComponentName(context, OccasionsNotesWidgetProvider::class.java))
-                    for (id in ids) {
-                        renderWidget(context, manager, id)
-                    }
-                } finally {
-                    pendingResult.finish()
-                }
+                try { pendingResult?.finish() } catch (_: Throwable) {}
             }
         }
     }

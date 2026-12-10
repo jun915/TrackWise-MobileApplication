@@ -1047,11 +1047,47 @@ class TrackWiseViewModel(
     private val _themeMode = MutableStateFlow("light") // "light", "dark", or "system"
     val themeMode: StateFlow<String> = _themeMode.asStateFlow()
 
-    private val _taskSound = MutableStateFlow("Notification")
+    private val _amoledDarkEnabled = MutableStateFlow(false)
+    val amoledDarkEnabled: StateFlow<Boolean> = _amoledDarkEnabled.asStateFlow()
+
+    private val _dynamicColorEnabled = MutableStateFlow(false)
+    val dynamicColorEnabled: StateFlow<Boolean> = _dynamicColorEnabled.asStateFlow()
+
+    private val _taskSound = MutableStateFlow("Cute Sound")
     val taskSound: StateFlow<String> = _taskSound.asStateFlow()
+
+    private val _taskSoundLabel = MutableStateFlow("")
+    val taskSoundLabel: StateFlow<String> = _taskSoundLabel.asStateFlow()
 
     private val _alarmSound = MutableStateFlow("iPhone")
     val alarmSound: StateFlow<String> = _alarmSound.asStateFlow()
+
+    private val _alarmSoundLabel = MutableStateFlow("")
+    val alarmSoundLabel: StateFlow<String> = _alarmSoundLabel.asStateFlow()
+
+    private val _medSound = MutableStateFlow("Notification")
+    val medSound: StateFlow<String> = _medSound.asStateFlow()
+
+    private val _medSoundLabel = MutableStateFlow("")
+    val medSoundLabel: StateFlow<String> = _medSoundLabel.asStateFlow()
+
+    private val _reminderSound = MutableStateFlow("Soft Notification")
+    val reminderSound: StateFlow<String> = _reminderSound.asStateFlow()
+
+    private val _reminderSoundLabel = MutableStateFlow("")
+    val reminderSoundLabel: StateFlow<String> = _reminderSoundLabel.asStateFlow()
+
+    private val _hapticPreset = MutableStateFlow("balanced") // "light", "balanced", "strong"
+    val hapticPreset: StateFlow<String> = _hapticPreset.asStateFlow()
+
+    private val _defaultTaskPriority = MutableStateFlow("medium") // "low", "medium", "high"
+    val defaultTaskPriority: StateFlow<String> = _defaultTaskPriority.asStateFlow()
+
+    private val _use24HourTime = MutableStateFlow(false)
+    val use24HourTime: StateFlow<Boolean> = _use24HourTime.asStateFlow()
+
+    private val _weekStartDay = MutableStateFlow("Monday") // "Monday", "Sunday", "Saturday"
+    val weekStartDay: StateFlow<String> = _weekStartDay.asStateFlow()
 
     private val _vibrationEnabled = MutableStateFlow(true)
     val vibrationEnabled: StateFlow<Boolean> = _vibrationEnabled.asStateFlow()
@@ -1635,7 +1671,7 @@ class TrackWiseViewModel(
     private val _lastAutoBackupTime = MutableStateFlow(0L)
     val lastAutoBackupTime: StateFlow<Long> = _lastAutoBackupTime.asStateFlow()
 
-    // --- Google Drive Backup Integration ---
+    // --- Google Drive & Android SAF Backup Integration ---
     val googleDriveBackupHelper by lazy { com.example.utils.GoogleDriveBackupHelper(getApplication()) }
 
     private val _googleDriveConnected = MutableStateFlow(false)
@@ -1644,34 +1680,80 @@ class TrackWiseViewModel(
     private val _googleDriveConnectedEmail = MutableStateFlow<String?>(null)
     val googleDriveConnectedEmail: StateFlow<String?> = _googleDriveConnectedEmail.asStateFlow()
 
-    private val _googleDriveLastBackupStatus = MutableStateFlow("No backup uploaded yet.")
+    private val _googleDriveLastBackupStatus = MutableStateFlow("Not synced yet.")
     val googleDriveLastBackupStatus: StateFlow<String> = _googleDriveLastBackupStatus.asStateFlow()
 
     private val _googleDriveSyncing = MutableStateFlow(false)
     val googleDriveSyncing: StateFlow<Boolean> = _googleDriveSyncing.asStateFlow()
 
+    private val _googleDriveCloudBackups = MutableStateFlow<List<com.example.utils.CloudBackupFile>>(emptyList())
+    val googleDriveCloudBackups: StateFlow<List<com.example.utils.CloudBackupFile>> = _googleDriveCloudBackups.asStateFlow()
+
+    private val _googleDriveClientId = MutableStateFlow("")
+    val googleDriveClientId: StateFlow<String> = _googleDriveClientId.asStateFlow()
+
+    private val _googleDriveHasClientId = MutableStateFlow(false)
+    val googleDriveHasClientId: StateFlow<Boolean> = _googleDriveHasClientId.asStateFlow()
+
+    private val _googleDriveSkipSmaller = MutableStateFlow(false)
+    val googleDriveSkipSmaller: StateFlow<Boolean> = _googleDriveSkipSmaller.asStateFlow()
+
+    private val _safLinkedFolderLabel = MutableStateFlow<String?>(null)
+    val safLinkedFolderLabel: StateFlow<String?> = _safLinkedFolderLabel.asStateFlow()
+
+    private val _safLastExportStatus = MutableStateFlow("No Google Drive / file export yet.")
+    val safLastExportStatus: StateFlow<String> = _safLastExportStatus.asStateFlow()
+
     fun initGoogleDriveStatus() {
         _googleDriveConnected.value = googleDriveBackupHelper.isConnected()
         _googleDriveConnectedEmail.value = googleDriveBackupHelper.getConnectedAccountEmail()
-        _googleDriveLastBackupStatus.value = googleDriveBackupHelper.getLastBackupStatus() ?: "No backup uploaded yet."
+        _googleDriveLastBackupStatus.value = googleDriveBackupHelper.getLastBackupStatus()
+        _googleDriveClientId.value = googleDriveBackupHelper.getCustomClientId()
+        _googleDriveHasClientId.value = googleDriveBackupHelper.hasValidClientId()
+        _googleDriveSkipSmaller.value = googleDriveBackupHelper.isSkipSmallerBackupsEnabled()
+        _safLinkedFolderLabel.value = googleDriveBackupHelper.getLinkedFolderLabel()
+        _safLastExportStatus.value = googleDriveBackupHelper.getLastSafExportStatus()
+        if (_googleDriveConnected.value) {
+            refreshGoogleDriveCloudBackups()
+        }
     }
 
-    fun startGoogleDriveAuth() {
-        googleDriveBackupHelper.startAuthFlow()
+    fun saveGoogleDriveClientId(clientId: String) {
+        googleDriveBackupHelper.saveCustomClientId(clientId)
+        _googleDriveClientId.value = googleDriveBackupHelper.getCustomClientId()
+        _googleDriveHasClientId.value = googleDriveBackupHelper.hasValidClientId()
+        _googleDriveLastBackupStatus.value = if (_googleDriveHasClientId.value) {
+            "OAuth Client ID saved. Tap Connect via Browser to link your Google Drive."
+        } else {
+            "Cleared custom Client ID."
+        }
+    }
+
+    fun setGoogleDriveSkipSmaller(enabled: Boolean) {
+        googleDriveBackupHelper.setSkipSmallerBackupsEnabled(enabled)
+        _googleDriveSkipSmaller.value = enabled
+    }
+
+    fun startGoogleDriveAuth(): Pair<Boolean, String> {
+        val result = googleDriveBackupHelper.startExternalBrowserAuthFlow()
+        _googleDriveLastBackupStatus.value = result.second
+        return result
     }
 
     fun getGoogleDriveAuthUrl(): String {
-        return googleDriveBackupHelper.generateAuthUrl()
+        return googleDriveBackupHelper.generateAuthUrl() ?: ""
     }
 
     fun handleGoogleDriveAuthCode(code: String, onComplete: (Boolean) -> Unit = {}) {
         viewModelScope.launch(Dispatchers.IO) {
             _googleDriveSyncing.value = true
-            val success = googleDriveBackupHelper.exchangeCodeForTokens(code)
+            val (success, msg) = googleDriveBackupHelper.exchangeCodeForTokens(code)
+            val backups = if (success) googleDriveBackupHelper.listCloudBackups() else emptyList()
             viewModelScope.launch(Dispatchers.Main) {
                 _googleDriveConnected.value = googleDriveBackupHelper.isConnected()
                 _googleDriveConnectedEmail.value = googleDriveBackupHelper.getConnectedAccountEmail()
-                _googleDriveLastBackupStatus.value = googleDriveBackupHelper.getLastBackupStatus() ?: if (success) "Connected successfully!" else "Failed to exchange token."
+                _googleDriveLastBackupStatus.value = msg
+                _googleDriveCloudBackups.value = backups
                 _googleDriveSyncing.value = false
                 onComplete(success)
             }
@@ -1682,18 +1764,108 @@ class TrackWiseViewModel(
         googleDriveBackupHelper.disconnect()
         _googleDriveConnected.value = false
         _googleDriveConnectedEmail.value = null
+        _googleDriveCloudBackups.value = emptyList()
         _googleDriveLastBackupStatus.value = "Disconnected from Google Drive."
     }
 
     fun handleGoogleDriveRedirect(uri: android.net.Uri) {
         viewModelScope.launch(Dispatchers.IO) {
             _googleDriveSyncing.value = true
-            val success = googleDriveBackupHelper.handleRedirectUri(uri)
+            val (success, msg) = googleDriveBackupHelper.handleRedirectUri(uri)
+            val backups = if (success) googleDriveBackupHelper.listCloudBackups() else emptyList()
             viewModelScope.launch(Dispatchers.Main) {
                 _googleDriveConnected.value = googleDriveBackupHelper.isConnected()
                 _googleDriveConnectedEmail.value = googleDriveBackupHelper.getConnectedAccountEmail()
-                _googleDriveLastBackupStatus.value = googleDriveBackupHelper.getLastBackupStatus() ?: "Connected successfully!"
+                _googleDriveLastBackupStatus.value = msg
+                _googleDriveCloudBackups.value = backups
                 _googleDriveSyncing.value = false
+                if (success) {
+                    _successMessage.value = msg
+                } else {
+                    _authError.value = msg
+                }
+            }
+        }
+    }
+
+    fun refreshGoogleDriveCloudBackups() {
+        if (!googleDriveBackupHelper.isConnected()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val list = googleDriveBackupHelper.listCloudBackups(limit = 10)
+            _googleDriveCloudBackups.value = list
+        }
+    }
+
+    fun restoreFromGoogleDriveBackup(file: com.example.utils.CloudBackupFile) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _googleDriveSyncing.value = true
+            _googleDriveLastBackupStatus.value = "Downloading ${file.name}..."
+            val (success, contentOrErr) = googleDriveBackupHelper.downloadBackupContent(file.id)
+            viewModelScope.launch(Dispatchers.Main) {
+                _googleDriveSyncing.value = false
+                if (success) {
+                    _googleDriveLastBackupStatus.value = "Downloaded ${file.name}. Review & confirm restore."
+                    prepareBackupImport(contentOrErr, sourceLabel = "Google Drive • ${file.name}")
+                } else {
+                    _googleDriveLastBackupStatus.value = contentOrErr
+                    _authError.value = contentOrErr
+                }
+            }
+        }
+    }
+
+    // --- Android Storage Access Framework (SAF) Google Drive / Files Save & Folder Link ---
+
+    fun exportBackupToDocumentUri(uri: android.net.Uri) {
+        val user = _sessionUser.value
+        if (user == null) {
+            _authError.value = "Please sign in before exporting a backup."
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            _isSyncing.value = true
+            _syncMessage.value = "Saving backup..."
+            val jsonStr = generateBackupJsonString(user)
+            val (success, status) = googleDriveBackupHelper.writeBackupToDocumentUri(uri, jsonStr)
+            viewModelScope.launch(Dispatchers.Main) {
+                _isSyncing.value = false
+                _safLastExportStatus.value = status
+                if (success) {
+                    _successMessage.value = status
+                    addNotification("Backup Saved", status)
+                } else {
+                    _authError.value = status
+                }
+            }
+        }
+    }
+
+    fun linkSafBackupFolder(treeUri: android.net.Uri) {
+        val label = googleDriveBackupHelper.saveLinkedFolderUri(treeUri)
+        _safLinkedFolderLabel.value = label
+        _successMessage.value = "Linked backup folder: $label"
+    }
+
+    fun clearSafBackupFolder() {
+        googleDriveBackupHelper.clearLinkedFolder()
+        _safLinkedFolderLabel.value = null
+    }
+
+    fun quickExportToLinkedFolder() {
+        val user = _sessionUser.value ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            _isSyncing.value = true
+            val jsonStr = generateBackupJsonString(user)
+            val (success, status) = googleDriveBackupHelper.writeBackupToLinkedFolder(jsonStr)
+            viewModelScope.launch(Dispatchers.Main) {
+                _isSyncing.value = false
+                _safLastExportStatus.value = status
+                if (success) {
+                    _successMessage.value = status
+                    addNotification("Folder Backup Saved", status)
+                } else {
+                    _authError.value = status
+                }
             }
         }
     }
@@ -1757,11 +1929,17 @@ class TrackWiseViewModel(
             val user = _sessionUser.value
             if (user != null) {
                 val jsonStr = generateBackupJsonString(user)
-                val (success, message) = googleDriveBackupHelper.performGoogleDriveBackup(jsonStr)
+                val (success, message) = googleDriveBackupHelper.performGoogleDriveBackup(
+                    backupContent = jsonStr,
+                    forceBackup = true
+                )
+                val backups = if (success) googleDriveBackupHelper.listCloudBackups() else _googleDriveCloudBackups.value
                 viewModelScope.launch(Dispatchers.Main) {
                     _googleDriveLastBackupStatus.value = message
+                    _googleDriveCloudBackups.value = backups
                     _googleDriveSyncing.value = false
                     dismissBackupOngoingAndShowCompleted(message)
+                    if (success) _successMessage.value = message else _authError.value = message
                 }
             } else {
                 viewModelScope.launch(Dispatchers.Main) {
@@ -3549,6 +3727,7 @@ class TrackWiseViewModel(
     }
 
     fun deleteBirthday(birthdayId: String) {
+        removeOccasionChecklist(birthdayId)
         viewModelScope.launch(Dispatchers.IO) {
             com.example.receiver.NotificationSchedulerHelper.cancelOccasionReminder(
                 getApplication<Application>().applicationContext,
@@ -4028,13 +4207,147 @@ class TrackWiseViewModel(
         _pinnedNetWorthIds.value = if (_pinnedNetWorthIds.value.contains(id)) _pinnedNetWorthIds.value - id else _pinnedNetWorthIds.value + id
     }
 
-    private val _pinnedGroceryIds = MutableStateFlow<List<String>>(emptyList())
+    private val groceryPrefs: android.content.SharedPreferences by lazy {
+        getApplication<Application>().getSharedPreferences("trackwise_grocery_hub", Context.MODE_PRIVATE)
+    }
+
+    private fun loadPinnedGroceryIds(): List<String> {
+        val raw = groceryPrefs.getString("pinned_grocery_ids", "") ?: ""
+        return raw.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+    }
+
+    private val _pinnedGroceryIds = MutableStateFlow<List<String>>(loadPinnedGroceryIds())
     val pinnedGroceryIds: StateFlow<List<String>> = _pinnedGroceryIds.asStateFlow()
 
     fun togglePinGroceryItem(id: String) {
-        _pinnedGroceryIds.value = if (_pinnedGroceryIds.value.contains(id)) _pinnedGroceryIds.value - id else _pinnedGroceryIds.value + id
+        val updated = if (_pinnedGroceryIds.value.contains(id)) {
+            _pinnedGroceryIds.value - id
+        } else {
+            _pinnedGroceryIds.value + id
+        }
+        _pinnedGroceryIds.value = updated
+        groceryPrefs.edit().putString("pinned_grocery_ids", updated.joinToString(",")).apply()
     }
     fun togglePinGrocery(id: String) = togglePinGroceryItem(id)
+
+    private val _groceryTripBudget = MutableStateFlow(
+        groceryPrefs.getFloat("trip_budget", 0f).toDouble().coerceAtLeast(0.0)
+    )
+    val groceryTripBudget: StateFlow<Double> = _groceryTripBudget.asStateFlow()
+
+    fun setGroceryTripBudget(amount: Double) {
+        val safe = amount.coerceAtLeast(0.0)
+        _groceryTripBudget.value = safe
+        groceryPrefs.edit().putFloat("trip_budget", safe.toFloat()).apply()
+    }
+
+    private fun loadGroceryStaples(): List<GroceryStaple> {
+        val raw = groceryPrefs.getString("frequent_staples_json", null)
+        return GroceryStapleDefaults.fromJson(raw) ?: GroceryStapleDefaults.defaultStaples()
+    }
+
+    private val _groceryStaples = MutableStateFlow<List<GroceryStaple>>(loadGroceryStaples())
+    val groceryStaples: StateFlow<List<GroceryStaple>> = _groceryStaples.asStateFlow()
+
+    fun addGroceryStaple(
+        name: String,
+        numericQuantity: Double = 1.0,
+        unitShort: String = "pcs",
+        aisleId: String = GroceryAisle.detectFromItemName(name).id,
+        defaultPrice: Double? = null
+    ) {
+        val cleaned = name.trim()
+        if (cleaned.isBlank()) return
+        val existing = _groceryStaples.value
+        val duplicateIdx = existing.indexOfFirst { it.name.equals(cleaned, ignoreCase = true) }
+        val staple = GroceryStaple(
+            id = if (duplicateIdx >= 0) existing[duplicateIdx].id else "staple-${System.currentTimeMillis()}-${(100..999).random()}",
+            name = cleaned,
+            numericQuantity = numericQuantity.coerceAtLeast(0.5),
+            unitShort = unitShort.ifBlank { "pcs" },
+            aisleId = GroceryAisle.fromCategory(aisleId).id,
+            defaultPrice = defaultPrice?.takeIf { it > 0.0 }
+        )
+        val updated = if (duplicateIdx >= 0) {
+            existing.toMutableList().apply { this[duplicateIdx] = staple }
+        } else {
+            listOf(staple) + existing
+        }
+        _groceryStaples.value = updated
+        groceryPrefs.edit().putString("frequent_staples_json", GroceryStapleDefaults.toJson(updated)).apply()
+    }
+
+    fun deleteGroceryStaple(id: String) {
+        val updated = _groceryStaples.value.filterNot { it.id == id }
+        _groceryStaples.value = updated
+        groceryPrefs.edit().putString("frequent_staples_json", GroceryStapleDefaults.toJson(updated)).apply()
+    }
+
+    fun resetDefaultGroceryStaples() {
+        val defaults = GroceryStapleDefaults.defaultStaples()
+        _groceryStaples.value = defaults
+        groceryPrefs.edit().putString("frequent_staples_json", GroceryStapleDefaults.toJson(defaults)).apply()
+    }
+
+    fun stepGroceryItemQuantity(item: GroceryItemEntity, direction: Int) {
+        val updated = stepGroceryQuantity(item, direction)
+        updateGroceryItem(updated)
+    }
+
+    fun restockFromStaple(staple: GroceryStaple): String {
+        val existing = allGroceryItems.value.firstOrNull {
+            it.name.equals(staple.name, ignoreCase = true)
+        }
+        return when {
+            existing == null -> {
+                addGroceryItem(
+                    name = staple.name,
+                    quantity = staple.quantityLabel,
+                    category = staple.aisle.id,
+                    price = staple.defaultPrice,
+                    priceUnit = priceUnitForShortLabel(staple.unitShort),
+                    numericQuantity = staple.numericQuantity
+                )
+                "Added ${staple.name} (${staple.quantityLabel})"
+            }
+            existing.completed -> {
+                updateGroceryItem(
+                    existing.copy(
+                        completed = false,
+                        quantity = staple.quantityLabel,
+                        numericQuantity = staple.numericQuantity,
+                        priceUnit = existing.priceUnit ?: priceUnitForShortLabel(staple.unitShort),
+                        price = existing.price ?: staple.defaultPrice
+                    )
+                )
+                "Restocked ${staple.name}"
+            }
+            else -> {
+                val stepped = stepGroceryQuantity(existing, +1)
+                updateGroceryItem(stepped)
+                "${staple.name} updated to ${stepped.quantity}"
+            }
+        }
+    }
+
+    fun logBoughtGroceriesToFinance(
+        title: String,
+        amount: Double,
+        notes: String?,
+        clearBoughtAfter: Boolean
+    ) {
+        if (amount <= 0.0) return
+        addFinanceLog(
+            type = "expense",
+            category = "Groceries",
+            title = title.ifBlank { "Grocery Shopping" },
+            amount = amount,
+            notes = notes?.takeIf { it.isNotBlank() }
+        )
+        if (clearBoughtAfter) {
+            clearCompletedGroceries()
+        }
+    }
 
     private val _pinnedWishlistIds = MutableStateFlow<List<String>>(emptyList())
     val pinnedWishlistIds: StateFlow<List<String>> = _pinnedWishlistIds.asStateFlow()
@@ -4081,6 +4394,79 @@ class TrackWiseViewModel(
     private val _pinnedOccasionIds = MutableStateFlow<List<String>>(emptyList())
     val pinnedOccasionIds: StateFlow<List<String>> = _pinnedOccasionIds.asStateFlow()
     fun togglePinOccasion(id: String) = togglePinBirthday(id)
+
+    private val occasionHubPrefs by lazy {
+        getApplication<Application>().getSharedPreferences("trackwise_occasions_hub", Context.MODE_PRIVATE)
+    }
+
+    private val _occasionChecklists = MutableStateFlow<Map<String, List<OccasionPrepTask>>>(
+        OccasionChecklistCodec.decodeMap(
+            getApplication<Application>()
+                .getSharedPreferences("trackwise_occasions_hub", Context.MODE_PRIVATE)
+                .getString("prep_checklists_json", null)
+        )
+    )
+    val occasionChecklists: StateFlow<Map<String, List<OccasionPrepTask>>> = _occasionChecklists.asStateFlow()
+
+    private fun persistOccasionChecklists(updated: Map<String, List<OccasionPrepTask>>) {
+        _occasionChecklists.value = updated
+        occasionHubPrefs.edit()
+            .putString("prep_checklists_json", OccasionChecklistCodec.encodeMap(updated))
+            .apply()
+    }
+
+    fun addOccasionPrepTask(occasionId: String, title: String) {
+        val cleaned = title.trim()
+        if (cleaned.isEmpty()) return
+        val current = _occasionChecklists.value[occasionId].orEmpty()
+        val newTask = OccasionPrepTask(
+            id = "prep_${System.currentTimeMillis()}_${current.size}",
+            title = cleaned,
+            isDone = false
+        )
+        persistOccasionChecklists(_occasionChecklists.value + (occasionId to (current + newTask)))
+    }
+
+    fun toggleOccasionPrepTask(occasionId: String, taskId: String) {
+        val current = _occasionChecklists.value[occasionId].orEmpty()
+        if (current.isEmpty()) return
+        val updatedList = current.map { if (it.id == taskId) it.copy(isDone = !it.isDone) else it }
+        persistOccasionChecklists(_occasionChecklists.value + (occasionId to updatedList))
+    }
+
+    fun deleteOccasionPrepTask(occasionId: String, taskId: String) {
+        val current = _occasionChecklists.value[occasionId].orEmpty()
+        val updatedList = current.filterNot { it.id == taskId }
+        val nextMap = if (updatedList.isEmpty()) {
+            _occasionChecklists.value - occasionId
+        } else {
+            _occasionChecklists.value + (occasionId to updatedList)
+        }
+        persistOccasionChecklists(nextMap)
+    }
+
+    fun addStarterOccasionPrepTasks(occasionId: String, type: OccasionType) {
+        val current = _occasionChecklists.value[occasionId].orEmpty()
+        val existingTitles = current.map { it.title.lowercase() }.toSet()
+        val starters = OccasionChecklistCodec.starterTasksFor(type)
+            .filterNot { existingTitles.contains(it.lowercase()) }
+            .mapIndexed { idx, label ->
+                OccasionPrepTask(
+                    id = "prep_${System.currentTimeMillis()}_$idx",
+                    title = label,
+                    isDone = false
+                )
+            }
+        if (starters.isNotEmpty()) {
+            persistOccasionChecklists(_occasionChecklists.value + (occasionId to (current + starters)))
+        }
+    }
+
+    private fun removeOccasionChecklist(occasionId: String) {
+        if (_occasionChecklists.value.containsKey(occasionId)) {
+            persistOccasionChecklists(_occasionChecklists.value - occasionId)
+        }
+    }
 
     private val _pinnedHealthLogIds = MutableStateFlow<List<String>>(emptyList())
     val pinnedHealthLogIds: StateFlow<List<String>> = _pinnedHealthLogIds.asStateFlow()
@@ -4576,21 +4962,74 @@ class TrackWiseViewModel(
         }
     }
 
+    private fun scaleHapticDuration(ms: Long): Long = when (_hapticPreset.value) {
+        "light" -> (ms * 0.55).toLong().coerceAtLeast(10L)
+        "strong" -> (ms * 1.6).toLong().coerceAtMost(260L)
+        else -> ms
+    }
+
+    fun setHapticPreset(preset: String) {
+        val safe = preset.lowercase(Locale.ROOT).takeIf { it in listOf("light", "balanced", "strong") } ?: "balanced"
+        _hapticPreset.value = safe
+        val context = getApplication<Application>().applicationContext
+        val prefs = context.getSharedPreferences("trackwise_session", android.content.Context.MODE_PRIVATE)
+        prefs.edit().putString("haptic_preset", safe).apply()
+        if (_vibrationEnabled.value) {
+            triggerVibrationPattern(
+                longArrayOf(0, scaleHapticDuration(35), 40, scaleHapticDuration(55))
+            )
+        }
+        com.example.receiver.ReminderReceiver.ensureAllNotificationChannels(context)
+    }
+
+    fun setAmoledDarkEnabled(enabled: Boolean) {
+        _amoledDarkEnabled.value = enabled
+        val prefs = getApplication<Application>().getSharedPreferences("trackwise_session", android.content.Context.MODE_PRIVATE)
+        prefs.edit().putBoolean("amoled_dark_enabled", enabled).apply()
+    }
+
+    fun setDynamicColorEnabled(enabled: Boolean) {
+        _dynamicColorEnabled.value = enabled
+        val prefs = getApplication<Application>().getSharedPreferences("trackwise_session", android.content.Context.MODE_PRIVATE)
+        prefs.edit().putBoolean("dynamic_color_enabled", enabled).apply()
+    }
+
+    fun setDefaultTaskPriority(priority: String) {
+        val safe = priority.lowercase(Locale.ROOT).takeIf { it in listOf("low", "medium", "high") } ?: "medium"
+        _defaultTaskPriority.value = safe
+        getSharedPrefs().edit().putString("default_task_priority", safe).apply()
+    }
+
+    fun setUse24HourTime(enabled: Boolean) {
+        _use24HourTime.value = enabled
+        getSharedPrefs().edit().putBoolean("use_24_hour_time", enabled).apply()
+    }
+
+    fun setWeekStartDay(day: String) {
+        val safe = day.takeIf { it in listOf("Monday", "Sunday", "Saturday") } ?: "Monday"
+        _weekStartDay.value = safe
+        getSharedPrefs().edit().putString("week_start_day", safe).apply()
+    }
+
     fun triggerTaskCompletionVibration() {
         if (_vibrationEnabled.value && _vibrateOnTaskCompletion.value) {
-            triggerVibrationPattern(longArrayOf(0, 30, 40, 50))
+            triggerVibrationPattern(longArrayOf(0, scaleHapticDuration(30), 40, scaleHapticDuration(50)))
         }
     }
 
     fun triggerSwipeVibration() {
         if (_vibrationEnabled.value && _vibrateOnSwipe.value) {
-            triggerLightVibration()
+            if (_hapticPreset.value == "strong") {
+                triggerVibrationPattern(longArrayOf(0, 45))
+            } else {
+                triggerLightVibration()
+            }
         }
     }
 
     fun triggerNotificationVibration() {
         if (_vibrationEnabled.value && _vibrateOnNotification.value) {
-            triggerVibrationPattern(longArrayOf(0, 50, 40, 60))
+            triggerVibrationPattern(longArrayOf(0, scaleHapticDuration(50), 40, scaleHapticDuration(60)))
         }
     }
 
@@ -4624,16 +5063,10 @@ class TrackWiseViewModel(
 
     private var currentMediaPlayer: android.media.MediaPlayer? = null
     private var alarmMediaPlayer: android.media.MediaPlayer? = null
+    private val completionSoundPlayer by lazy { com.example.utils.SoundPreviewController(getApplication()) }
 
     private fun getSoundResourceId(sound: String): Int? {
-        return when (sound) {
-            "iPhone" -> com.example.R.raw.i_phone
-            "Messages" -> com.example.R.raw.messages
-            "Notification" -> com.example.R.raw.notification
-            "Soft Notification" -> com.example.R.raw.soft_notification
-            "Cute Sound" -> com.example.R.raw.cute_sound
-            else -> null
-        }
+        return com.example.utils.SoundStudioLibrary.getRawResId(sound)
     }
 
     fun playRawSound(resourceId: Int) {
@@ -4662,30 +5095,35 @@ class TrackWiseViewModel(
     fun playTaskCompletionSound() {
         triggerTaskCompletionVibration()
         val sound = _taskSound.value
-        if (sound == "None") return
-        val resId = getSoundResourceId(sound)
-        if (resId != null) {
-            playRawSound(resId)
-        }
+        if (sound.equals("None", ignoreCase = true)) return
+        completionSoundPlayer.play(sound, isAlarmStream = false)
     }
 
     fun playAlarmSound() {
         val sound = _alarmSound.value
         isAlarmPlaying = true
-        val resId = getSoundResourceId(sound) ?: com.example.R.raw.i_phone
+        val context = getApplication<Application>()
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 alarmMediaPlayer?.stop()
                 alarmMediaPlayer?.release()
             } catch (e: Exception) {}
             try {
-                val context = getApplication<Application>()
-                alarmMediaPlayer = android.media.MediaPlayer.create(context, resId).apply {
+                val uri = com.example.utils.SoundStudioLibrary.resolveNotificationSoundUri(context, sound, isAlarm = true)
+                    ?: android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_ALARM)
+                alarmMediaPlayer = android.media.MediaPlayer().apply {
+                    setDataSource(context, uri)
                     isLooping = true
+                    prepare()
                     start()
                 }
             } catch (e: Exception) {
-                e.printStackTrace()
+                try {
+                    alarmMediaPlayer = android.media.MediaPlayer.create(context, com.example.R.raw.i_phone)?.apply {
+                        isLooping = true
+                        start()
+                    }
+                } catch (_: Exception) {}
             }
         }
     }
@@ -4699,23 +5137,53 @@ class TrackWiseViewModel(
         } catch (e: Exception) {}
     }
 
+    fun setChannelSound(
+        channel: com.example.utils.SoundChannel,
+        soundValue: String,
+        customLabel: String = "",
+        playPreview: Boolean = false
+    ) {
+        val context = getApplication<Application>().applicationContext
+        val prefs = context.getSharedPreferences("trackwise_session", android.content.Context.MODE_PRIVATE)
+        when (channel) {
+            com.example.utils.SoundChannel.ALARM -> {
+                _alarmSound.value = soundValue
+                _alarmSoundLabel.value = customLabel
+            }
+            com.example.utils.SoundChannel.MEDICATION -> {
+                _medSound.value = soundValue
+                _medSoundLabel.value = customLabel
+            }
+            com.example.utils.SoundChannel.REMINDER -> {
+                _reminderSound.value = soundValue
+                _reminderSoundLabel.value = customLabel
+            }
+            com.example.utils.SoundChannel.COMPLETION -> {
+                _taskSound.value = soundValue
+                _taskSoundLabel.value = customLabel
+            }
+        }
+        prefs.edit()
+            .putString(channel.prefSoundKey, soundValue)
+            .putString(channel.prefLabelKey, customLabel)
+            .apply()
+        if (channel != com.example.utils.SoundChannel.COMPLETION) {
+            com.example.receiver.ReminderReceiver.ensureAllNotificationChannels(context)
+        }
+        if (playPreview && !soundValue.equals("None", ignoreCase = true)) {
+            completionSoundPlayer.play(
+                toneValue = soundValue,
+                isAlarmStream = (channel == com.example.utils.SoundChannel.ALARM)
+            )
+        }
+    }
+
     fun setTaskSound(sound: String) {
-        _taskSound.value = sound
-        val prefs = getApplication<Application>().getSharedPreferences("trackwise_session", android.content.Context.MODE_PRIVATE)
-        prefs.edit().putString("task_sound", sound).apply()
-        playTaskCompletionSound()
+        setChannelSound(com.example.utils.SoundChannel.COMPLETION, sound, playPreview = true)
     }
 
     fun setAlarmSound(sound: String) {
-        _alarmSound.value = sound
-        val context = getApplication<Application>().applicationContext
-        val prefs = context.getSharedPreferences("trackwise_session", android.content.Context.MODE_PRIVATE)
-        prefs.edit().putString("alarm_sound", sound).apply()
-        com.example.receiver.ReminderReceiver.ensureAllNotificationChannels(context)
-        val resId = getSoundResourceId(sound)
-        if (resId != null) {
-            playRawSound(resId)
-        }
+        setChannelSound(com.example.utils.SoundChannel.ALARM, sound, playPreview = true)
     }
 
     fun setQuietHoursEnabled(enabled: Boolean) {
@@ -5241,6 +5709,8 @@ class TrackWiseViewModel(
         val prefsJson = org.json.JSONObject()
         prefsJson.put("saved_theme_mode", _themeMode.value)
         prefsJson.put("saved_theme_accent", _appThemeSelection.value)
+        prefsJson.put("amoled_dark_enabled", _amoledDarkEnabled.value)
+        prefsJson.put("dynamic_color_enabled", _dynamicColorEnabled.value)
         prefsJson.put("app_font_size", _appFontSize.value)
         prefsJson.put("app_font_style", _appFontStyle.value)
         prefsJson.put("app_bg_type", _appBgType.value)
@@ -5256,7 +5726,17 @@ class TrackWiseViewModel(
         prefsJson.put("deleted_folders_set", _deletedFolders.value.joinToString(","))
         prefsJson.put("deleted_tags_list", _deletedTags.value.joinToString(","))
         prefsJson.put("task_sound", _taskSound.value)
+        prefsJson.put("task_sound_label", _taskSoundLabel.value)
         prefsJson.put("alarm_sound", _alarmSound.value)
+        prefsJson.put("alarm_sound_label", _alarmSoundLabel.value)
+        prefsJson.put("med_sound", _medSound.value)
+        prefsJson.put("med_sound_label", _medSoundLabel.value)
+        prefsJson.put("reminder_sound", _reminderSound.value)
+        prefsJson.put("reminder_sound_label", _reminderSoundLabel.value)
+        prefsJson.put("haptic_preset", _hapticPreset.value)
+        prefsJson.put("default_task_priority", _defaultTaskPriority.value)
+        prefsJson.put("use_24_hour_time", _use24HourTime.value)
+        prefsJson.put("week_start_day", _weekStartDay.value)
         prefsJson.put("vibration_enabled", _vibrationEnabled.value)
         prefsJson.put("vibrate_on_task_completion", _vibrateOnTaskCompletion.value)
         prefsJson.put("vibrate_on_swipe", _vibrateOnSwipe.value)
@@ -6394,6 +6874,12 @@ class TrackWiseViewModel(
                 rootJson.optJSONObject("appPreferences")?.let { prefsObj ->
                     prefsObj.optNullableString("saved_theme_mode")?.let { setThemeMode(it) }
                     prefsObj.optNullableString("saved_theme_accent")?.let { setAppThemeSelection(it) }
+                    if (prefsObj.has("amoled_dark_enabled") && !prefsObj.isNull("amoled_dark_enabled")) {
+                        setAmoledDarkEnabled(prefsObj.optBoolean("amoled_dark_enabled", false))
+                    }
+                    if (prefsObj.has("dynamic_color_enabled") && !prefsObj.isNull("dynamic_color_enabled")) {
+                        setDynamicColorEnabled(prefsObj.optBoolean("dynamic_color_enabled", false))
+                    }
                     prefsObj.optNullableString("app_font_size")?.let { setAppFontSize(it) }
                     prefsObj.optNullableString("app_font_style")?.let { setAppFontStyle(it) }
                     prefsObj.optNullableString("app_bg_type")?.let { setAppBgType(it) }
@@ -6428,13 +6914,43 @@ class TrackWiseViewModel(
                         }
                     }
                     prefsObj.optNullableString("task_sound")?.let { sound ->
-                        _taskSound.value = sound
-                        sharedPrefs.edit().putString("task_sound", sound).apply()
+                        setChannelSound(
+                            com.example.utils.SoundChannel.COMPLETION,
+                            sound,
+                            prefsObj.optNullableString("task_sound_label") ?: "",
+                            playPreview = false
+                        )
                     }
                     prefsObj.optNullableString("alarm_sound")?.let { sound ->
-                        _alarmSound.value = sound
-                        sharedPrefs.edit().putString("alarm_sound", sound).apply()
+                        setChannelSound(
+                            com.example.utils.SoundChannel.ALARM,
+                            sound,
+                            prefsObj.optNullableString("alarm_sound_label") ?: "",
+                            playPreview = false
+                        )
                     }
+                    prefsObj.optNullableString("med_sound")?.let { sound ->
+                        setChannelSound(
+                            com.example.utils.SoundChannel.MEDICATION,
+                            sound,
+                            prefsObj.optNullableString("med_sound_label") ?: "",
+                            playPreview = false
+                        )
+                    }
+                    prefsObj.optNullableString("reminder_sound")?.let { sound ->
+                        setChannelSound(
+                            com.example.utils.SoundChannel.REMINDER,
+                            sound,
+                            prefsObj.optNullableString("reminder_sound_label") ?: "",
+                            playPreview = false
+                        )
+                    }
+                    prefsObj.optNullableString("haptic_preset")?.let { setHapticPreset(it) }
+                    prefsObj.optNullableString("default_task_priority")?.let { setDefaultTaskPriority(it) }
+                    if (prefsObj.has("use_24_hour_time") && !prefsObj.isNull("use_24_hour_time")) {
+                        setUse24HourTime(prefsObj.optBoolean("use_24_hour_time", false))
+                    }
+                    prefsObj.optNullableString("week_start_day")?.let { setWeekStartDay(it) }
                     if (prefsObj.has("vibration_enabled") && !prefsObj.isNull("vibration_enabled")) {
                         setVibrationEnabled(prefsObj.optBoolean("vibration_enabled", true))
                     }
@@ -7312,8 +7828,13 @@ class TrackWiseViewModel(
         val savedThemeAccent = prefs.getString("saved_theme_accent", "Default Violet") ?: "Default Violet"
         _themeMode.value = if (savedThemeMode == "auto") "system" else savedThemeMode
         _appThemeSelection.value = savedThemeAccent
+        _amoledDarkEnabled.value = prefs.getBoolean("amoled_dark_enabled", false)
+        _dynamicColorEnabled.value = prefs.getBoolean("dynamic_color_enabled", false)
         _appFontSize.value = prefs.getString("app_font_size", "Medium") ?: "Medium"
         _appFontStyle.value = prefs.getString("app_font_style", "Default") ?: "Default"
+        _defaultTaskPriority.value = prefs.getString("default_task_priority", "medium") ?: "medium"
+        _use24HourTime.value = prefs.getBoolean("use_24_hour_time", false)
+        _weekStartDay.value = prefs.getString("week_start_day", "Monday") ?: "Monday"
 
         // Restore background preferences
         _appBgType.value = prefs.getString("app_bg_type", "gradient") ?: "gradient"
@@ -7352,8 +7873,15 @@ class TrackWiseViewModel(
         if (deletedTagsStr.isNotBlank()) {
             _deletedTags.value = deletedTagsStr.split(",")
         }
-        _taskSound.value = prefs.getString("task_sound", "Notification") ?: "Notification"
+        _taskSound.value = prefs.getString("task_sound", "Cute Sound") ?: "Cute Sound"
+        _taskSoundLabel.value = prefs.getString("task_sound_label", "") ?: ""
         _alarmSound.value = prefs.getString("alarm_sound", "iPhone") ?: "iPhone"
+        _alarmSoundLabel.value = prefs.getString("alarm_sound_label", "") ?: ""
+        _medSound.value = prefs.getString("med_sound", "Notification") ?: "Notification"
+        _medSoundLabel.value = prefs.getString("med_sound_label", "") ?: ""
+        _reminderSound.value = prefs.getString("reminder_sound", "Soft Notification") ?: "Soft Notification"
+        _reminderSoundLabel.value = prefs.getString("reminder_sound_label", "") ?: ""
+        _hapticPreset.value = prefs.getString("haptic_preset", "balanced") ?: "balanced"
         _vibrationEnabled.value = prefs.getBoolean("vibration_enabled", true)
         _vibrateOnTaskCompletion.value = prefs.getBoolean("vibrate_on_task_completion", true)
         _vibrateOnSwipe.value = prefs.getBoolean("vibrate_on_swipe", true)

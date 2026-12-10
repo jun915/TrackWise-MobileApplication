@@ -4,12 +4,15 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -359,7 +362,7 @@ fun DashboardActionChecklistCard(
     onOpenTasksTab: () -> Unit,
     onOpenHabitsTab: () -> Unit
 ) {
-    var selectedTab by remember { mutableStateOf(0) } // 0 = Tasks, 1 = Habits
+    var selectedTab by remember { mutableStateOf(1) } // 1 = Habits (default), 0 = Tasks
     val dueHabits = remember(habits, todayStr) {
         habits.filter { TrackWiseUtils.shouldShowHabitOnDate(it, todayStr) }
             .sortedWith(compareBy<HabitEntity> { it.daysCompletedJson.contains(todayStr) }.thenByDescending { it.streak })
@@ -404,18 +407,18 @@ fun DashboardActionChecklistCard(
                         horizontalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
                         ChecklistTabPill(
-                            label = "Tasks (${pendingTasks.size})",
-                            selected = selectedTab == 0,
-                            activeColor = primaryColor,
-                            tag = "dashboard_checklist_tasks",
-                            onClick = { selectedTab = 0 }
-                        )
-                        ChecklistTabPill(
                             label = "Habits ($pendingHabitsCount left)",
                             selected = selectedTab == 1,
                             activeColor = BrandGreen,
                             tag = "dashboard_checklist_habits",
                             onClick = { selectedTab = 1 }
+                        )
+                        ChecklistTabPill(
+                            label = "Tasks (${pendingTasks.size})",
+                            selected = selectedTab == 0,
+                            activeColor = primaryColor,
+                            tag = "dashboard_checklist_tasks",
+                            onClick = { selectedTab = 0 }
                         )
                     }
                 }
@@ -1327,78 +1330,310 @@ fun DashboardCustomizerSheet(
     onDismiss: () -> Unit
 ) {
     val catalog = remember { getDashboardCardCatalog() }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val visibleCount = catalog.count { it.id !in hiddenCards }
+    val essentialIds = remember {
+        setOf(
+            DashboardCardId.QUICK_CAPTURE,
+            DashboardCardId.READINESS_HERO,
+            DashboardCardId.RISK_WATCH,
+            DashboardCardId.HEALTH_MEDICINE,
+            DashboardCardId.ACTION_CHECKLIST
+        )
+    }
+    val isAllShown = hiddenCards.isEmpty()
+    val isFocusedPreset = remember(hiddenCards, catalog, essentialIds) {
+        val visibleIds = catalog.map { it.id }.filterNot { it in hiddenCards }.toSet()
+        visibleIds == essentialIds
+    }
+    val primary = MaterialTheme.colorScheme.primary
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surface
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        dragHandle = {
+            BottomSheetDefaults.DragHandle(
+                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+            )
+        }
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .fillMaxHeight(0.84f)
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            // --- Pinned Header ---
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
-                    Text(
-                        text = "Customize Dashboard",
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = "Choose which Bento cards appear on your home screen",
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                TextButton(
-                    onClick = onResetDefaults,
-                    modifier = Modifier.testTag("dashboard_customizer_reset")
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    Text("Reset", fontWeight = FontWeight.Bold)
-                }
-            }
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
-
-            catalog.forEach { card ->
-                val isVisible = !hiddenCards.contains(card.id)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable { onToggleCard(card.id) }
-                        .padding(vertical = 6.dp, horizontal = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    SectionIconBadge(icon = card.icon, tint = card.tint, size = 34.dp, isActive = isVisible)
-                    Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         Text(
-                            text = card.title,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = card.subtitle,
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            text = "Customize Dashboard",
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = primary.copy(alpha = 0.13f)
+                        ) {
+                            Text(
+                                text = "$visibleCount/${catalog.size}",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = primary,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        }
                     }
-                    Switch(
-                        checked = isVisible,
-                        onCheckedChange = { onToggleCard(card.id) },
-                        modifier = Modifier.testTag("toggle_card_${card.id}")
+                    Text(
+                        text = "Choose which Bento cards appear on your home screen",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
+
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("dashboard_customizer_close")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Close customizer",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            // --- Quick Layout Presets Row ---
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    onClick = onResetDefaults,
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (isAllShown) primary.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                    border = BorderStroke(
+                        width = if (isAllShown) 1.5.dp else 1.dp,
+                        color = if (isAllShown) primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.18f)
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 44.dp)
+                        .testTag("dashboard_customizer_reset")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.GridView,
+                            contentDescription = null,
+                            tint = if (isAllShown) primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Show All",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isAllShown) primary else MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1
+                        )
+                    }
+                }
+
+                Surface(
+                    onClick = {
+                        catalog.forEach { card ->
+                            val shouldBeHidden = card.id !in essentialIds
+                            val isCurrentlyHidden = card.id in hiddenCards
+                            if (shouldBeHidden != isCurrentlyHidden) {
+                                onToggleCard(card.id)
+                            }
+                        }
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (isFocusedPreset) BrandGreen.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                    border = BorderStroke(
+                        width = if (isFocusedPreset) 1.5.dp else 1.dp,
+                        color = if (isFocusedPreset) BrandGreen else MaterialTheme.colorScheme.outline.copy(alpha = 0.18f)
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 44.dp)
+                        .testTag("dashboard_customizer_focused_preset")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = null,
+                            tint = if (isFocusedPreset) BrandGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Essential 5",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isFocusedPreset) BrandGreen else MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.14f))
+
+            // --- Scrollable Bento Cards List ---
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(vertical = 4.dp)
+            ) {
+                items(catalog, key = { it.id }) { card ->
+                    val isVisible = !hiddenCards.contains(card.id)
+                    Surface(
+                        onClick = { onToggleCard(card.id) },
+                        shape = RoundedCornerShape(18.dp),
+                        color = if (isVisible) {
+                            card.tint.copy(alpha = 0.08f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f)
+                        },
+                        border = BorderStroke(
+                            width = 1.dp,
+                            color = if (isVisible) {
+                                card.tint.copy(alpha = 0.30f)
+                            } else {
+                                MaterialTheme.colorScheme.outline.copy(alpha = 0.14f)
+                            }
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 68.dp)
+                            .testTag("card_row_${card.id}")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            SectionIconBadge(
+                                icon = card.icon,
+                                tint = card.tint,
+                                size = 38.dp,
+                                isActive = isVisible
+                            )
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = card.title,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = if (isVisible) {
+                                            MaterialTheme.colorScheme.onSurface
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+                                        },
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = if (isVisible) {
+                                            card.tint.copy(alpha = 0.15f)
+                                        } else {
+                                            MaterialTheme.colorScheme.outline.copy(alpha = 0.12f)
+                                        }
+                                    ) {
+                                        Text(
+                                            text = if (isVisible) "Shown" else "Hidden",
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (isVisible) card.tint else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = card.subtitle,
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (isVisible) 0.9f else 0.6f),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Switch(
+                                checked = isVisible,
+                                onCheckedChange = { onToggleCard(card.id) },
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = Color.White,
+                                    checkedTrackColor = card.tint,
+                                    uncheckedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
+                                ),
+                                modifier = Modifier.testTag("toggle_card_${card.id}")
+                            )
+                        }
+                    }
+                }
+            }
+
+            // --- Pinned Done Footer ---
+            Button(
+                onClick = onDismiss,
+                shape = RoundedCornerShape(16.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = primary),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 12.dp)
+                    .heightIn(min = 50.dp)
+                    .testTag("dashboard_customizer_done")
+            ) {
+                Text(
+                    text = "Done ($visibleCount Active)",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = Color.White
+                )
             }
         }
     }

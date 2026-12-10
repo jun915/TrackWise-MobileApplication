@@ -805,7 +805,17 @@ fun MainScreen(
                             onBack = { navigateBack() },
                             onNavigateToSocial = { navigateTo("social") }
                         )
-                        "settings" -> SettingsScreen(viewModel = viewModel, onBack = { navigateBack() }, onImportClick = { showImportOptionDialog = true })
+                        "settings" -> SettingsScreen(
+                            viewModel = viewModel,
+                            onBack = { navigateBack() },
+                            onImportClick = { showImportOptionDialog = true },
+                            onOpenBottomBarCustomizer = {
+                                showMoreMenu = true
+                                isConfiguringBottomBar = true
+                            },
+                            onOpenHelp = { navigateTo("help") },
+                            onNavigate = { navigateTo(it) }
+                        )
                         "social" -> SocialScreen(viewModel = viewModel)
                         "help" -> HelpScreen(onBack = { navigateBack() }, userEmail = currentUser?.email)
                         "archive" -> ArchiveScreen(viewModel = viewModel, onBack = { navigateBack() })

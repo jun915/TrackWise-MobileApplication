@@ -71,7 +71,7 @@ fun getDashboardCardCatalog(): List<DashboardCardMeta> = listOf(
     DashboardCardMeta(DashboardCardId.ATTENTION_NOW, "Attention Now", "Overdue tasks, due meds & T+1/T+2 alerts", AppSectionIcons.MissedItems, BrandRose),
     DashboardCardMeta(DashboardCardId.MONEY_MARKETS, "Money & Markets", "Cash flow & Stock P&L with timeframes", AppSectionIcons.Finance, BrandGreen),
     DashboardCardMeta(DashboardCardId.HEALTH_MEDICINE, "Hydration & Medicine", "Water ring, medicine take & sleep pulse", AppSectionIcons.Hydration, BrandCyan),
-    DashboardCardMeta(DashboardCardId.ACTION_CHECKLIST, "Tasks & Habits Checklist", "Inline check-offs with habit streak pills", AppSectionIcons.Tasks, BrandIndigo),
+    DashboardCardMeta(DashboardCardId.ACTION_CHECKLIST, "Habits & Tasks Checklist", "Daily habit check-ins & pending tasks", AppSectionIcons.Habits, BrandGreen),
     DashboardCardMeta(DashboardCardId.FOCUS_TASBIH, "Focus & Tasbih Pulse", "Deep-work stats & live Tasbih tapper", AppSectionIcons.Focus, BrandViolet),
     DashboardCardMeta(DashboardCardId.OCCASIONS_NOTES, "Occasions & Pinned Notes", "30-day countdowns & pinned notes", AppSectionIcons.Countdown, BrandOrange),
     DashboardCardMeta(DashboardCardId.HABIT_BREAKERS, "Habit Breakers Defense", "Active clean streaks & self-control", AppSectionIcons.HabitBreaker, BrandRose),

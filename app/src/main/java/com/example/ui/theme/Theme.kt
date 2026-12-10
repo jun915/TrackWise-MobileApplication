@@ -2,26 +2,185 @@ package com.example.ui.theme
 
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.material3.Typography
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+data class AppThemePreset(
+    val id: String,
+    val displayName: String,
+    val subtitle: String,
+    val primary: Color,
+    val secondary: Color,
+    val tertiary: Color,
+    val darkBg: Color,
+    val darkSurface: Color,
+    val darkSurfaceCard: Color,
+    val lightBg: Color,
+    val lightSurface: Color,
+    val lightSurfaceVariant: Color,
+    val darkGradient: List<Color>,
+    val lightGradient: List<Color>
+)
+
+val CuratedAppThemes: List<AppThemePreset> = listOf(
+    AppThemePreset(
+        id = "Default Violet",
+        displayName = "Royal Violet",
+        subtitle = "Signature violet & cyan",
+        primary = Color(0xFF7C3AED),
+        secondary = Color(0xFF06B6D4),
+        tertiary = Color(0xFFEC4899),
+        darkBg = Color(0xFF0B0A14),
+        darkSurface = Color(0xFF131122),
+        darkSurfaceCard = Color(0xFF1E1B33),
+        lightBg = Color(0xFFF6F4FF),
+        lightSurface = Color(0xFFFFFFFF),
+        lightSurfaceVariant = Color(0xFFECE8FF),
+        darkGradient = listOf(Color(0xFF1D0B33), Color(0xFF0C0418), Color(0xFF03010A)),
+        lightGradient = listOf(Color(0xFFE9D5FF), Color(0xFFF5F3FF), Color(0xFFFFFFFF))
+    ),
+    AppThemePreset(
+        id = "Ocean Blue",
+        displayName = "Ocean Slate",
+        subtitle = "Crisp cobalt & sky",
+        primary = Color(0xFF2563EB),
+        secondary = Color(0xFF0EA5E9),
+        tertiary = Color(0xFF10B981),
+        darkBg = Color(0xFF090D16),
+        darkSurface = Color(0xFF0F172A),
+        darkSurfaceCard = Color(0xFF1E293B),
+        lightBg = Color(0xFFF1F5F9),
+        lightSurface = Color(0xFFFFFFFF),
+        lightSurfaceVariant = Color(0xFFE2E8F0),
+        darkGradient = listOf(Color(0xFF0F172A), Color(0xFF0B1120), Color(0xFF070A13)),
+        lightGradient = listOf(Color(0xFFDBEAFE), Color(0xFFF1F5F9), Color(0xFFFFFFFF))
+    ),
+    AppThemePreset(
+        id = "Forest Green",
+        displayName = "Emerald Forest",
+        subtitle = "Calm botanical green",
+        primary = Color(0xFF059669),
+        secondary = Color(0xFF14B8A6),
+        tertiary = Color(0xFFF59E0B),
+        darkBg = Color(0xFF040A08),
+        darkSurface = Color(0xFF081410),
+        darkSurfaceCard = Color(0xFF0E221B),
+        lightBg = Color(0xFFF0FDF4),
+        lightSurface = Color(0xFFFFFFFF),
+        lightSurfaceVariant = Color(0xFFDCFCE7),
+        darkGradient = listOf(Color(0xFF063A25), Color(0xFF021B10), Color(0xFF010704)),
+        lightGradient = listOf(Color(0xFFA7F3D0), Color(0xFFECFDF5), Color(0xFFFFFFFF))
+    ),
+    AppThemePreset(
+        id = "Sunset Orange",
+        displayName = "Sunset Terracotta",
+        subtitle = "Warm amber & coral",
+        primary = Color(0xFFEA580C),
+        secondary = Color(0xFFF59E0B),
+        tertiary = Color(0xFFE11D48),
+        darkBg = Color(0xFF0C0805),
+        darkSurface = Color(0xFF160F0A),
+        darkSurfaceCard = Color(0xFF241810),
+        lightBg = Color(0xFFFFF7ED),
+        lightSurface = Color(0xFFFFFFFF),
+        lightSurfaceVariant = Color(0xFFFFEDD5),
+        darkGradient = listOf(Color(0xFF4A1A05), Color(0xFF210901), Color(0xFF080200)),
+        lightGradient = listOf(Color(0xFFFFEDD5), Color(0xFFFFF7ED), Color(0xFFFFFFFF))
+    ),
+    AppThemePreset(
+        id = "Crimson Red",
+        displayName = "Crimson Velvet",
+        subtitle = "Bold ruby & rose",
+        primary = Color(0xFFDC2626),
+        secondary = Color(0xFFEC4899),
+        tertiary = Color(0xFFF97316),
+        darkBg = Color(0xFF0C0507),
+        darkSurface = Color(0xFF160A0D),
+        darkSurfaceCard = Color(0xFF241014),
+        lightBg = Color(0xFFFFF1F2),
+        lightSurface = Color(0xFFFFFFFF),
+        lightSurfaceVariant = Color(0xFFFFE4E6),
+        darkGradient = listOf(Color(0xFF450614), Color(0xFF1C0106), Color(0xFF070001)),
+        lightGradient = listOf(Color(0xFFFECDD3), Color(0xFFFFF1F2), Color(0xFFFFFFFF))
+    ),
+    AppThemePreset(
+        id = "Midnight Indigo",
+        displayName = "Midnight Indigo",
+        subtitle = "Deep astral focus",
+        primary = Color(0xFF4F46E5),
+        secondary = Color(0xFF38BDF8),
+        tertiary = Color(0xFFA855F7),
+        darkBg = Color(0xFF060918),
+        darkSurface = Color(0xFF0E142D),
+        darkSurfaceCard = Color(0xFF192247),
+        lightBg = Color(0xFFEEF2FF),
+        lightSurface = Color(0xFFFFFFFF),
+        lightSurfaceVariant = Color(0xFFE0E7FF),
+        darkGradient = listOf(Color(0xFF1E1B4B), Color(0xFF0C0F29), Color(0xFF050714)),
+        lightGradient = listOf(Color(0xFFC7D2FE), Color(0xFFEEF2FF), Color(0xFFFFFFFF))
+    ),
+    AppThemePreset(
+        id = "Golden Amber",
+        displayName = "Golden Amber",
+        subtitle = "Rich honey & teal",
+        primary = Color(0xFFD97706),
+        secondary = Color(0xFF0D9488),
+        tertiary = Color(0xFFEA580C),
+        darkBg = Color(0xFF0E0B05),
+        darkSurface = Color(0xFF191308),
+        darkSurfaceCard = Color(0xFF291F0D),
+        lightBg = Color(0xFFFFFBEB),
+        lightSurface = Color(0xFFFFFFFF),
+        lightSurfaceVariant = Color(0xFFFEF3C7),
+        darkGradient = listOf(Color(0xFF451A03), Color(0xFF1F0C02), Color(0xFF0A0501)),
+        lightGradient = listOf(Color(0xFFFDE68A), Color(0xFFFFFBEB), Color(0xFFFFFFFF))
+    ),
+    AppThemePreset(
+        id = "Rose Quartz",
+        displayName = "Rose Quartz",
+        subtitle = "Soft magenta & orchid",
+        primary = Color(0xFFDB2777),
+        secondary = Color(0xFF8B5CF6),
+        tertiary = Color(0xFFF43F5E),
+        darkBg = Color(0xFF10060C),
+        darkSurface = Color(0xFF1C0B15),
+        darkSurfaceCard = Color(0xFF2E1222),
+        lightBg = Color(0xFFFDF2F8),
+        lightSurface = Color(0xFFFFFFFF),
+        lightSurfaceVariant = Color(0xFFFCE7F3),
+        darkGradient = listOf(Color(0xFF500724), Color(0xFF240412), Color(0xFF0A0105)),
+        lightGradient = listOf(Color(0xFFFBCFE8), Color(0xFFFDF2F8), Color(0xFFFFFFFF))
+    )
+)
+
+fun resolveThemePreset(accent: String): AppThemePreset {
+    val clean = accent.trim()
+    return CuratedAppThemes.firstOrNull {
+        it.id.equals(clean, ignoreCase = true) || it.displayName.equals(clean, ignoreCase = true)
+    } ?: CuratedAppThemes.first()
+}
 
 fun createTypography(fontSize: String, fontStyle: String): Typography {
-    // Unified scaling is now applied cleanly via LocalDensity.fontScale in MyApplicationTheme
+    // Unified scaling is applied cleanly via LocalDensity.fontScale in MyApplicationTheme
     // so both MaterialTheme.typography and explicit .sp sizes scale identically without double-scaling.
     val multiplier = 1.0f
 
@@ -142,328 +301,238 @@ fun createTypography(fontSize: String, fontStyle: String): Typography {
     )
 }
 
-private val DarkColorScheme =
-  darkColorScheme(
-    primary = BrandViolet,
-    onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFF2E1065),
-    onPrimaryContainer = Color(0xFFEDE9FE),
-    secondary = BrandCyan,
-    onSecondary = Color(0xFF083344),
-    secondaryContainer = Color(0xFF083344),
-    onSecondaryContainer = Color(0xFFECFEFF),
-    tertiary = BrandPink,
-    onTertiary = Color(0xFFFFFFFF),
-    tertiaryContainer = Color(0xFF500724),
-    onTertiaryContainer = Color(0xFFFCE7F3),
-    background = DarkBgStart,
-    onBackground = Color(0xFFF1F5F9),
-    surface = DarkSurface,
-    onSurface = Color(0xFFF1F5F9),
-    surfaceVariant = DarkSurfaceCard,
-    onSurfaceVariant = Color(0xFFCBD5E1),
-    outline = Color(0xFF475569)
-  )
+fun getThemeGradientColors(themeAccent: String, darkTheme: Boolean, amoledDark: Boolean = false): List<Color> {
+    if (darkTheme && amoledDark) {
+        return listOf(Color(0xFF000000), Color(0xFF050507), Color(0xFF000000))
+    }
+    val preset = resolveThemePreset(themeAccent)
+    return if (darkTheme) preset.darkGradient else preset.lightGradient
+}
 
-private val LightColorScheme =
-  lightColorScheme(
-    primary = BrandViolet,
-    onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFEDE9FE),
-    onPrimaryContainer = Color(0xFF4C1D95),
-    secondary = BrandCyan,
-    onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFECFEFF),
-    onSecondaryContainer = Color(0xFF164E63),
-    tertiary = BrandPink,
-    onTertiary = Color(0xFFFFFFFF),
-    tertiaryContainer = Color(0xFFFCE7F3),
-    onTertiaryContainer = Color(0xFF500724),
-    background = LightBgStart,
-    onBackground = Color(0xFF0F172A),
-    surface = LightSurfaceCard,
-    onSurface = Color(0xFF0F172A),
-    surfaceVariant = LightBgMid,
-    onSurfaceVariant = Color(0xFF475569),
-    outline = Color(0xFF94A3B8)
-  )
-
-fun getThemeGradientColors(themeAccent: String, darkTheme: Boolean): List<Color> {
+fun buildPreviewColorScheme(
+    themeAccent: String,
+    darkTheme: Boolean,
+    amoledDark: Boolean = false
+): ColorScheme {
+    val preset = resolveThemePreset(themeAccent)
     return if (darkTheme) {
-        when (themeAccent) {
-            "Ocean Blue" -> listOf(Color(0xFF0F172A), Color(0xFF0B1120), Color(0xFF070A13))
-            "Forest Green" -> listOf(Color(0xFF063A25), Color(0xFF021B10), Color(0xFF010704))
-            "Sunset Orange" -> listOf(Color(0xFF4A1A05), Color(0xFF210901), Color(0xFF080200))
-            "Crimson Red" -> listOf(Color(0xFF450614), Color(0xFF1C0106), Color(0xFF070001))
-            else -> listOf(Color(0xFF1D0B33), Color(0xFF0C0418), Color(0xFF03010A)) // Default Violet
-        }
+        darkColorScheme(
+            primary = preset.primary,
+            onPrimary = Color.White,
+            primaryContainer = preset.primary.copy(alpha = 0.18f),
+            onPrimaryContainer = Color(0xFFF8FAFC),
+            secondary = preset.secondary,
+            onSecondary = Color(0xFF082F49),
+            secondaryContainer = preset.secondary.copy(alpha = 0.18f),
+            onSecondaryContainer = Color(0xFFECFEFF),
+            tertiary = preset.tertiary,
+            onTertiary = Color.White,
+            tertiaryContainer = preset.tertiary.copy(alpha = 0.18f),
+            onTertiaryContainer = Color(0xFFFCE7F3),
+            background = if (amoledDark) Color(0xFF000000) else preset.darkBg,
+            onBackground = Color(0xFFF1F5F9),
+            surface = if (amoledDark) Color(0xFF0A0A0D) else preset.darkSurface,
+            onSurface = Color(0xFFF1F5F9),
+            surfaceVariant = if (amoledDark) Color(0xFF16161C) else preset.darkSurfaceCard,
+            onSurfaceVariant = Color(0xFFCBD5E1),
+            outline = if (amoledDark) Color(0xFF33333F) else Color(0xFF475569)
+        )
     } else {
-        when (themeAccent) {
-            "Ocean Blue" -> listOf(Color(0xFFCBD5E1), Color(0xFFF1F5F9), Color(0xFFFFFFFF))
-            "Forest Green" -> listOf(Color(0xFFA7F3D0), Color(0xFFECFDF5), Color(0xFFFFFFFF))
-            "Sunset Orange" -> listOf(Color(0xFFFFEDD5), Color(0xFFFFF7ED), Color(0xFFFFFFFF))
-            "Crimson Red" -> listOf(Color(0xFFFECDD3), Color(0xFFFFF1F2), Color(0xFFFFFFFF))
-            else -> listOf(Color(0xFFE9D5FF), Color(0xFFF5F3FF), Color(0xFFFFFFFF)) // Default Violet
-        }
+        lightColorScheme(
+            primary = preset.primary,
+            onPrimary = Color.White,
+            primaryContainer = preset.primary.copy(alpha = 0.14f),
+            onPrimaryContainer = preset.primary,
+            secondary = preset.secondary,
+            onSecondary = Color.White,
+            secondaryContainer = preset.secondary.copy(alpha = 0.14f),
+            onSecondaryContainer = Color(0xFF0F172A),
+            tertiary = preset.tertiary,
+            onTertiary = Color.White,
+            tertiaryContainer = preset.tertiary.copy(alpha = 0.14f),
+            onTertiaryContainer = Color(0xFF500724),
+            background = preset.lightBg,
+            onBackground = Color(0xFF0F172A),
+            surface = preset.lightSurface,
+            onSurface = Color(0xFF0F172A),
+            surfaceVariant = preset.lightSurfaceVariant,
+            onSurfaceVariant = Color(0xFF475569),
+            outline = Color(0xFF94A3B8)
+        )
     }
 }
 
 @Composable
 fun MyApplicationTheme(
-  darkTheme: Boolean = isSystemInDarkTheme(),
-  themeAccent: String = "Default Violet",
-  fontSize: String = "Medium",
-  fontStyle: String = "Default",
-  // Disable dynamic color by default for cohesive glassmorphism branding
-  dynamicColor: Boolean = false,
-  bgType: String = "none",
-  bgColorName: String = "",
-  bgGradientName: String = "",
-  bgImageName: String = "",
-  content: @Composable () -> Unit,
+    darkTheme: Boolean = isSystemInDarkTheme(),
+    themeAccent: String = "Default Violet",
+    fontSize: String = "Medium",
+    fontStyle: String = "Default",
+    dynamicColor: Boolean = false,
+    amoledDark: Boolean = false,
+    bgType: String = "none",
+    bgColorName: String = "",
+    bgGradientName: String = "",
+    bgImageName: String = "",
+    content: @Composable () -> Unit,
 ) {
-  var darkBg = DarkBgStart
-  var darkSurface = DarkSurface
-  var darkSurfaceCard = DarkSurfaceCard
+    val preset = resolveThemePreset(themeAccent)
 
-  var lightBg = LightBgStart
-  var lightSurfaceCard = LightSurfaceCard
-  var lightBgMid = LightBgMid
+    var primaryColor = preset.primary
+    var secondaryColor = preset.secondary
+    var tertiaryColor = preset.tertiary
 
-  // Sync brand colors first based on user selected theme accent
-  when (themeAccent) {
-      "Ocean Blue" -> {
-          BrandViolet = Color(0xFF6366F1) // Indigo/Blue from Amanah
-          BrandCyan = Color(0xFF0EA5E9)   // Bright sky blue
-          BrandPink = Color(0xFF10B981)   // Emerald green
-          darkBg = Color(0xFF090D16)      // Deep slate dark
-          darkSurface = Color(0xFF0F172A) // Slate 900
-          darkSurfaceCard = Color(0xFF1E293B) // Slate 800
-          lightBg = Color(0xFFF1F5F9)     // Slate 100
-          lightSurfaceCard = Color(0xFFFFFFFF)
-          lightBgMid = Color(0xFFE2E8F0)  // Slate 200
-      }
-      "Forest Green" -> {
-          BrandViolet = Color(0xFF10B981)
-          BrandCyan = Color(0xFFF59E0B)
-          BrandPink = Color(0xFF06B6D4)
-          darkBg = Color(0xFF040A08)
-          darkSurface = Color(0xFF081410)
-          darkSurfaceCard = Color(0xFF0E221B)
-          lightBg = Color(0xFFF0F5F2)
-          lightSurfaceCard = Color(0xFFFFFFFF)
-          lightBgMid = Color(0xFFE2EDE5)
-      }
-      "Sunset Orange" -> {
-          BrandViolet = Color(0xFFF97316)
-          BrandCyan = Color(0xFFF59E0B)
-          BrandPink = Color(0xFFEF4444)
-          darkBg = Color(0xFF0C0805)
-          darkSurface = Color(0xFF160F0A)
-          darkSurfaceCard = Color(0xFF241810)
-          lightBg = Color(0xFFFAF5F0)
-          lightSurfaceCard = Color(0xFFFFFFFF)
-          lightBgMid = Color(0xFFF5EBE0)
-      }
-      "Crimson Red" -> {
-          BrandViolet = Color(0xFFEF4444)
-          BrandCyan = Color(0xFFEC4899)
-          BrandPink = Color(0xFFF97316)
-          darkBg = Color(0xFF0C0507)
-          darkSurface = Color(0xFF160A0D)
-          darkSurfaceCard = Color(0xFF241014)
-          lightBg = Color(0xFFFAF0F2)
-          lightSurfaceCard = Color(0xFFFFFFFF)
-          lightBgMid = Color(0xFFF5E0E4)
-      }
-      else -> { // "Default Violet"
-          BrandViolet = Color(0xFF7C3AED)
-          BrandCyan = Color(0xFF06B6D4)
-          BrandPink = Color(0xFFEC4899)
-          darkBg = DarkBgStart
-          darkSurface = DarkSurface
-          darkSurfaceCard = DarkSurfaceCard
-          lightBg = LightBgStart
-          lightSurfaceCard = LightSurfaceCard
-          lightBgMid = LightBgMid
-      }
-  }
-
-  // Override colors based on active background selection to adapt tiles/icons dynamically
-  if (bgType == "color") {
-      val name = bgColorName.lowercase()
-      if (name.contains("lavender") || name.contains("purple") || name.contains("plum")) {
-          BrandViolet = Color(0xFF8B5CF6) // Royal Lavender
-          BrandCyan = Color(0xFFD946EF)   // Pink/Fuchsia
-          BrandPink = Color(0xFF06B6D4)   // Teal/Cyan
-      } else if (name.contains("sky") || name.contains("ocean") || name.contains("periwinkle")) {
-          BrandViolet = Color(0xFF2563EB) // Sky Blue
-          BrandCyan = Color(0xFF06B6D4)   // Electric Cyan
-          BrandPink = Color(0xFF6366F1)   // Violet/Indigo
-      } else if (name.contains("mint") || name.contains("forest") || name.contains("sage") || name.contains("olive")) {
-          BrandViolet = Color(0xFF10B981) // Emerald Green
-          BrandCyan = Color(0xFF14B8A6)   // Teal
-          BrandPink = Color(0xFFF59E0B)   // Amber
-      } else if (name.contains("rose") || name.contains("burgundy") || name.contains("crimson")) {
-          BrandViolet = Color(0xFFEF4444) // Vibrant Red
-          BrandCyan = Color(0xFFEC4899)   // Hot Pink
-          BrandPink = Color(0xFFF97316)   // Orange
-      } else if (name.contains("amber") || name.contains("rust") || name.contains("peach") || name.contains("terracotta") || name.contains("coral") || name.contains("gold") || name.contains("bronze")) {
-          BrandViolet = Color(0xFFF97316) // Energetic Orange
-          BrandCyan = Color(0xFFF59E0B)   // Vivid Amber
-          BrandPink = Color(0xFFEF4444)   // Red
-      } else if (name.contains("teal") || name.contains("marine")) {
-          BrandViolet = Color(0xFF0D9488) // Deep Teal
-          BrandCyan = Color(0xFF0891B2)   // Cyan
-          BrandPink = Color(0xFF059669)   // Green
-      }
-  } else if (bgType == "gradient") {
-      val name = bgGradientName.lowercase()
-      if (name.contains("sunset")) {
-          BrandViolet = Color(0xFFF97316) // Sunset Orange
-          BrandCyan = Color(0xFFEF4444)   // Red
-          BrandPink = Color(0xFFF59E0B)   // Amber
-      } else if (name.contains("ocean")) {
-          BrandViolet = Color(0xFF0284C7) // Ocean Blue
-          BrandCyan = Color(0xFF0891B2)   // Cyan
-          BrandPink = Color(0xFF0D9488)   // Teal
-      } else if (name.contains("emerald") || name.contains("forest")) {
-          BrandViolet = Color(0xFF059669) // Emerald Green
-          BrandCyan = Color(0xFF10B981)   // Bright Green
-          BrandPink = Color(0xFF84CC16)   // Lime
-      } else if (name.contains("aurora")) {
-          BrandViolet = Color(0xFF7C3AED) // Royal Violet
-          BrandCyan = Color(0xFF6366F1)   // Electric Indigo
-          BrandPink = Color(0xFFEC4899)   // Hot Pink
-      } else if (name.contains("cosmic")) {
-          BrandViolet = Color(0xFF8B5CF6) // Violet
-          BrandCyan = Color(0xFFD946EF)   // Fuchsia
-          BrandPink = Color(0xFFEF4444)   // Red
-      } else if (name.contains("volcanic") || name.contains("ash")) {
-          BrandViolet = Color(0xFF64748B) // Slate Gray
-          BrandCyan = Color(0xFF71717A)   // Zinc
-          BrandPink = Color(0xFF3B82F6)   // Blue
-      } else if (name.contains("royal") || name.contains("silk")) {
-          BrandViolet = Color(0xFF6D28D9) // Royal Violet
-          BrandCyan = Color(0xFFDB2777)   // Deep Pink
-          BrandPink = Color(0xFF2563EB)   // Royal Blue
-      }
-  } else if (bgType == "image") {
-      val url = bgImageName.lowercase()
-      if (url.contains("forest") || url.contains("wood") || url.contains("grass") || url.contains("leaves") || url.contains("olive") || url.contains("green")) {
-          BrandViolet = Color(0xFF10B981) // Emerald Green
-          BrandCyan = Color(0xFF14B8A6)   // Teal
-          BrandPink = Color(0xFFF59E0B)   // Amber
-      } else if (url.contains("sunset") || url.contains("desert") || url.contains("sand") || url.contains("orange") || url.contains("gold") || url.contains("rust")) {
-          BrandViolet = Color(0xFFF97316) // Energetic Orange
-          BrandCyan = Color(0xFFF59E0B)   // Vivid Amber
-          BrandPink = Color(0xFFEF4444)   // Red
-      } else if (url.contains("beach") || url.contains("ocean") || url.contains("sea") || url.contains("water") || url.contains("sky") || url.contains("blue")) {
-          BrandViolet = Color(0xFF0EA5E9) // Sky Blue
-          BrandCyan = Color(0xFF06B6D4)   // Electric Cyan
-          BrandPink = Color(0xFF6366F1)   // Indigo
-      } else if (url.contains("lavender") || url.contains("flower") || url.contains("purple") || url.contains("rose")) {
-          BrandViolet = Color(0xFF8B5CF6) // Royal Lavender
-          BrandCyan = Color(0xFFEC4899)   // Hot Pink
-          BrandPink = Color(0xFF0EA5E9)   // Sky Blue
-      } else {
-          // Default beautiful dynamic teal adaptive color for custom images or other textures
-          BrandViolet = Color(0xFF0EA5E9) // Sky Blue
-          BrandCyan = Color(0xFF10B981)   // Emerald Green
-          BrandPink = Color(0xFF6366F1)   // Indigo
-      }
-  }
-
-  // Dynamically build the color scheme based on current BrandViolet, BrandCyan, etc.
-  val activeDarkScheme = darkColorScheme(
-    primary = BrandViolet,
-    onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = BrandViolet.copy(alpha = 0.15f),
-    onPrimaryContainer = Color(0xFFEDE9FE),
-    secondary = BrandCyan,
-    onSecondary = Color(0xFF083344),
-    secondaryContainer = Color(0xFF083344),
-    onSecondaryContainer = Color(0xFFECFEFF),
-    tertiary = BrandPink,
-    onTertiary = Color(0xFFFFFFFF),
-    tertiaryContainer = Color(0xFF500724),
-    onTertiaryContainer = Color(0xFFFCE7F3),
-    background = darkBg,
-    onBackground = Color(0xFFF1F5F9),
-    surface = darkSurface,
-    onSurface = Color(0xFFF1F5F9),
-    surfaceVariant = darkSurfaceCard,
-    onSurfaceVariant = Color(0xFFCBD5E1),
-    outline = Color(0xFF475569)
-  )
-
-  val activeLightScheme = lightColorScheme(
-    primary = BrandViolet,
-    onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = BrandViolet.copy(alpha = 0.15f),
-    onPrimaryContainer = Color(0xFF4C1D95),
-    secondary = BrandCyan,
-    onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFECFEFF),
-    onSecondaryContainer = Color(0xFF164E63),
-    tertiary = BrandPink,
-    onTertiary = Color(0xFFFFFFFF),
-    tertiaryContainer = Color(0xFFFCE7F3),
-    onTertiaryContainer = Color(0xFF500724),
-    background = lightBg,
-    onBackground = Color(0xFF0F172A),
-    surface = lightSurfaceCard,
-    onSurface = Color(0xFF0F172A),
-    surfaceVariant = lightBgMid,
-    onSurfaceVariant = Color(0xFF475569),
-    outline = Color(0xFF94A3B8)
-  )
-
-  val colorScheme =
-    when {
-      dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-        val context = LocalContext.current
-        if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-      }
-
-      darkTheme -> activeDarkScheme
-      else -> activeLightScheme
+    // Optionally adapt brand hues when user explicitly sets a themed solid/gradient/photo canvas
+    if (!dynamicColor) {
+        if (bgType == "color") {
+            val name = bgColorName.lowercase()
+            if (name.contains("lavender") || name.contains("purple") || name.contains("plum")) {
+                primaryColor = Color(0xFF8B5CF6); secondaryColor = Color(0xFFD946EF); tertiaryColor = Color(0xFF06B6D4)
+            } else if (name.contains("sky") || name.contains("ocean") || name.contains("periwinkle")) {
+                primaryColor = Color(0xFF2563EB); secondaryColor = Color(0xFF06B6D4); tertiaryColor = Color(0xFF6366F1)
+            } else if (name.contains("mint") || name.contains("forest") || name.contains("sage") || name.contains("olive")) {
+                primaryColor = Color(0xFF10B981); secondaryColor = Color(0xFF14B8A6); tertiaryColor = Color(0xFFF59E0B)
+            } else if (name.contains("rose") || name.contains("burgundy") || name.contains("crimson")) {
+                primaryColor = Color(0xFFEF4444); secondaryColor = Color(0xFFEC4899); tertiaryColor = Color(0xFFF97316)
+            } else if (name.contains("amber") || name.contains("rust") || name.contains("peach") || name.contains("terracotta") || name.contains("coral") || name.contains("gold") || name.contains("bronze")) {
+                primaryColor = Color(0xFFF97316); secondaryColor = Color(0xFFF59E0B); tertiaryColor = Color(0xFFEF4444)
+            } else if (name.contains("teal") || name.contains("marine")) {
+                primaryColor = Color(0xFF0D9488); secondaryColor = Color(0xFF0891B2); tertiaryColor = Color(0xFF059669)
+            }
+        } else if (bgType == "gradient") {
+            val name = bgGradientName.lowercase()
+            if (name.contains("sunset")) {
+                primaryColor = Color(0xFFF97316); secondaryColor = Color(0xFFEF4444); tertiaryColor = Color(0xFFF59E0B)
+            } else if (name.contains("ocean")) {
+                primaryColor = Color(0xFF0284C7); secondaryColor = Color(0xFF0891B2); tertiaryColor = Color(0xFF0D9488)
+            } else if (name.contains("emerald") || name.contains("forest")) {
+                primaryColor = Color(0xFF059669); secondaryColor = Color(0xFF10B981); tertiaryColor = Color(0xFF84CC16)
+            } else if (name.contains("aurora")) {
+                primaryColor = Color(0xFF7C3AED); secondaryColor = Color(0xFF6366F1); tertiaryColor = Color(0xFFEC4899)
+            } else if (name.contains("cosmic")) {
+                primaryColor = Color(0xFF8B5CF6); secondaryColor = Color(0xFFD946EF); tertiaryColor = Color(0xFFEF4444)
+            } else if (name.contains("volcanic") || name.contains("ash")) {
+                primaryColor = Color(0xFF64748B); secondaryColor = Color(0xFF71717A); tertiaryColor = Color(0xFF3B82F6)
+            } else if (name.contains("royal") || name.contains("silk")) {
+                primaryColor = Color(0xFF6D28D9); secondaryColor = Color(0xFFDB2777); tertiaryColor = Color(0xFF2563EB)
+            }
+        } else if (bgType == "image") {
+            val url = bgImageName.lowercase()
+            if (url.contains("forest") || url.contains("wood") || url.contains("grass") || url.contains("leaves") || url.contains("olive") || url.contains("green")) {
+                primaryColor = Color(0xFF10B981); secondaryColor = Color(0xFF14B8A6); tertiaryColor = Color(0xFFF59E0B)
+            } else if (url.contains("sunset") || url.contains("desert") || url.contains("sand") || url.contains("orange") || url.contains("gold") || url.contains("rust")) {
+                primaryColor = Color(0xFFF97316); secondaryColor = Color(0xFFF59E0B); tertiaryColor = Color(0xFFEF4444)
+            } else if (url.contains("beach") || url.contains("ocean") || url.contains("sea") || url.contains("water") || url.contains("sky") || url.contains("blue")) {
+                primaryColor = Color(0xFF0EA5E9); secondaryColor = Color(0xFF06B6D4); tertiaryColor = Color(0xFF6366F1)
+            } else if (url.contains("lavender") || url.contains("flower") || url.contains("purple") || url.contains("rose")) {
+                primaryColor = Color(0xFF8B5CF6); secondaryColor = Color(0xFFEC4899); tertiaryColor = Color(0xFF0EA5E9)
+            }
+        }
     }
 
-  val trackWiseShapes = androidx.compose.runtime.remember {
-      androidx.compose.material3.Shapes(
-          extraSmall = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
-          small = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
-          medium = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
-          large = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
-          extraLarge = androidx.compose.foundation.shape.RoundedCornerShape(24.dp)
-      )
-  }
+    // Sync legacy mutable brand globals so existing screens referencing BrandViolet/Cyan/Pink stay cohesive
+    BrandViolet = primaryColor
+    BrandCyan = secondaryColor
+    BrandPink = tertiaryColor
 
-  val typography = androidx.compose.runtime.remember(fontSize, fontStyle) {
-      createTypography(fontSize, fontStyle)
-  }
+    val baseDarkScheme = darkColorScheme(
+        primary = primaryColor,
+        onPrimary = Color(0xFFFFFFFF),
+        primaryContainer = primaryColor.copy(alpha = 0.16f),
+        onPrimaryContainer = Color(0xFFEDE9FE),
+        secondary = secondaryColor,
+        onSecondary = Color(0xFF083344),
+        secondaryContainer = Color(0xFF083344),
+        onSecondaryContainer = Color(0xFFECFEFF),
+        tertiary = tertiaryColor,
+        onTertiary = Color(0xFFFFFFFF),
+        tertiaryContainer = Color(0xFF500724),
+        onTertiaryContainer = Color(0xFFFCE7F3),
+        background = if (amoledDark) Color(0xFF000000) else preset.darkBg,
+        onBackground = Color(0xFFF1F5F9),
+        surface = if (amoledDark) Color(0xFF0A0A0D) else preset.darkSurface,
+        onSurface = Color(0xFFF1F5F9),
+        surfaceVariant = if (amoledDark) Color(0xFF16161C) else preset.darkSurfaceCard,
+        onSurfaceVariant = Color(0xFFCBD5E1),
+        outline = if (amoledDark) Color(0xFF33333F) else Color(0xFF475569)
+    )
 
-  val baseDensity = LocalDensity.current
-  val systemFontScale = baseDensity.fontScale
-  val inAppMultiplier = com.example.ui.fontSizePresetMultiplier(fontSize)
-  val effectiveFontScale = (systemFontScale * inAppMultiplier).coerceIn(0.82f, 1.85f)
-  val adaptiveDensity = androidx.compose.runtime.remember(baseDensity.density, effectiveFontScale) {
-      Density(density = baseDensity.density, fontScale = effectiveFontScale)
-  }
+    val baseLightScheme = lightColorScheme(
+        primary = primaryColor,
+        onPrimary = Color(0xFFFFFFFF),
+        primaryContainer = primaryColor.copy(alpha = 0.15f),
+        onPrimaryContainer = Color(0xFF1E1B4B),
+        secondary = secondaryColor,
+        onSecondary = Color(0xFFFFFFFF),
+        secondaryContainer = Color(0xFFECFEFF),
+        onSecondaryContainer = Color(0xFF164E63),
+        tertiary = tertiaryColor,
+        onTertiary = Color(0xFFFFFFFF),
+        tertiaryContainer = Color(0xFFFCE7F3),
+        onTertiaryContainer = Color(0xFF500724),
+        background = preset.lightBg,
+        onBackground = Color(0xFF0F172A),
+        surface = preset.lightSurface,
+        onSurface = Color(0xFF0F172A),
+        surfaceVariant = preset.lightSurfaceVariant,
+        onSurfaceVariant = Color(0xFF475569),
+        outline = Color(0xFF94A3B8)
+    )
 
-  CompositionLocalProvider(
-      LocalDensity provides adaptiveDensity,
-      com.example.ui.LocalSystemFontScale provides systemFontScale,
-      com.example.ui.LocalEffectiveFontScale provides effectiveFontScale,
-      com.example.ui.LocalIsLargeFont provides (effectiveFontScale >= 1.25f),
-      com.example.ui.LocalIsExtraLargeFont provides (effectiveFontScale >= 1.45f)
-  ) {
-      MaterialTheme(
-          colorScheme = colorScheme,
-          typography = typography,
-          shapes = trackWiseShapes,
-          content = content
-      )
-  }
+    val colorScheme = when {
+        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+            val context = LocalContext.current
+            if (darkTheme) {
+                val dyn = dynamicDarkColorScheme(context)
+                if (amoledDark) {
+                    dyn.copy(
+                        background = Color(0xFF000000),
+                        surface = Color(0xFF0A0A0D),
+                        surfaceVariant = Color(0xFF16161C)
+                    )
+                } else dyn
+            } else {
+                dynamicLightColorScheme(context)
+            }
+        }
+        darkTheme -> baseDarkScheme
+        else -> baseLightScheme
+    }
+
+    val trackWiseShapes = remember {
+        Shapes(
+            extraSmall = RoundedCornerShape(8.dp),
+            small = RoundedCornerShape(12.dp),
+            medium = RoundedCornerShape(16.dp),
+            large = RoundedCornerShape(20.dp),
+            extraLarge = RoundedCornerShape(24.dp)
+        )
+    }
+
+    val typography = remember(fontSize, fontStyle) {
+        createTypography(fontSize, fontStyle)
+    }
+
+    val baseDensity = LocalDensity.current
+    val systemFontScale = baseDensity.fontScale
+    val inAppMultiplier = com.example.ui.fontSizePresetMultiplier(fontSize)
+    val effectiveFontScale = (systemFontScale * inAppMultiplier).coerceIn(0.82f, 1.85f)
+    val adaptiveDensity = remember(baseDensity.density, effectiveFontScale) {
+        Density(density = baseDensity.density, fontScale = effectiveFontScale)
+    }
+
+    CompositionLocalProvider(
+        LocalDensity provides adaptiveDensity,
+        com.example.ui.LocalSystemFontScale provides systemFontScale,
+        com.example.ui.LocalEffectiveFontScale provides effectiveFontScale,
+        com.example.ui.LocalIsLargeFont provides (effectiveFontScale >= 1.25f),
+        com.example.ui.LocalIsExtraLargeFont provides (effectiveFontScale >= 1.45f)
+    ) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = typography,
+            shapes = trackWiseShapes,
+            content = content
+        )
+    }
 }

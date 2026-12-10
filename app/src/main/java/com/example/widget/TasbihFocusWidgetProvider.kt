@@ -27,14 +27,17 @@ class TasbihFocusWidgetProvider : AppWidgetProvider() {
     }
 
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
-        val pendingResult = goAsync()
+        if (appWidgetIds.isEmpty()) return
+        val pendingResult = try { goAsync() } catch (_: Throwable) { null }
         scope.launch {
             try {
                 for (id in appWidgetIds) {
                     renderWidget(context, appWidgetManager, id)
                 }
+            } catch (t: Throwable) {
+                t.printStackTrace()
             } finally {
-                pendingResult.finish()
+                try { pendingResult?.finish() } catch (_: Throwable) {}
             }
         }
     }
@@ -44,50 +47,41 @@ class TasbihFocusWidgetProvider : AppWidgetProvider() {
         val action = intent.action ?: return
         when (action) {
             ACTION_TASBIH_TAP -> {
-                val pendingResult = goAsync()
+                val pendingResult = try { goAsync() } catch (_: Throwable) { null }
                 scope.launch {
                     try {
                         TrackWiseWidgetKit.incrementActiveTasbih(context)
                         TrackWiseWidgetUpdater.refreshAllWidgets(context)
+                    } catch (t: Throwable) {
+                        t.printStackTrace()
                     } finally {
-                        pendingResult.finish()
+                        try { pendingResult?.finish() } catch (_: Throwable) {}
                     }
                 }
             }
             ACTION_TASBIH_PREV -> {
-                val pendingResult = goAsync()
+                val pendingResult = try { goAsync() } catch (_: Throwable) { null }
                 scope.launch {
                     try {
                         TrackWiseWidgetKit.cycleSelectedTasbih(context, -1)
                         TrackWiseWidgetUpdater.refreshAllWidgets(context)
+                    } catch (t: Throwable) {
+                        t.printStackTrace()
                     } finally {
-                        pendingResult.finish()
+                        try { pendingResult?.finish() } catch (_: Throwable) {}
                     }
                 }
             }
             ACTION_TASBIH_NEXT -> {
-                val pendingResult = goAsync()
+                val pendingResult = try { goAsync() } catch (_: Throwable) { null }
                 scope.launch {
                     try {
                         TrackWiseWidgetKit.cycleSelectedTasbih(context, 1)
                         TrackWiseWidgetUpdater.refreshAllWidgets(context)
+                    } catch (t: Throwable) {
+                        t.printStackTrace()
                     } finally {
-                        pendingResult.finish()
-                    }
-                }
-            }
-            AppWidgetManager.ACTION_APPWIDGET_UPDATE -> {
-                val pendingResult = goAsync()
-                scope.launch {
-                    try {
-                        val manager = AppWidgetManager.getInstance(context)
-                        val ids = intent.getIntArrayExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS)
-                            ?: manager.getAppWidgetIds(ComponentName(context, TasbihFocusWidgetProvider::class.java))
-                        for (id in ids) {
-                            renderWidget(context, manager, id)
-                        }
-                    } finally {
-                        pendingResult.finish()
+                        try { pendingResult?.finish() } catch (_: Throwable) {}
                     }
                 }
             }

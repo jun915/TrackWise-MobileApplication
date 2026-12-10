@@ -30,14 +30,17 @@ class HydrationHealthWidgetProvider : AppWidgetProvider() {
     }
 
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
-        val pendingResult = goAsync()
+        if (appWidgetIds.isEmpty()) return
+        val pendingResult = try { goAsync() } catch (_: Throwable) { null }
         scope.launch {
             try {
                 for (id in appWidgetIds) {
                     renderWidget(context, appWidgetManager, id)
                 }
+            } catch (t: Throwable) {
+                t.printStackTrace()
             } finally {
-                pendingResult.finish()
+                try { pendingResult?.finish() } catch (_: Throwable) {}
             }
         }
     }
@@ -48,40 +51,29 @@ class HydrationHealthWidgetProvider : AppWidgetProvider() {
         when (action) {
             ACTION_WATER_DELTA -> {
                 val delta = intent.getIntExtra(EXTRA_DELTA, 1)
-                val pendingResult = goAsync()
+                val pendingResult = try { goAsync() } catch (_: Throwable) { null }
                 scope.launch {
                     try {
                         TrackWiseWidgetKit.adjustWaterToday(context, delta)
                         TrackWiseWidgetUpdater.refreshAllWidgets(context)
+                    } catch (t: Throwable) {
+                        t.printStackTrace()
                     } finally {
-                        pendingResult.finish()
+                        try { pendingResult?.finish() } catch (_: Throwable) {}
                     }
                 }
             }
             ACTION_TAKE_MED -> {
                 val medId = intent.getStringExtra(EXTRA_MED_ID) ?: return
-                val pendingResult = goAsync()
+                val pendingResult = try { goAsync() } catch (_: Throwable) { null }
                 scope.launch {
                     try {
                         TrackWiseWidgetKit.markMedicineTakenToday(context, medId)
                         TrackWiseWidgetUpdater.refreshAllWidgets(context)
+                    } catch (t: Throwable) {
+                        t.printStackTrace()
                     } finally {
-                        pendingResult.finish()
-                    }
-                }
-            }
-            AppWidgetManager.ACTION_APPWIDGET_UPDATE -> {
-                val pendingResult = goAsync()
-                scope.launch {
-                    try {
-                        val manager = AppWidgetManager.getInstance(context)
-                        val ids = intent.getIntArrayExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS)
-                            ?: manager.getAppWidgetIds(ComponentName(context, HydrationHealthWidgetProvider::class.java))
-                        for (id in ids) {
-                            renderWidget(context, manager, id)
-                        }
-                    } finally {
-                        pendingResult.finish()
+                        try { pendingResult?.finish() } catch (_: Throwable) {}
                     }
                 }
             }

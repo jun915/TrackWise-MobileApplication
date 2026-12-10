@@ -114,6 +114,8 @@ class MainActivity : ComponentActivity() {
         setContent {
             val themeMode by viewModel.themeMode.collectAsState()
             val themeAccent by viewModel.appThemeSelection.collectAsState()
+            val amoledDarkEnabled by viewModel.amoledDarkEnabled.collectAsState()
+            val dynamicColorEnabled by viewModel.dynamicColorEnabled.collectAsState()
             val appFontSize by viewModel.appFontSize.collectAsState()
             val appFontStyle by viewModel.appFontStyle.collectAsState()
             val appBgType by viewModel.appBgType.collectAsState()
@@ -175,6 +177,8 @@ class MainActivity : ComponentActivity() {
 
             MyApplicationTheme(
                 darkTheme = isDark,
+                dynamicColor = dynamicColorEnabled,
+                amoledDark = amoledDarkEnabled,
                 themeAccent = themeAccent,
                 fontSize = appFontSize,
                 fontStyle = appFontStyle,
